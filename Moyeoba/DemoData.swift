@@ -70,7 +70,7 @@ enum DemoScenarios {
     DemoDataFactory.makeNoSchedulingCandidatesScenario()
 
   static let noSchedulingCandidateRange = DemoDataFactory.interval(
-    dayOffset: 2,
+    dayOffset: 1,
     startHour: 9,
     endHour: 18
   )

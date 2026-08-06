@@ -31,6 +31,12 @@ struct MoyeobaApp: App {
         switch processInfo.environment["MOYEOBA_SCENARIO"] {
         case "empty":
           return DemoScenarios.empty
+        case "capacity-full":
+          return DemoScenarios.capacityFull
+        case "waitlisted":
+          return DemoScenarios.currentUserWaitlisted
+        case "no-candidates":
+          return DemoScenarios.noSchedulingCandidates
         default:
           return DemoScenarios.standard
         }
