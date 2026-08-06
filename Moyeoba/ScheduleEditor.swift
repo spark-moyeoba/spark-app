@@ -99,6 +99,7 @@ struct ScheduleEditorView: View {
           )
           .padding()
           .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+          .accessibilityIdentifier("schedule.form.progress")
         }
       }
     }

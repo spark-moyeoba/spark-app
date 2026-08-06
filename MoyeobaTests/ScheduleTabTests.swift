@@ -184,6 +184,56 @@ final class ScheduleTabTests: XCTestCase {
   }
 
   @MainActor
+  func testDeleteFailureMapsRepositoryErrorsAndPreservesEditor() async throws {
+    let currentUserID = DemoCatalog.standard.currentUser.id
+    let existing = try XCTUnwrap(DemoScenarios.standard.schedules.first)
+    let cases: [(error: Error, expected: ScheduleMutationFailure)] = [
+      (
+        ScheduleRepositoryError.permissionDenied,
+        .permissionDenied
+      ),
+      (
+        ScheduleRepositoryError.scheduleNotFound(existing.id),
+        .scheduleNotFound
+      ),
+      (
+        ScheduleTabTestError.deleteFailed,
+        .deleteFailed
+      ),
+    ]
+
+    for testCase in cases {
+      let repository = RecordingScheduleRepository(
+        snapshots: [.success(snapshot(schedules: [existing]))],
+        deleteError: testCase.error
+      )
+      let model = ScheduleTabModel(
+        currentUserID: currentUserID,
+        scheduleRepository: repository,
+        clock: .fixed(MoyeobaTime.testReferenceDate)
+      )
+      await model.reload()
+      model.presentEdit(scheduleID: existing.id)
+      let originalDraft = model.draft
+
+      await model.deletePresentedSchedule()
+
+      XCTAssertEqual(model.phase, .loaded([existing]))
+      XCTAssertEqual(model.editorSelection, .edit(existing.id))
+      XCTAssertEqual(model.draft, originalDraft)
+      XCTAssertEqual(model.mutationPhase, .idle)
+      XCTAssertEqual(model.mutationFailure, testCase.expected)
+      XCTAssertEqual(
+        repository.calls,
+        [
+          .snapshot([]),
+          .delete(existing.id, currentUserID),
+        ]
+      )
+    }
+  }
+
+  @MainActor
   func testCancelledReloadAfterCommittedMutationDoesNotRestoreStaleList()
     async throws
   {
@@ -286,6 +336,7 @@ final class ScheduleTabTests: XCTestCase {
 }
 
 private enum ScheduleTabTestError: Error {
+  case deleteFailed
   case loadFailed
   case saveFailed
   case unsupported

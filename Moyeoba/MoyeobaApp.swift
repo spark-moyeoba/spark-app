@@ -5,9 +5,11 @@ import SwiftUI
 @MainActor
 struct MoyeobaApp: App {
   private let environment: AppEnvironment
+  private let preferredColorScheme: ColorScheme?
 
   init() {
     let clock = Self.launchClock()
+    preferredColorScheme = Self.launchColorScheme()
     do {
       environment = try AppEnvironment.demo(
         scenario: Self.launchScenario(clock: clock),
@@ -21,6 +23,7 @@ struct MoyeobaApp: App {
   var body: some Scene {
     WindowGroup {
       AppShell(environment: environment)
+        .preferredColorScheme(preferredColorScheme)
     }
   }
 
@@ -53,6 +56,25 @@ struct MoyeobaApp: App {
       return .fixed(MoyeobaTime.testReferenceDate)
     #else
       return .system()
+    #endif
+  }
+
+  private static func launchColorScheme() -> ColorScheme? {
+    #if DEBUG
+      let processInfo = ProcessInfo.processInfo
+      guard processInfo.arguments.contains("--ui-testing") else {
+        return nil
+      }
+      switch processInfo.environment["MOYEOBA_APPEARANCE"] {
+      case "light":
+        return .light
+      case "dark":
+        return .dark
+      default:
+        return nil
+      }
+    #else
+      return nil
     #endif
   }
 }

@@ -27,6 +27,44 @@ final class EventCreationTests: XCTestCase {
   }
 
   @MainActor
+  func testAvailabilityFailureCanRetryWithoutCreatingEvent() async throws {
+    let draft = validDraft()
+    let missingParticipantID = try XCTUnwrap(
+      draft.participantIDs.first(where: {
+        $0 != DemoCatalog.standard.currentUser.id
+      })
+    )
+    let scheduleRepository = EventCreationScheduleRepositorySpy(
+      snapshot: snapshot(for: draft.participantIDs),
+      snapshotErrors: [
+        ScheduleRepositoryError.participantNotFound(missingParticipantID),
+      ]
+    )
+    let eventRepository = EventCreationEventRepositorySpy()
+    let model = EventCreationModel(
+      draft: draft,
+      catalog: .standard,
+      scheduleRepository: scheduleRepository,
+      eventRepository: eventRepository
+    )
+
+    await model.findCandidates()
+
+    XCTAssertEqual(model.phase, .failed(.availabilityUnavailable))
+    XCTAssertNil(model.recommendationResult)
+    XCTAssertEqual(scheduleRepository.snapshotCallCount, 1)
+    XCTAssertEqual(eventRepository.createCallCount, 0)
+
+    await model.findCandidates()
+
+    XCTAssertEqual(model.phase, .recommendations)
+    XCTAssertNotNil(model.recommendationResult)
+    XCTAssertFalse(model.allCandidates.isEmpty)
+    XCTAssertEqual(scheduleRepository.snapshotCallCount, 2)
+    XCTAssertEqual(eventRepository.createCallCount, 0)
+  }
+
+  @MainActor
   func testSeoulDateValidationAcceptsSameDateAndRejectsCrossMidnight()
     async throws
   {
@@ -425,6 +463,44 @@ final class EventCreationTests: XCTestCase {
     XCTAssertEqual(model.phase, .created(created))
   }
 
+  @MainActor
+  func testSaveFailureRetainsSelectionAndCanRetry() async throws {
+    let draft = validDraft()
+    let scheduleRepository = EventCreationScheduleRepositorySpy(
+      snapshot: snapshot(for: draft.participantIDs)
+    )
+    let eventRepository = EventCreationEventRepositorySpy(
+      createErrors: [EventCreationTestError.saveFailed]
+    )
+    let model = EventCreationModel(
+      draft: draft,
+      catalog: .standard,
+      scheduleRepository: scheduleRepository,
+      eventRepository: eventRepository
+    )
+
+    await model.findCandidates()
+    let selectedCandidate = try XCTUnwrap(model.allCandidates.first)
+    model.selectCandidate(selectedCandidate)
+
+    let failedCreation = await model.createSelectedEvent()
+
+    XCTAssertNil(failedCreation)
+    XCTAssertEqual(model.phase, .failed(.creationUnavailable))
+    XCTAssertEqual(model.selectedCandidate, selectedCandidate)
+    XCTAssertNotNil(model.recommendationResult)
+    XCTAssertEqual(eventRepository.createCallCount, 1)
+
+    let retriedCreation = await model.createSelectedEvent()
+    let created = try XCTUnwrap(retriedCreation)
+
+    XCTAssertEqual(eventRepository.createCallCount, 2)
+    XCTAssertEqual(eventRepository.inputs.count, 2)
+    XCTAssertEqual(eventRepository.inputs.first, eventRepository.inputs.last)
+    XCTAssertEqual(scheduleRepository.snapshotCallCount, 1)
+    XCTAssertEqual(model.phase, .created(created))
+  }
+
   private func validDraft(
     rangeID: UUID? = nil,
     start: Date? = nil,
@@ -504,22 +580,31 @@ extension Collection {
 }
 
 private enum EventCreationTestError: Error {
+  case saveFailed
   case unsupported
 }
 
 @MainActor
 private final class EventCreationScheduleRepositorySpy: ScheduleRepository {
   private let snapshotValue: ScheduleSnapshot
+  private var snapshotErrors: [Error]
   private(set) var snapshotCallCount = 0
 
-  init(snapshot: ScheduleSnapshot) {
+  init(
+    snapshot: ScheduleSnapshot,
+    snapshotErrors: [Error] = []
+  ) {
     snapshotValue = snapshot
+    self.snapshotErrors = snapshotErrors
   }
 
   func snapshot(
     includingBusyIntervalsFor participantIDs: Set<UUID>
   ) async throws -> ScheduleSnapshot {
     snapshotCallCount += 1
+    if !snapshotErrors.isEmpty {
+      throw snapshotErrors.removeFirst()
+    }
     return snapshotValue
   }
 
@@ -547,6 +632,7 @@ private final class EventCreationScheduleRepositorySpy: ScheduleRepository {
 private final class EventCreationEventRepositorySpy: EventRepository {
   private let eventID: UUID
   private let suspendsCreate: Bool
+  private var createErrors: [Error]
   private var pendingCreate: CheckedContinuation<Event, any Error>?
   private var createPendingWaiters: [CheckedContinuation<Void, Never>] = []
   private(set) var inputs: [EventCreationInput] = []
@@ -556,10 +642,12 @@ private final class EventCreationEventRepositorySpy: EventRepository {
     eventID: UUID = UUID(
       uuidString: "00000000-0000-4000-8000-000000000899"
     )!,
-    suspendsCreate: Bool = false
+    suspendsCreate: Bool = false,
+    createErrors: [Error] = []
   ) {
     self.eventID = eventID
     self.suspendsCreate = suspendsCreate
+    self.createErrors = createErrors
   }
 
   var createCallCount: Int {
@@ -576,6 +664,9 @@ private final class EventCreationEventRepositorySpy: EventRepository {
   ) async throws -> Event {
     inputs.append(input)
     actingUserIDs.append(actingUserID)
+    if !createErrors.isEmpty {
+      throw createErrors.removeFirst()
+    }
     guard suspendsCreate else {
       return try makeEvent(from: input)
     }

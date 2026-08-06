@@ -402,6 +402,7 @@ struct ScheduleTabRoot: View {
           Task { await model.reload() }
         }
         .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("schedule.failure.retry")
       }
       .accessibilityIdentifier("schedule.failure")
     case .loaded(let schedules):
