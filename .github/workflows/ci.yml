@@ -35,6 +35,10 @@ jobs:
           xcrun swiftc --version
           xcrun simctl list runtimes
 
+      - name: Test SchedulingEngine
+        working-directory: Packages/SchedulingEngine
+        run: swift test
+
       - name: Build app
         run: |
           xcodebuild -quiet \

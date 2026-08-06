@@ -1,0 +1,825 @@
+import Foundation
+import Observation
+import SwiftUI
+
+enum EventDetailMutationState: Equatable {
+  case idle
+  case responding(AttendanceResponse)
+  case joiningWaitlist
+  case leavingWaitlist
+}
+
+enum EventDetailActionNotice: Equatable {
+  case capacityFull
+  case cancelWaitlistFirst
+  case capacityAvailable
+  case actionFailed
+}
+
+struct ReminderTarget: Identifiable, Equatable, Sendable {
+  let id: UUID
+  let displayName: String
+}
+
+struct ReminderPreview: Equatable, Sendable {
+  let targetIDs: [UUID]
+  let targetNames: [String]
+  let message: String
+}
+
+enum ReminderStage: Equatable, Sendable {
+  case selecting
+  case preview(ReminderPreview)
+  case success(ReminderPreview)
+}
+
+struct ReminderFlowState: Equatable, Sendable {
+  let targets: [ReminderTarget]
+  var selectedTargetIDs: Set<UUID>
+  var stage: ReminderStage
+}
+
+enum ReminderTemplate {
+  static func message(for event: Event) -> String {
+    "‘\(event.title)’ 모임 참석 여부를 알려 주세요.\n일시: \(MoyeobaDateText.interval(start: event.start, end: event.end))"
+  }
+}
+
+@MainActor
+@Observable
+final class EventDetailModel {
+  @ObservationIgnored
+  private let eventID: UUID
+  @ObservationIgnored
+  private let currentUserID: UUID
+  @ObservationIgnored
+  private let catalog: DemoCatalog
+  @ObservationIgnored
+  private let eventRepository: any EventRepository
+  @ObservationIgnored
+  private let onEventChanged: @MainActor () -> Void
+  @ObservationIgnored
+  private var reloadGeneration = 0
+  @ObservationIgnored
+  private var settledPhase: SnapshotPhase<Event?> = .idle
+
+  private(set) var phase: SnapshotPhase<Event?> = .idle
+  private(set) var mutationState: EventDetailMutationState = .idle
+  private(set) var actionNotice: EventDetailActionNotice?
+  private(set) var reminderFlow: ReminderFlowState?
+
+  init(
+    eventID: UUID,
+    currentUserID: UUID,
+    catalog: DemoCatalog,
+    eventRepository: any EventRepository,
+    onEventChanged: @escaping @MainActor () -> Void = {}
+  ) {
+    self.eventID = eventID
+    self.currentUserID = currentUserID
+    self.catalog = catalog
+    self.eventRepository = eventRepository
+    self.onEventChanged = onEventChanged
+  }
+
+  var currentEvent: Event? {
+    guard case .loaded(let event) = phase else { return nil }
+    return event
+  }
+
+  var currentAttendanceStatus: AttendanceStatus? {
+    currentEvent?.participant(withID: currentUserID)?.status
+  }
+
+  var isMutating: Bool {
+    mutationState != .idle
+  }
+
+  var canJoinWaitlist: Bool {
+    guard let event = currentEvent,
+      let participant = event.participant(withID: currentUserID)
+    else {
+      return false
+    }
+    return event.isAtCapacity
+      && participant.status != .attending
+      && participant.status != .waitlisted
+  }
+
+  var hasPendingReminderTargets: Bool {
+    guard let event = currentEvent else { return false }
+    return !pendingReminderTargets(for: event).isEmpty
+  }
+
+  func reload() async {
+    reloadGeneration += 1
+    let generation = reloadGeneration
+    let previousPhase: SnapshotPhase<Event?>
+    if case .loading = phase {
+      previousPhase = settledPhase
+    } else {
+      previousPhase = phase
+    }
+    phase = .loading
+
+    do {
+      let snapshot = try await eventRepository.snapshot()
+      guard generation == reloadGeneration else { return }
+      guard !Task.isCancelled else {
+        phase = previousPhase
+        return
+      }
+      let loadedPhase = SnapshotPhase.loaded(
+        snapshot.events.first(where: { $0.id == eventID })
+      )
+      settledPhase = loadedPhase
+      phase = loadedPhase
+    } catch is CancellationError {
+      guard generation == reloadGeneration else { return }
+      phase = previousPhase
+    } catch {
+      guard generation == reloadGeneration else { return }
+      guard !Task.isCancelled else {
+        phase = previousPhase
+        return
+      }
+      settledPhase = .failed
+      phase = .failed
+    }
+  }
+
+  func respond(with response: AttendanceResponse) async {
+    guard mutationState == .idle,
+      let participant = currentEvent?.participant(withID: currentUserID)
+    else {
+      return
+    }
+    guard participant.status != .waitlisted else {
+      actionNotice = .cancelWaitlistFirst
+      return
+    }
+    guard participant.status != response.status else {
+      actionNotice = nil
+      return
+    }
+
+    mutationState = .responding(response)
+    actionNotice = nil
+    reminderFlow = nil
+    defer {
+      mutationState = .idle
+      onEventChanged()
+    }
+
+    do {
+      try Task.checkCancellation()
+      let result = try await eventRepository.respond(
+        to: eventID,
+        with: response,
+        actingUserID: currentUserID
+      )
+      switch result {
+      case .updated:
+        await reload()
+      case .capacityFull:
+        await reload()
+        if currentEvent?.isAtCapacity == true {
+          actionNotice = .capacityFull
+        }
+      }
+    } catch is CancellationError {
+      return
+    } catch {
+      guard !Task.isCancelled else { return }
+      if error as? EventRepositoryError == .waitlistCancellationRequired {
+        actionNotice = .cancelWaitlistFirst
+      } else {
+        actionNotice = .actionFailed
+      }
+    }
+  }
+
+  func joinWaitlist() async {
+    guard mutationState == .idle, canJoinWaitlist else { return }
+
+    mutationState = .joiningWaitlist
+    actionNotice = nil
+    reminderFlow = nil
+    defer {
+      mutationState = .idle
+      onEventChanged()
+    }
+
+    do {
+      try Task.checkCancellation()
+      try await eventRepository.joinWaitlist(
+        for: eventID,
+        actingUserID: currentUserID
+      )
+      await reload()
+    } catch is CancellationError {
+      return
+    } catch {
+      guard !Task.isCancelled else { return }
+      if let repositoryError = error as? EventRepositoryError {
+        switch repositoryError {
+        case .capacityAvailable:
+          actionNotice = .capacityAvailable
+          await reload()
+        case .alreadyWaitlisted, .eventNotFound:
+          await reload()
+        default:
+          actionNotice = .actionFailed
+        }
+      } else {
+        actionNotice = .actionFailed
+      }
+    }
+  }
+
+  func leaveWaitlist() async {
+    guard mutationState == .idle,
+      currentAttendanceStatus == .waitlisted
+    else {
+      return
+    }
+
+    mutationState = .leavingWaitlist
+    actionNotice = nil
+    reminderFlow = nil
+    defer {
+      mutationState = .idle
+      onEventChanged()
+    }
+
+    do {
+      try Task.checkCancellation()
+      try await eventRepository.leaveWaitlist(
+        for: eventID,
+        actingUserID: currentUserID
+      )
+      await reload()
+    } catch is CancellationError {
+      return
+    } catch {
+      guard !Task.isCancelled else { return }
+      if let repositoryError = error as? EventRepositoryError {
+        switch repositoryError {
+        case .notWaitlisted, .eventNotFound:
+          await reload()
+        default:
+          actionNotice = .actionFailed
+        }
+      } else {
+        actionNotice = .actionFailed
+      }
+    }
+  }
+
+  func clearActionNotice() {
+    actionNotice = nil
+  }
+
+  func beginReminder() {
+    guard mutationState == .idle,
+      let event = currentEvent,
+      event.creatorID == currentUserID
+    else {
+      return
+    }
+    let targets = pendingReminderTargets(for: event)
+    guard !targets.isEmpty else { return }
+
+    reminderFlow = ReminderFlowState(
+      targets: targets,
+      selectedTargetIDs: Set(targets.map(\.id)),
+      stage: .selecting
+    )
+  }
+
+  func setReminderTarget(_ targetID: UUID, isSelected: Bool) {
+    guard var flow = reminderFlow,
+      flow.targets.contains(where: { $0.id == targetID }),
+      flow.stage == .selecting
+    else {
+      return
+    }
+    if isSelected {
+      flow.selectedTargetIDs.insert(targetID)
+    } else {
+      flow.selectedTargetIDs.remove(targetID)
+    }
+    reminderFlow = flow
+  }
+
+  func showReminderPreview() {
+    guard var flow = reminderFlow,
+      flow.stage == .selecting,
+      let event = currentEvent
+    else {
+      return
+    }
+    let selectedTargets = flow.targets.filter {
+      flow.selectedTargetIDs.contains($0.id)
+    }
+    guard !selectedTargets.isEmpty else { return }
+
+    let preview = ReminderPreview(
+      targetIDs: selectedTargets.map(\.id),
+      targetNames: selectedTargets.map(\.displayName),
+      message: ReminderTemplate.message(for: event)
+    )
+    flow.stage = .preview(preview)
+    reminderFlow = flow
+  }
+
+  func backToReminderSelection() {
+    guard var flow = reminderFlow else { return }
+    guard case .preview = flow.stage else { return }
+    flow.stage = .selecting
+    reminderFlow = flow
+  }
+
+  func showMockReminderSuccess() {
+    guard var flow = reminderFlow,
+      case .preview(let preview) = flow.stage
+    else {
+      return
+    }
+    flow.stage = .success(preview)
+    reminderFlow = flow
+  }
+
+  func resetReminderFlow() {
+    reminderFlow = nil
+  }
+
+  private func pendingReminderTargets(for event: Event) -> [ReminderTarget] {
+    event.participants.compactMap { participant in
+      guard participant.status == .pending,
+        participant.userID != currentUserID,
+        let user = catalog.user(withID: participant.userID)
+      else {
+        return nil
+      }
+      return ReminderTarget(id: user.id, displayName: user.displayName)
+    }
+  }
+}
+
+@MainActor
+struct EventDetailRoot: View {
+  private let catalog: DemoCatalog
+  private let currentUserID: UUID
+  private let isSelected: Bool
+  @State private var model: EventDetailModel
+
+  init(
+    environment: AppEnvironment,
+    eventID: UUID,
+    isSelected: Bool,
+    onEventChanged: @escaping @MainActor () -> Void = {}
+  ) {
+    catalog = environment.catalog
+    currentUserID = environment.catalog.currentUser.id
+    self.isSelected = isSelected
+    _model = State(
+      initialValue: EventDetailModel(
+        eventID: eventID,
+        currentUserID: environment.catalog.currentUser.id,
+        catalog: environment.catalog,
+        eventRepository: environment.eventRepository,
+        onEventChanged: onEventChanged
+      )
+    )
+  }
+
+  var body: some View {
+    content
+      .navigationTitle("모임 상세")
+      .navigationBarTitleDisplayMode(.inline)
+      .task(id: isSelected) {
+        guard isSelected else { return }
+        await model.reload()
+      }
+      .sheet(isPresented: reminderPresentation) {
+        ReminderFlowView(model: model)
+      }
+  }
+
+  private var reminderPresentation: Binding<Bool> {
+    Binding(
+      get: { model.reminderFlow != nil },
+      set: { isPresented in
+        if !isPresented {
+          model.resetReminderFlow()
+        }
+      }
+    )
+  }
+
+  @ViewBuilder
+  private var content: some View {
+    switch model.phase {
+    case .idle, .loading:
+      SnapshotLoadingView()
+    case .failed:
+      EventSnapshotFailureView(
+        description: "모임 상세를 다시 불러와 주세요.",
+        accessibilityIdentifier: "event.detail.error"
+      ) {
+        Task { @MainActor [model] in await model.reload() }
+      }
+    case .loaded(let event):
+      if let event {
+        EventDetailContent(
+          event: event,
+          catalog: catalog,
+          currentUserID: currentUserID,
+          model: model
+        )
+      } else {
+        ContentUnavailableView(
+          "모임을 찾을 수 없어요",
+          systemImage: "questionmark.folder",
+          description: Text("목록으로 돌아가 최신 모임을 확인해 주세요.")
+        )
+        .accessibilityIdentifier("event.detail.missing")
+      }
+    }
+  }
+}
+
+@MainActor
+private struct EventDetailContent: View {
+  let event: Event
+  let catalog: DemoCatalog
+  let currentUserID: UUID
+  let model: EventDetailModel
+
+  var body: some View {
+    List {
+      Section {
+        VStack(alignment: .leading, spacing: 10) {
+          Text(event.title)
+            .font(.title2.bold())
+            .accessibilityAddTraits(.isHeader)
+          Label(
+            MoyeobaDateText.interval(start: event.start, end: event.end),
+            systemImage: "clock"
+          )
+          Label(
+            EventPresentation.groupName(for: event, catalog: catalog),
+            systemImage: "person.3"
+          )
+        }
+        .padding(.vertical, 6)
+      }
+
+      Section("참여 정보") {
+        LabeledContent("내 참석 상태") {
+          Label(
+            EventPresentation.attendanceText(
+              for: event,
+              currentUserID: currentUserID
+            ),
+            systemImage: EventPresentation.statusSymbolName(
+              event.participant(withID: currentUserID)?.status
+            )
+          )
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("내 참석 상태")
+        .accessibilityValue(
+          Text(
+            EventPresentation.attendanceText(
+              for: event,
+              currentUserID: currentUserID
+            )
+          )
+        )
+        .accessibilityIdentifier("event.detail.attendance")
+
+        LabeledContent("참석 인원") {
+          Text("\(event.attendingCount) / \(event.capacity)명")
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("참석 인원")
+        .accessibilityValue(
+          Text("\(event.attendingCount) / \(event.capacity)명")
+        )
+        .accessibilityIdentifier("event.detail.capacity")
+
+        if !event.waitlist.isEmpty {
+          LabeledContent("대기 인원") {
+            Text("\(event.waitlist.count)명")
+          }
+          .accessibilityElement(children: .combine)
+          .accessibilityLabel("대기 인원")
+          .accessibilityValue(Text("\(event.waitlist.count)명"))
+        }
+      }
+
+      attendanceActions
+
+      Section("만든 사람") {
+        LabeledContent("주최자") {
+          Text(EventPresentation.creatorName(for: event, catalog: catalog))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("주최자")
+        .accessibilityValue(
+          Text(EventPresentation.creatorName(for: event, catalog: catalog))
+        )
+        .accessibilityIdentifier("event.detail.creator")
+
+        if event.creatorID == currentUserID {
+          Label("내가 만든 모임", systemImage: "crown")
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("내가 만든 모임")
+            .accessibilityIdentifier("event.detail.owned")
+        }
+      }
+
+      if event.creatorID == currentUserID {
+        reminderSection
+      }
+    }
+    .accessibilityIdentifier(
+      "event.detail.\(event.id.uuidString.lowercased())"
+    )
+  }
+
+  @ViewBuilder
+  private var attendanceActions: some View {
+    Section("참석 응답") {
+      if let participant = event.participant(withID: currentUserID) {
+        if participant.status == .waitlisted {
+          Text("대기를 취소한 뒤 참석 여부를 다시 선택할 수 있어요.")
+            .foregroundStyle(.secondary)
+
+          Button("대기 취소", role: .destructive) {
+            Task { @MainActor [model] in await model.leaveWaitlist() }
+          }
+          .disabled(model.isMutating)
+          .accessibilityIdentifier("event.detail.waitlist.leave")
+        } else {
+          attendanceButton(
+            title: "참석",
+            systemImage: "checkmark.circle",
+            response: .attending,
+            currentStatus: participant.status
+          )
+          attendanceButton(
+            title: "미정",
+            systemImage: "questionmark.circle",
+            response: .maybe,
+            currentStatus: participant.status
+          )
+          attendanceButton(
+            title: "불참",
+            systemImage: "xmark.circle",
+            response: .declined,
+            currentStatus: participant.status
+          )
+
+          if model.canJoinWaitlist {
+            Button {
+              Task { @MainActor [model] in await model.joinWaitlist() }
+            } label: {
+              Label("대기 신청", systemImage: "hourglass")
+            }
+            .disabled(model.isMutating)
+            .accessibilityIdentifier("event.detail.waitlist.join")
+          }
+        }
+
+        if model.isMutating {
+          ProgressView("변경하는 중")
+            .accessibilityIdentifier("event.detail.action.progress")
+        }
+
+        if let notice = model.actionNotice {
+          actionNotice(notice)
+        }
+      } else {
+        Text("이 모임의 참여 대상이 아니어서 참석 상태를 변경할 수 없어요.")
+          .foregroundStyle(.secondary)
+      }
+    }
+  }
+
+  private func attendanceButton(
+    title: String,
+    systemImage: String,
+    response: AttendanceResponse,
+    currentStatus: AttendanceStatus
+  ) -> some View {
+    Button {
+      Task { @MainActor [model] in
+        await model.respond(with: response)
+      }
+    } label: {
+      Label(title, systemImage: systemImage)
+    }
+    .disabled(model.isMutating || currentStatus == response.status)
+    .accessibilityIdentifier("event.detail.response.\(response.identifier)")
+  }
+
+  @ViewBuilder
+  private func actionNotice(_ notice: EventDetailActionNotice) -> some View {
+    switch notice {
+    case .capacityFull:
+      Label(
+        "정원이 가득 찼어요. 대기를 신청할 수 있어요.",
+        systemImage: "person.2.slash"
+      )
+      .foregroundStyle(.orange)
+      .accessibilityIdentifier("event.detail.capacity-full")
+    case .cancelWaitlistFirst:
+      Label(
+        "대기를 먼저 취소해 주세요.",
+        systemImage: "hourglass"
+      )
+      .foregroundStyle(.orange)
+      .accessibilityIdentifier("event.detail.action.error")
+    case .capacityAvailable:
+      Label(
+        "자리가 생겼어요. 참석을 선택해 주세요.",
+        systemImage: "checkmark.circle"
+      )
+      .foregroundStyle(.secondary)
+      .accessibilityIdentifier("event.detail.action.notice")
+    case .actionFailed:
+      Label(
+        "변경하지 못했어요. 다시 시도해 주세요.",
+        systemImage: "exclamationmark.triangle"
+      )
+      .foregroundStyle(.red)
+      .accessibilityIdentifier("event.detail.action.error")
+    }
+  }
+
+  @ViewBuilder
+  private var reminderSection: some View {
+    Section("리마인더") {
+      if model.hasPendingReminderTargets {
+        Button {
+          model.beginReminder()
+        } label: {
+          Label("응답 리마인더", systemImage: "bell")
+        }
+        .disabled(model.isMutating)
+        .accessibilityIdentifier("event.detail.reminder.open")
+      } else {
+        Label("응답 대기 중인 참가자가 없어요.", systemImage: "checkmark")
+          .foregroundStyle(.secondary)
+      }
+
+      Text("미리보기와 모의 성공만 제공하며 실제 알림은 전송되지 않아요.")
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+  }
+}
+
+@MainActor
+private struct ReminderFlowView: View {
+  let model: EventDetailModel
+
+  var body: some View {
+    NavigationStack {
+      content
+        .navigationTitle(navigationTitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("닫기") {
+              model.resetReminderFlow()
+            }
+            .accessibilityIdentifier("event.reminder.close")
+          }
+
+          if case .preview? = model.reminderFlow?.stage {
+            ToolbarItem(placement: .topBarLeading) {
+              Button("대상 선택") {
+                model.backToReminderSelection()
+              }
+              .accessibilityIdentifier("event.reminder.back")
+            }
+          }
+        }
+    }
+  }
+
+  private var navigationTitle: String {
+    guard let flow = model.reminderFlow else { return "리마인더" }
+    switch flow.stage {
+    case .selecting:
+      return "대상 선택"
+    case .preview:
+      return "리마인더 미리보기"
+    case .success:
+      return "모의 전송 완료"
+    }
+  }
+
+  @ViewBuilder
+  private var content: some View {
+    if let flow = model.reminderFlow {
+      switch flow.stage {
+      case .selecting:
+        selectionContent(flow)
+      case .preview(let preview):
+        previewContent(preview)
+      case .success(let preview):
+        successContent(preview)
+      }
+    }
+  }
+
+  private func selectionContent(_ flow: ReminderFlowState) -> some View {
+    Form {
+      Section("응답 대기 참가자") {
+        ForEach(flow.targets) { target in
+          Toggle(
+            target.displayName,
+            isOn: Binding(
+              get: {
+                model.reminderFlow?.selectedTargetIDs.contains(target.id)
+                  == true
+              },
+              set: { isSelected in
+                model.setReminderTarget(target.id, isSelected: isSelected)
+              }
+            )
+          )
+          .accessibilityIdentifier(
+            "event.reminder.target.\(target.id.uuidString.lowercased())"
+          )
+        }
+      }
+
+      Section {
+        Button("미리보기") {
+          model.showReminderPreview()
+        }
+        .disabled(flow.selectedTargetIDs.isEmpty)
+        .accessibilityIdentifier("event.reminder.preview")
+      } footer: {
+        Text("선택한 참가자에게 실제 알림은 전송되지 않아요.")
+      }
+    }
+  }
+
+  private func previewContent(_ preview: ReminderPreview) -> some View {
+    Form {
+      Section("대상") {
+        Text(preview.targetNames.joined(separator: ", "))
+      }
+
+      Section("메시지") {
+        Text(preview.message)
+          .accessibilityIdentifier("event.reminder.message")
+      }
+
+      Section {
+        Button("모의 전송") {
+          model.showMockReminderSuccess()
+        }
+        .accessibilityIdentifier("event.reminder.mock-send")
+      } footer: {
+        Text("P0.1에서는 전송 성공 화면만 확인합니다.")
+      }
+    }
+  }
+
+  private func successContent(_ preview: ReminderPreview) -> some View {
+    ContentUnavailableView {
+      Label("모의 전송 완료", systemImage: "checkmark.circle.fill")
+        .accessibilityIdentifier("event.reminder.success.content")
+    } description: {
+      Text("\(preview.targetNames.joined(separator: ", "))님에게 보낸 것으로 표시했어요. 실제 알림은 전송되지 않았어요.")
+    } actions: {
+      Button("완료") {
+        model.resetReminderFlow()
+      }
+      .buttonStyle(.borderedProminent)
+      .accessibilityIdentifier("event.reminder.success")
+    }
+  }
+}
+
+private extension AttendanceResponse {
+  var identifier: String {
+    switch self {
+    case .attending:
+      "attending"
+    case .declined:
+      "declined"
+    case .maybe:
+      "maybe"
+    }
+  }
+}

@@ -10,6 +10,29 @@
 		000000000000000000000020 /* MoyeobaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000010 /* MoyeobaApp.swift */; };
 		000000000000000000000021 /* MoyeobaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000011 /* MoyeobaTests.swift */; };
 		000000000000000000000022 /* MoyeobaUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000012 /* MoyeobaUITests.swift */; };
+		000000000000000000000110 /* DomainModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000100 /* DomainModels.swift */; };
+		000000000000000000000111 /* RuntimeSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000101 /* RuntimeSupport.swift */; };
+		000000000000000000000112 /* DemoData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000102 /* DemoData.swift */; };
+		000000000000000000000113 /* DomainAndRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000103 /* DomainAndRuntimeTests.swift */; };
+		000000000000000000000114 /* ScheduleRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000104 /* ScheduleRepository.swift */; };
+		000000000000000000000115 /* ScheduleRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000105 /* ScheduleRepositoryTests.swift */; };
+		000000000000000000000130 /* EventRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000120 /* EventRepository.swift */; };
+		000000000000000000000131 /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000121 /* AppEnvironment.swift */; };
+		000000000000000000000132 /* EventRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000122 /* EventRepositoryTests.swift */; };
+		000000000000000000000133 /* AppEnvironmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000123 /* AppEnvironmentTests.swift */; };
+		000000000000000000000134 /* AsyncTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000124 /* AsyncTestSupport.swift */; };
+		000000000000000000000160 /* AppShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000150 /* AppShell.swift */; };
+		000000000000000000000161 /* EventBrowsingTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000151 /* EventBrowsingTabs.swift */; };
+		000000000000000000000162 /* ScheduleTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000152 /* ScheduleTab.swift */; };
+		000000000000000000000163 /* ProfileTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000153 /* ProfileTab.swift */; };
+		000000000000000000000164 /* AppShellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000154 /* AppShellTests.swift */; };
+		000000000000000000000165 /* ScheduleEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000155 /* ScheduleEditor.swift */; };
+		000000000000000000000166 /* ScheduleTabTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000156 /* ScheduleTabTests.swift */; };
+		000000000000000000000167 /* EventDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000157 /* EventDetail.swift */; };
+		000000000000000000000168 /* EventBrowsingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000158 /* EventBrowsingTests.swift */; };
+		000000000000000000000169 /* EventCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000159 /* EventCreation.swift */; };
+		000000000000000000000180 /* EventCreationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000170 /* EventCreationTests.swift */; };
+		000000000000000000000023 /* SchedulingEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000090 /* SchedulingEngine */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,6 +60,28 @@
 		000000000000000000000014 /* Moyeoba.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Moyeoba.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000015 /* MoyeobaTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MoyeobaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000016 /* MoyeobaUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MoyeobaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000100 /* DomainModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DomainModels.swift; sourceTree = "<group>"; };
+		000000000000000000000101 /* RuntimeSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeSupport.swift; sourceTree = "<group>"; };
+		000000000000000000000102 /* DemoData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoData.swift; sourceTree = "<group>"; };
+		000000000000000000000103 /* DomainAndRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DomainAndRuntimeTests.swift; sourceTree = "<group>"; };
+		000000000000000000000104 /* ScheduleRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleRepository.swift; sourceTree = "<group>"; };
+		000000000000000000000105 /* ScheduleRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleRepositoryTests.swift; sourceTree = "<group>"; };
+		000000000000000000000120 /* EventRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventRepository.swift; sourceTree = "<group>"; };
+		000000000000000000000121 /* AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironment.swift; sourceTree = "<group>"; };
+		000000000000000000000122 /* EventRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventRepositoryTests.swift; sourceTree = "<group>"; };
+		000000000000000000000123 /* AppEnvironmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironmentTests.swift; sourceTree = "<group>"; };
+		000000000000000000000124 /* AsyncTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncTestSupport.swift; sourceTree = "<group>"; };
+		000000000000000000000150 /* AppShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShell.swift; sourceTree = "<group>"; };
+		000000000000000000000151 /* EventBrowsingTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventBrowsingTabs.swift; sourceTree = "<group>"; };
+		000000000000000000000152 /* ScheduleTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTab.swift; sourceTree = "<group>"; };
+		000000000000000000000153 /* ProfileTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTab.swift; sourceTree = "<group>"; };
+		000000000000000000000154 /* AppShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellTests.swift; sourceTree = "<group>"; };
+		000000000000000000000155 /* ScheduleEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleEditor.swift; sourceTree = "<group>"; };
+		000000000000000000000156 /* ScheduleTabTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTabTests.swift; sourceTree = "<group>"; };
+		000000000000000000000157 /* EventDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventDetail.swift; sourceTree = "<group>"; };
+		000000000000000000000158 /* EventBrowsingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventBrowsingTests.swift; sourceTree = "<group>"; };
+		000000000000000000000159 /* EventCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventCreation.swift; sourceTree = "<group>"; };
+		000000000000000000000170 /* EventCreationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventCreationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -44,6 +89,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				000000000000000000000023 /* SchedulingEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -89,6 +135,19 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000010 /* MoyeobaApp.swift */,
+				000000000000000000000100 /* DomainModels.swift */,
+				000000000000000000000101 /* RuntimeSupport.swift */,
+				000000000000000000000102 /* DemoData.swift */,
+				000000000000000000000104 /* ScheduleRepository.swift */,
+				000000000000000000000120 /* EventRepository.swift */,
+				000000000000000000000121 /* AppEnvironment.swift */,
+				000000000000000000000150 /* AppShell.swift */,
+				000000000000000000000151 /* EventBrowsingTabs.swift */,
+				000000000000000000000157 /* EventDetail.swift */,
+				000000000000000000000159 /* EventCreation.swift */,
+				000000000000000000000152 /* ScheduleTab.swift */,
+				000000000000000000000155 /* ScheduleEditor.swift */,
+				000000000000000000000153 /* ProfileTab.swift */,
 			);
 			path = Moyeoba;
 			sourceTree = "<group>";
@@ -97,6 +156,15 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000011 /* MoyeobaTests.swift */,
+				000000000000000000000103 /* DomainAndRuntimeTests.swift */,
+				000000000000000000000105 /* ScheduleRepositoryTests.swift */,
+				000000000000000000000122 /* EventRepositoryTests.swift */,
+				000000000000000000000123 /* AppEnvironmentTests.swift */,
+				000000000000000000000124 /* AsyncTestSupport.swift */,
+				000000000000000000000154 /* AppShellTests.swift */,
+				000000000000000000000156 /* ScheduleTabTests.swift */,
+				000000000000000000000158 /* EventBrowsingTests.swift */,
+				000000000000000000000170 /* EventCreationTests.swift */,
 			);
 			path = MoyeobaTests;
 			sourceTree = "<group>";
@@ -125,6 +193,9 @@
 			dependencies = (
 			);
 			name = Moyeoba;
+			packageProductDependencies = (
+				000000000000000000000090 /* SchedulingEngine */,
+			);
 			productName = Moyeoba;
 			productReference = 000000000000000000000014 /* Moyeoba.app */;
 			productType = "com.apple.product-type.application";
@@ -190,6 +261,9 @@
 				Base,
 			);
 			mainGroup = 000000000000000000000002;
+			packageReferences = (
+				000000000000000000000080 /* XCLocalSwiftPackageReference "Packages/SchedulingEngine" */,
+			);
 			productRefGroup = 000000000000000000000003 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -231,6 +305,19 @@
 			buildActionMask = 2147483647;
 			files = (
 				000000000000000000000020 /* MoyeobaApp.swift in Sources */,
+				000000000000000000000110 /* DomainModels.swift in Sources */,
+				000000000000000000000111 /* RuntimeSupport.swift in Sources */,
+				000000000000000000000112 /* DemoData.swift in Sources */,
+				000000000000000000000114 /* ScheduleRepository.swift in Sources */,
+				000000000000000000000130 /* EventRepository.swift in Sources */,
+				000000000000000000000131 /* AppEnvironment.swift in Sources */,
+				000000000000000000000160 /* AppShell.swift in Sources */,
+				000000000000000000000161 /* EventBrowsingTabs.swift in Sources */,
+				000000000000000000000167 /* EventDetail.swift in Sources */,
+				000000000000000000000169 /* EventCreation.swift in Sources */,
+				000000000000000000000162 /* ScheduleTab.swift in Sources */,
+				000000000000000000000165 /* ScheduleEditor.swift in Sources */,
+				000000000000000000000163 /* ProfileTab.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -239,6 +326,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				000000000000000000000021 /* MoyeobaTests.swift in Sources */,
+				000000000000000000000113 /* DomainAndRuntimeTests.swift in Sources */,
+				000000000000000000000115 /* ScheduleRepositoryTests.swift in Sources */,
+				000000000000000000000132 /* EventRepositoryTests.swift in Sources */,
+				000000000000000000000133 /* AppEnvironmentTests.swift in Sources */,
+				000000000000000000000134 /* AsyncTestSupport.swift in Sources */,
+				000000000000000000000164 /* AppShellTests.swift in Sources */,
+				000000000000000000000166 /* ScheduleTabTests.swift in Sources */,
+				000000000000000000000168 /* EventBrowsingTests.swift in Sources */,
+				000000000000000000000180 /* EventCreationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -491,6 +587,21 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		000000000000000000000080 /* XCLocalSwiftPackageReference "Packages/SchedulingEngine" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/SchedulingEngine;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		000000000000000000000090 /* SchedulingEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 000000000000000000000080 /* XCLocalSwiftPackageReference "Packages/SchedulingEngine" */;
+			productName = SchedulingEngine;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 000000000000000000000001 /* Project object */;
 }

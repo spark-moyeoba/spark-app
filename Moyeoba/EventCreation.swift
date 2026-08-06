@@ -1,0 +1,608 @@
+import Foundation
+import Observation
+import SchedulingEngine
+
+struct EventCandidateRangeDraft: Identifiable, Hashable, Sendable {
+  let id: UUID
+  var start: Date
+  var end: Date
+}
+
+enum EventAvoidancePreset: String, CaseIterable, Hashable, Sendable {
+  case lunch
+  case dinner
+  case weekdayMorningCommute
+  case weekdayEveningCommute
+}
+
+enum EventTimeOrdering: String, CaseIterable, Hashable, Sendable {
+  case standard
+  case earlier
+  case later
+
+  var schedulingValue: TimeOrdering {
+    switch self {
+    case .standard:
+      .standard
+    case .earlier:
+      .earlier
+    case .later:
+      .later
+    }
+  }
+}
+
+struct EventCreationDraft: Hashable, Sendable {
+  var title: String
+  var groupID: UUID
+  var participantIDs: [UUID]
+  var requiredParticipantIDs: Set<UUID>
+  var candidateRanges: [EventCandidateRangeDraft]
+  var durationMinutes: Int
+  var capacity: Int
+  var minimumParticipants: Int
+  var avoidancePresets: Set<EventAvoidancePreset>
+  var timeOrdering: EventTimeOrdering
+}
+
+enum EventCreationInputError: Error, Equatable, Sendable {
+  case emptyTitle
+  case unknownGroup(UUID)
+  case creatorNotInGroup
+  case noParticipants
+  case duplicateParticipant(UUID)
+  case participantNotInGroup(UUID)
+  case creatorNotSelected
+  case creatorNotRequired
+  case requiredParticipantNotSelected(UUID)
+  case invalidCapacity(Int)
+  case invalidMinimumParticipants(Int)
+  case minimumParticipantsExceedsSelectedCount
+  case minimumParticipantsExceedsCapacity
+  case invalidCandidateRange(UUID)
+  case candidateRangeCrossesSeoulDate(UUID)
+  case selectedCandidateCrossesSeoulDate
+}
+
+enum EventCreationFailure: Error, Equatable, Sendable {
+  case input(EventCreationInputError)
+  case scheduling(SchedulingInputError)
+  case availabilityUnavailable
+  case creationUnavailable
+}
+
+enum EventCreationPhase: Equatable, Sendable {
+  case editing
+  case calculating
+  case recommendations
+  case noCandidates(Set<NoCandidateReason>)
+  case saving
+  case created(Event)
+  case failed(EventCreationFailure)
+}
+
+struct EventSchedulingAdapter: Sendable {
+  let calendar: Calendar
+
+  init(calendar: Calendar = MoyeobaTime.seoulCalendar()) {
+    self.calendar = calendar
+  }
+
+  func feasibilityRequest(
+    draft: EventCreationDraft,
+    catalog: DemoCatalog,
+    creatorID: UUID,
+    scheduleSnapshot: ScheduleSnapshot
+  ) throws -> FeasibilityRequest {
+    try validateDraft(draft, catalog: catalog, creatorID: creatorID)
+    let participantIDs = orderedParticipantIDs(
+      for: draft,
+      catalog: catalog,
+      creatorID: creatorID
+    )
+
+    let candidateRanges = try draft.candidateRanges.map { range in
+      try validateSeoulInterval(
+        start: range.start,
+        end: range.end,
+        invalidError: .invalidCandidateRange(range.id),
+        crossingError: .candidateRangeCrossesSeoulDate(range.id)
+      )
+      return CandidateRange(
+        id: range.id.uuidString.lowercased(),
+        interval: SchedulingInterval(start: range.start, end: range.end)
+      )
+    }
+
+    let availabilities = scheduleSnapshot.participantBusyIntervals.map {
+      participantAvailability in
+      ParticipantAvailability(
+        participantID: Self.identifier(participantAvailability.participantID),
+        busyIntervals: participantAvailability.intervals.map {
+          SchedulingInterval(start: $0.start, end: $0.end)
+        }
+      )
+    }
+
+    return FeasibilityRequest(
+      candidateRanges: candidateRanges,
+      durationMinutes: draft.durationMinutes,
+      participantIDs: participantIDs.map(Self.identifier),
+      requiredParticipantIDs: Set(
+        draft.requiredParticipantIDs.map(Self.identifier)
+      ),
+      availabilities: availabilities
+    )
+  }
+
+  func validateDraft(
+    _ draft: EventCreationDraft,
+    catalog: DemoCatalog,
+    creatorID: UUID
+  ) throws {
+    try validate(draft: draft, catalog: catalog, creatorID: creatorID)
+  }
+
+  func recommendationRequest(
+    candidates: [FeasibleCandidate],
+    draft: EventCreationDraft
+  ) -> RecommendationRequest {
+    let rankingInputs = candidates.map { candidate in
+      CandidateRankingInput(
+        candidate: candidate,
+        localStartMinute: localStartMinute(for: candidate.interval.start)
+      )
+    }
+    return RecommendationRequest(
+      candidates: rankingInputs,
+      avoidanceIntervals: avoidanceIntervals(for: draft),
+      timeOrdering: draft.timeOrdering.schedulingValue
+    )
+  }
+
+  func validateSelectedCandidate(_ candidate: RankedCandidate) throws {
+    try validateSeoulInterval(
+      start: candidate.candidate.interval.start,
+      end: candidate.candidate.interval.end,
+      invalidError: .selectedCandidateCrossesSeoulDate,
+      crossingError: .selectedCandidateCrossesSeoulDate
+    )
+  }
+
+  func eventInput(
+    draft: EventCreationDraft,
+    catalog: DemoCatalog,
+    creatorID: UUID,
+    candidate: RankedCandidate
+  ) throws -> EventCreationInput {
+    try validateDraft(draft, catalog: catalog, creatorID: creatorID)
+    try validateSelectedCandidate(candidate)
+    return EventCreationInput(
+      groupID: draft.groupID,
+      creatorID: creatorID,
+      title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
+      start: candidate.candidate.interval.start,
+      end: candidate.candidate.interval.end,
+      capacity: draft.capacity,
+      participantIDs: orderedParticipantIDs(
+        for: draft,
+        catalog: catalog,
+        creatorID: creatorID
+      )
+    )
+  }
+
+  func localStartMinute(for date: Date) -> Int {
+    let components = calendar.dateComponents([.hour, .minute], from: date)
+    guard let hour = components.hour, let minute = components.minute else {
+      preconditionFailure("A Seoul date must have hour and minute components")
+    }
+    return hour * 60 + minute
+  }
+
+  func avoidanceIntervals(
+    for draft: EventCreationDraft
+  ) -> [SchedulingInterval] {
+    let days = Set(
+      draft.candidateRanges.map { calendar.startOfDay(for: $0.start) }
+    ).sorted()
+
+    return days.flatMap { day in
+      EventAvoidancePreset.allCases.compactMap { preset in
+        guard draft.avoidancePresets.contains(preset) else { return nil }
+        if preset.isCommute && isWeekend(day) {
+          return nil
+        }
+        let hours = preset.hours
+        guard let start = calendar.date(
+          bySettingHour: hours.startHour,
+          minute: hours.startMinute,
+          second: 0,
+          of: day
+        ),
+          let end = calendar.date(
+            bySettingHour: hours.endHour,
+            minute: hours.endMinute,
+            second: 0,
+            of: day
+          )
+        else {
+          preconditionFailure("A Seoul preference interval must be constructible")
+        }
+        return SchedulingInterval(start: start, end: end)
+      }
+    }
+  }
+
+  private func validate(
+    draft: EventCreationDraft,
+    catalog: DemoCatalog,
+    creatorID: UUID
+  ) throws {
+    guard !draft.title.trimmingCharacters(
+      in: .whitespacesAndNewlines
+    ).isEmpty else {
+      throw EventCreationInputError.emptyTitle
+    }
+    guard let group = catalog.groups.first(where: { $0.id == draft.groupID })
+    else {
+      throw EventCreationInputError.unknownGroup(draft.groupID)
+    }
+    guard group.memberIDs.contains(creatorID) else {
+      throw EventCreationInputError.creatorNotInGroup
+    }
+    guard !draft.participantIDs.isEmpty else {
+      throw EventCreationInputError.noParticipants
+    }
+
+    let groupMemberIDs = Set(group.memberIDs)
+    var selectedParticipantIDs: Set<UUID> = []
+    for participantID in draft.participantIDs {
+      guard selectedParticipantIDs.insert(participantID).inserted else {
+        throw EventCreationInputError.duplicateParticipant(participantID)
+      }
+      guard groupMemberIDs.contains(participantID) else {
+        throw EventCreationInputError.participantNotInGroup(participantID)
+      }
+    }
+    guard selectedParticipantIDs.contains(creatorID) else {
+      throw EventCreationInputError.creatorNotSelected
+    }
+    guard draft.requiredParticipantIDs.contains(creatorID) else {
+      throw EventCreationInputError.creatorNotRequired
+    }
+    for requiredParticipantID in draft.requiredParticipantIDs.sorted(
+      by: { $0.uuidString < $1.uuidString }
+    ) {
+      guard selectedParticipantIDs.contains(requiredParticipantID) else {
+        throw EventCreationInputError.requiredParticipantNotSelected(
+          requiredParticipantID
+        )
+      }
+    }
+    guard draft.capacity > 0 else {
+      throw EventCreationInputError.invalidCapacity(draft.capacity)
+    }
+    guard draft.minimumParticipants > 0 else {
+      throw EventCreationInputError.invalidMinimumParticipants(
+        draft.minimumParticipants
+      )
+    }
+    guard draft.minimumParticipants <= draft.participantIDs.count else {
+      throw EventCreationInputError.minimumParticipantsExceedsSelectedCount
+    }
+    guard draft.minimumParticipants <= draft.capacity else {
+      throw EventCreationInputError.minimumParticipantsExceedsCapacity
+    }
+    for range in draft.candidateRanges {
+      try validateSeoulInterval(
+        start: range.start,
+        end: range.end,
+        invalidError: .invalidCandidateRange(range.id),
+        crossingError: .candidateRangeCrossesSeoulDate(range.id)
+      )
+    }
+  }
+
+  private func validateSeoulInterval(
+    start: Date,
+    end: Date,
+    invalidError: EventCreationInputError,
+    crossingError: EventCreationInputError
+  ) throws {
+    guard start.timeIntervalSinceReferenceDate.isFinite,
+      end.timeIntervalSinceReferenceDate.isFinite,
+      start < end
+    else {
+      throw invalidError
+    }
+    guard calendar.isDate(start, inSameDayAs: end) else {
+      throw crossingError
+    }
+  }
+
+  private func orderedParticipantIDs(
+    for draft: EventCreationDraft,
+    catalog: DemoCatalog,
+    creatorID: UUID
+  ) -> [UUID] {
+    guard let group = catalog.groups.first(where: { $0.id == draft.groupID })
+    else {
+      return draft.participantIDs
+    }
+    let selectedIDs = Set(draft.participantIDs)
+    return [creatorID] + group.memberIDs.filter {
+      $0 != creatorID && selectedIDs.contains($0)
+    }
+  }
+
+  private func isWeekend(_ date: Date) -> Bool {
+    let weekday = calendar.component(.weekday, from: date)
+    return weekday == 1 || weekday == 7
+  }
+
+  private static func identifier(_ id: UUID) -> String {
+    id.uuidString.lowercased()
+  }
+}
+
+private extension EventAvoidancePreset {
+  var isCommute: Bool {
+    switch self {
+    case .weekdayMorningCommute, .weekdayEveningCommute:
+      true
+    case .lunch, .dinner:
+      false
+    }
+  }
+
+  var hours: (
+    startHour: Int,
+    startMinute: Int,
+    endHour: Int,
+    endMinute: Int
+  ) {
+    switch self {
+    case .lunch:
+      (12, 0, 13, 30)
+    case .dinner:
+      (18, 0, 19, 30)
+    case .weekdayMorningCommute:
+      (8, 0, 9, 30)
+    case .weekdayEveningCommute:
+      (17, 30, 19, 30)
+    }
+  }
+}
+
+@MainActor
+@Observable
+final class EventCreationModel {
+  @ObservationIgnored
+  private let catalog: DemoCatalog
+  @ObservationIgnored
+  private let scheduleRepository: any ScheduleRepository
+  @ObservationIgnored
+  private let eventRepository: any EventRepository
+  @ObservationIgnored
+  private let engine: SchedulingEngine
+  @ObservationIgnored
+  private let adapter: EventSchedulingAdapter
+  @ObservationIgnored
+  private var draftRevision = 0
+
+  private var storedDraft: EventCreationDraft
+
+  var draft: EventCreationDraft {
+    get { storedDraft }
+    set {
+      guard newValue != storedDraft else { return }
+      guard phase != .saving, !isCreated else { return }
+      storedDraft = newValue
+      draftRevision += 1
+      recommendationResult = nil
+      selectedCandidate = nil
+      phase = .editing
+    }
+  }
+
+  private(set) var phase: EventCreationPhase = .editing
+  private(set) var recommendationResult: RecommendationResult?
+  private(set) var selectedCandidate: RankedCandidate?
+
+  init(
+    draft: EventCreationDraft,
+    catalog: DemoCatalog,
+    scheduleRepository: any ScheduleRepository,
+    eventRepository: any EventRepository,
+    engine: SchedulingEngine = SchedulingEngine(),
+    adapter: EventSchedulingAdapter = EventSchedulingAdapter()
+  ) {
+    storedDraft = draft
+    self.catalog = catalog
+    self.scheduleRepository = scheduleRepository
+    self.eventRepository = eventRepository
+    self.engine = engine
+    self.adapter = adapter
+  }
+
+  var topCandidates: [RankedCandidate] {
+    recommendationResult?.topCandidates ?? []
+  }
+
+  var allCandidates: [RankedCandidate] {
+    recommendationResult?.rankedCandidates ?? []
+  }
+
+  var isCreated: Bool {
+    if case .created = phase { return true }
+    return false
+  }
+
+  func findCandidates() async {
+    guard phase != .calculating, phase != .saving, !isCreated else { return }
+
+    let requestedDraft = draft
+    let requestedRevision = draftRevision
+    recommendationResult = nil
+    selectedCandidate = nil
+    phase = .calculating
+
+    do {
+      try adapter.validateDraft(
+        requestedDraft,
+        catalog: catalog,
+        creatorID: catalog.currentUser.id
+      )
+      let snapshot = try await scheduleRepository.snapshot(
+        includingBusyIntervalsFor: Set(requestedDraft.participantIDs)
+      )
+      guard requestedRevision == draftRevision else { return }
+      let feasibilityRequest = try adapter.feasibilityRequest(
+        draft: requestedDraft,
+        catalog: catalog,
+        creatorID: catalog.currentUser.id,
+        scheduleSnapshot: snapshot
+      )
+      let feasibilityResult = try engine.feasibleCandidates(
+        for: feasibilityRequest
+      )
+      guard requestedRevision == draftRevision else { return }
+
+      switch feasibilityResult {
+      case .noCandidates(let reasons):
+        phase = .noCandidates(reasons)
+      case .candidates(let candidates):
+        let request = adapter.recommendationRequest(
+          candidates: candidates,
+          draft: requestedDraft
+        )
+        recommendationResult = try engine.recommendations(for: request)
+        phase = .recommendations
+      }
+    } catch let error as EventCreationInputError {
+      guard requestedRevision == draftRevision else { return }
+      phase = .failed(.input(error))
+    } catch let error as SchedulingInputError {
+      guard requestedRevision == draftRevision else { return }
+      phase = .failed(.scheduling(error))
+    } catch is CancellationError {
+      guard requestedRevision == draftRevision else { return }
+      phase = .editing
+    } catch {
+      guard requestedRevision == draftRevision else { return }
+      phase = .failed(.availabilityUnavailable)
+    }
+  }
+
+  func selectCandidate(_ candidate: RankedCandidate) {
+    guard phase == .recommendations,
+      allCandidates.contains(candidate)
+    else {
+      return
+    }
+    selectedCandidate = candidate
+  }
+
+  func returnToEditing() {
+    guard phase != .saving, !isCreated else { return }
+    draftRevision += 1
+    recommendationResult = nil
+    selectedCandidate = nil
+    phase = .editing
+  }
+
+  @discardableResult
+  func createSelectedEvent() async -> Event? {
+    guard canCreateFromCurrentRecommendations,
+      let selectedCandidate,
+      allCandidates.contains(selectedCandidate)
+    else {
+      return nil
+    }
+    guard !Task.isCancelled else { return nil }
+
+    let input: EventCreationInput
+    do {
+      input = try adapter.eventInput(
+        draft: draft,
+        catalog: catalog,
+        creatorID: catalog.currentUser.id,
+        candidate: selectedCandidate
+      )
+    } catch let error as EventCreationInputError {
+      phase = .failed(.input(error))
+      return nil
+    } catch {
+      phase = .failed(.creationUnavailable)
+      return nil
+    }
+
+    phase = .saving
+    do {
+      let event = try await eventRepository.create(
+        input,
+        actingUserID: catalog.currentUser.id
+      )
+      phase = .created(event)
+      return event
+    } catch is CancellationError {
+      phase = .failed(.creationUnavailable)
+      return nil
+    } catch {
+      phase = .failed(.creationUnavailable)
+      return nil
+    }
+  }
+
+  private var canCreateFromCurrentRecommendations: Bool {
+    switch phase {
+    case .recommendations, .failed(.creationUnavailable):
+      recommendationResult != nil
+    default:
+      false
+    }
+  }
+
+  static func defaultDraft(
+    catalog: DemoCatalog,
+    clock: AppClock = .system(),
+    rangeID: UUID = UUID()
+  ) -> EventCreationDraft {
+    let calendar = MoyeobaTime.seoulCalendar()
+    let today = calendar.startOfDay(for: clock.now())
+    guard let nextDay = calendar.date(byAdding: .day, value: 1, to: today),
+      let start = calendar.date(
+        bySettingHour: 9,
+        minute: 0,
+        second: 0,
+        of: nextDay
+      ),
+      let end = calendar.date(
+        bySettingHour: 18,
+        minute: 0,
+        second: 0,
+        of: nextDay
+      ),
+      let group = catalog.groups.first
+    else {
+      preconditionFailure("The demo catalog must provide an initial event range")
+    }
+    let participantIDs = group.memberIDs
+    let capacity = max(1, participantIDs.count)
+    return EventCreationDraft(
+      title: "",
+      groupID: group.id,
+      participantIDs: participantIDs,
+      requiredParticipantIDs: [catalog.currentUser.id],
+      candidateRanges: [
+        EventCandidateRangeDraft(id: rangeID, start: start, end: end),
+      ],
+      durationMinutes: 60,
+      capacity: capacity,
+      minimumParticipants: min(2, capacity),
+      avoidancePresets: [],
+      timeOrdering: .standard
+    )
+  }
+}

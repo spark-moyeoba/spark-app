@@ -6,12 +6,637 @@ final class MoyeobaUITests: XCTestCase {
   }
 
   @MainActor
-  func testLaunch() {
+  func testStandardFixtureShowsFourTabsAndProfile() {
+    let app = launch(scenario: "standard")
+
+    XCTAssertTrue(app.navigationBars["홈"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["2026년 3월"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.descendants(matching: .any)["home.empty"]
+        .waitForExistence(timeout: 5)
+    )
+    let eventDateButton = app.buttons["home.date.2026-03-03"]
+    XCTAssertTrue(eventDateButton.waitForExistence(timeout: 5))
+    eventDateButton.tap()
+    XCTAssertTrue(eventDateButton.isSelected)
+
+    let homeEvent = app.descendants(matching: .any)[
+      "home.event.00000000-0000-4000-8000-000000000030"
+    ]
+    XCTAssertTrue(homeEvent.waitForExistence(timeout: 5))
+    homeEvent.tap()
+    XCTAssertTrue(
+      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)[
+        "event.detail.00000000-0000-4000-8000-000000000030"
+      ].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.staticTexts["프로젝트 킥오프"].waitForExistence(timeout: 5)
+    )
+    let attendance = app.descendants(matching: .any)[
+      "event.detail.attendance"
+    ]
+    XCTAssertTrue(attendance.waitForExistence(timeout: 5))
+    XCTAssertEqual(attendance.label, "내 참석 상태")
+    XCTAssertEqual(attendance.value as? String, "참석")
+    let creator = app.descendants(matching: .any)["event.detail.creator"]
+    XCTAssertTrue(creator.waitForExistence(timeout: 5))
+    XCTAssertEqual(creator.label, "주최자")
+    XCTAssertEqual(creator.value as? String, "김민서")
+    let owned = app.descendants(matching: .any)["event.detail.owned"]
+    XCTAssertTrue(owned.waitForExistence(timeout: 5))
+    XCTAssertEqual(owned.label, "내가 만든 모임")
+    app.navigationBars["모임 상세"].buttons["홈"].tap()
+
+    let scheduleTab = app.tabBars.buttons["일정"]
+    XCTAssertTrue(scheduleTab.exists)
+    scheduleTab.tap()
+    XCTAssertTrue(app.navigationBars["일정"].waitForExistence(timeout: 5))
+    XCTAssertTrue(scheduleTab.isSelected)
+    XCTAssertTrue(app.buttons["자료구조"].waitForExistence(timeout: 5))
+
+    let eventsTab = app.tabBars.buttons["모임"]
+    XCTAssertTrue(eventsTab.exists)
+    eventsTab.tap()
+    XCTAssertTrue(app.navigationBars["모임"].waitForExistence(timeout: 5))
+    XCTAssertTrue(eventsTab.isSelected)
+    let eventsEvent = app.descendants(matching: .any)[
+      "events.event.00000000-0000-4000-8000-000000000030"
+    ]
+    XCTAssertTrue(eventsEvent.waitForExistence(timeout: 5))
+    eventsEvent.tap()
+    XCTAssertTrue(
+      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.detail.capacity"]
+        .waitForExistence(timeout: 5)
+    )
+    app.navigationBars["모임 상세"].buttons["모임"].tap()
+
+    let profileTab = app.tabBars.buttons["내 정보"]
+    XCTAssertTrue(profileTab.exists)
+    profileTab.tap()
+    XCTAssertTrue(
+      app.navigationBars["내 정보"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(profileTab.isSelected)
+    XCTAssertTrue(app.staticTexts["김민서"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.staticTexts["minseo@moyeoba.invalid"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)["profile.verified"]
+        .waitForExistence(timeout: 5)
+    )
+
+    let homeTab = app.tabBars.buttons["홈"]
+    homeTab.tap()
+    XCTAssertTrue(app.navigationBars["홈"].waitForExistence(timeout: 5))
+    XCTAssertTrue(homeTab.isSelected)
+    XCTAssertTrue(
+      app.staticTexts["프로젝트 킥오프"].waitForExistence(timeout: 5)
+    )
+  }
+
+  @MainActor
+  func testEmptyFixtureShowsRealEmptyStates() {
+    let app = launch(scenario: "empty")
+
+    XCTAssertTrue(app.staticTexts["2026년 3월"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.buttons["home.date.2026-03-02"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)["home.empty"]
+        .waitForExistence(timeout: 5)
+    )
+
+    app.tabBars.buttons["일정"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["schedule.empty"]
+        .waitForExistence(timeout: 5)
+    )
+
+    app.tabBars.buttons["모임"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["events.empty"]
+        .waitForExistence(timeout: 5)
+    )
+
+    app.tabBars.buttons["내 정보"].tap()
+    XCTAssertTrue(app.staticTexts["김민서"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.descendants(matching: .any)["profile.verified"]
+        .waitForExistence(timeout: 5)
+    )
+  }
+
+  @MainActor
+  func testCapacityFullAttendanceWaitlistRoundTrip() {
+    let app = launch(scenario: "capacity-full")
+    openDemoEventDetail(in: app)
+
+    let attendance = app.descendants(matching: .any)[
+      "event.detail.attendance"
+    ]
+    assertValue("응답 대기", for: attendance)
+
+    let attendingButton = app.buttons["event.detail.response.attending"]
+    tap(attendingButton, in: app)
+
+    let capacityFullNotice = app.staticTexts[
+      "event.detail.capacity-full"
+    ]
+    XCTAssertTrue(capacityFullNotice.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      capacityFullNotice.label.contains("정원이 가득 찼어요")
+    )
+
+    let joinWaitlistButton = app.buttons["event.detail.waitlist.join"]
+    tap(joinWaitlistButton, in: app)
+
+    assertValue("대기 중", for: attendance)
+    let leaveWaitlistButton = app.buttons["event.detail.waitlist.leave"]
+    XCTAssertTrue(leaveWaitlistButton.waitForExistence(timeout: 5))
+    assertDoesNotExist(attendingButton)
+    assertDoesNotExist(app.buttons["event.detail.response.maybe"])
+    assertDoesNotExist(app.buttons["event.detail.response.declined"])
+    assertDoesNotExist(joinWaitlistButton)
+
+    app.navigationBars["모임 상세"].buttons["모임"].tap()
+    let eventRow = app.descendants(matching: .any)[
+      "events.event.00000000-0000-4000-8000-000000000030"
+    ]
+    assertValueContains("내 상태 대기 중", for: eventRow)
+    eventRow.tap()
+    XCTAssertTrue(
+      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+    )
+    assertValue("대기 중", for: attendance)
+
+    tap(leaveWaitlistButton, in: app)
+
+    assertValue("응답 대기", for: attendance)
+    XCTAssertTrue(attendingButton.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.buttons["event.detail.response.maybe"]
+        .waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.buttons["event.detail.response.declined"]
+        .waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(joinWaitlistButton.waitForExistence(timeout: 5))
+    assertDoesNotExist(leaveWaitlistButton)
+
+    app.navigationBars["모임 상세"].buttons["모임"].tap()
+    assertValueContains("내 상태 응답 대기", for: eventRow)
+  }
+
+  @MainActor
+  func testCreatorReminderPreviewSuccessAndReset() {
+    let app = launch(scenario: "standard")
+    openDemoEventDetail(in: app)
+
+    let reminderButton = app.buttons["event.detail.reminder.open"]
+    tap(reminderButton, in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["대상 선택"].waitForExistence(timeout: 5)
+    )
+    let pendingTarget = app.descendants(matching: .any)[
+      "event.reminder.target.00000000-0000-4000-8000-000000000002"
+    ]
+    XCTAssertTrue(pendingTarget.waitForExistence(timeout: 5))
+    XCTAssertEqual(pendingTarget.label, "이도윤")
+    XCTAssertEqual(pendingTarget.value as? String, "1")
+    XCTAssertFalse(
+      app.descendants(matching: .any)[
+        "event.reminder.target.00000000-0000-4000-8000-000000000001"
+      ].exists
+    )
+    XCTAssertFalse(
+      app.descendants(matching: .any)[
+        "event.reminder.target.00000000-0000-4000-8000-000000000003"
+      ].exists
+    )
+
+    tap(app.buttons["event.reminder.preview"], in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["리마인더 미리보기"]
+        .waitForExistence(timeout: 5)
+    )
+    let message = app.descendants(matching: .any)[
+      "event.reminder.message"
+    ]
+    XCTAssertTrue(message.waitForExistence(timeout: 5))
+    XCTAssertEqual(
+      message.label,
+      "‘프로젝트 킥오프’ 모임 참석 여부를 알려 주세요.\n일시: 3월 3일 (화) 18:00–19:00"
+    )
+
+    tap(app.buttons["event.reminder.mock-send"], in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["모의 전송 완료"].waitForExistence(timeout: 5)
+    )
+    let successButton = app.buttons["event.reminder.success"]
+    XCTAssertTrue(successButton.waitForExistence(timeout: 5))
+    XCTAssertEqual(successButton.label, "완료")
+    tap(successButton, in: app)
+
+    assertDoesNotExist(app.navigationBars["모의 전송 완료"])
+    tap(reminderButton, in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["대상 선택"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(pendingTarget.waitForExistence(timeout: 5))
+    XCTAssertEqual(pendingTarget.value as? String, "1")
+    XCTAssertTrue(
+      app.buttons["event.reminder.preview"].waitForExistence(timeout: 5)
+    )
+    XCTAssertFalse(app.buttons["event.reminder.mock-send"].exists)
+  }
+
+  @MainActor
+  func testEventCreationHappyPathAppearsAcrossEventsHomeAndDetail() {
+    let title = "UI 테스트 모임"
+    let app = launch(scenario: "empty")
+
+    app.tabBars.buttons["모임"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["events.empty"]
+        .waitForExistence(timeout: 5)
+    )
+    tap(app.buttons["events.empty.create"], in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["모임 만들기"].waitForExistence(timeout: 5)
+    )
+    let titleField = app.textFields["event.creation.title"]
+    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    titleField.tap()
+    titleField.typeText(title)
+    tap(app.buttons["event.creation.find"], in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["추천 시간"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.creation.recommendations"]
+        .waitForExistence(timeout: 5)
+    )
+    let recommendedCandidates = elements(
+      in: app,
+      identifierPrefix: "event.creation.candidate."
+    )
+    let recommendedCandidate = recommendedCandidates.firstMatch
+    XCTAssertTrue(recommendedCandidate.waitForExistence(timeout: 5))
+    let facts = recommendedCandidate.value as? String ?? ""
+    XCTAssertTrue(facts.contains("총 4명 중 4명 참석 가능"))
+    XCTAssertTrue(facts.contains("필수 참석자 모두 가능"))
+
+    tap(app.buttons["event.creation.show-all"], in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["전체 가능한 시간"]
+        .waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.creation.all"]
+        .waitForExistence(timeout: 5)
+    )
+    let firstCandidate = elements(
+      in: app,
+      identifierPrefix: "event.creation.candidate."
+    ).firstMatch
+    XCTAssertTrue(firstCandidate.waitForExistence(timeout: 5))
+    let selectedCandidateIdentifier = firstCandidate.identifier
+    tap(firstCandidate, in: app)
+    XCTAssertTrue(firstCandidate.isSelected)
+    tap(app.buttons["event.creation.all.done"], in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["추천 시간"].waitForExistence(timeout: 5)
+    )
+    let selectedCandidate = app.descendants(matching: .any)[
+      selectedCandidateIdentifier
+    ]
+    XCTAssertTrue(selectedCandidate.waitForExistence(timeout: 5))
+    XCTAssertTrue(selectedCandidate.isSelected)
+    let confirmButton = app.buttons["event.creation.confirm"]
+    XCTAssertTrue(confirmButton.isEnabled)
+    tap(confirmButton, in: app)
+
+    assertDoesNotExist(app.navigationBars["추천 시간"])
+    XCTAssertTrue(app.navigationBars["모임"].waitForExistence(timeout: 5))
+    let eventRows = elements(
+      in: app,
+      identifierPrefix: "events.event."
+    )
+    let createdEventRow = eventRows.firstMatch
+    XCTAssertTrue(createdEventRow.waitForExistence(timeout: 5))
+    XCTAssertEqual(eventRows.count, 1)
+    XCTAssertEqual(createdEventRow.label, title)
+
+    let eventsPrefix = "events.event."
+    let eventsIdentifier = createdEventRow.identifier
+    XCTAssertTrue(eventsIdentifier.hasPrefix(eventsPrefix))
+    let eventIDSuffix = String(eventsIdentifier.dropFirst(eventsPrefix.count))
+
+    app.tabBars.buttons["홈"].tap()
+    XCTAssertTrue(app.navigationBars["홈"].waitForExistence(timeout: 5))
+    let createdDate = app.buttons["home.date.2026-03-03"]
+    XCTAssertTrue(createdDate.waitForExistence(timeout: 5))
+    createdDate.tap()
+    XCTAssertTrue(createdDate.isSelected)
+
+    let homeEvent = app.descendants(matching: .any)[
+      "home.event.\(eventIDSuffix)"
+    ]
+    XCTAssertTrue(homeEvent.waitForExistence(timeout: 5))
+    XCTAssertEqual(homeEvent.label, title)
+    homeEvent.tap()
+
+    XCTAssertTrue(
+      app.descendants(matching: .any)[
+        "event.detail.\(eventIDSuffix)"
+      ].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+    let owned = app.descendants(matching: .any)["event.detail.owned"]
+    XCTAssertTrue(owned.waitForExistence(timeout: 5))
+    XCTAssertEqual(owned.label, "내가 만든 모임")
+    let attendance = app.descendants(matching: .any)[
+      "event.detail.attendance"
+    ]
+    assertValue("참석", for: attendance)
+  }
+
+  @MainActor
+  func testEventCreationNoCandidatesPreservesDraftAndCancels() {
+    let title = "후보 없는 UI 모임"
+    let app = launch(scenario: "no-candidates")
+
+    app.tabBars.buttons["모임"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["events.empty"]
+        .waitForExistence(timeout: 5)
+    )
+    tap(app.buttons["events.empty.create"], in: app)
+
+    let titleField = app.textFields["event.creation.title"]
+    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    titleField.tap()
+    titleField.typeText(title)
+    tap(app.buttons["event.creation.find"], in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["가능한 시간"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.creation.no-candidates"]
+        .waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.staticTexts["가능한 시간이 없어요"]
+        .waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.staticTexts["필수 참석자가 모두 가능한 시간이 없어요."]
+        .waitForExistence(timeout: 5)
+    )
+
+    tap(app.buttons["event.creation.modify"], in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["모임 만들기"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    assertValue(title, for: titleField)
+    tap(app.buttons["event.creation.cancel"], in: app)
+
+    assertDoesNotExist(app.navigationBars["모임 만들기"])
+    XCTAssertTrue(
+      app.descendants(matching: .any)["events.empty"]
+        .waitForExistence(timeout: 5)
+    )
+    let matchingRows = elements(
+      in: app,
+      identifierPrefix: "events.event."
+    ).matching(NSPredicate(format: "label == %@", title))
+    XCTAssertEqual(matchingRows.count, 0)
+    XCTAssertFalse(app.staticTexts[title].exists)
+  }
+
+  @MainActor
+  func testScheduleCreateEditDeleteFlow() {
+    let app = launch(scenario: "empty")
+    app.tabBars.buttons["일정"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["schedule.empty"]
+        .waitForExistence(timeout: 5)
+    )
+
+    let addButton = app.buttons["schedule.add"]
+    XCTAssertTrue(addButton.waitForExistence(timeout: 5))
+    addButton.tap()
+    XCTAssertTrue(
+      app.navigationBars["일정 등록"].waitForExistence(timeout: 5)
+    )
+
+    let titleField = app.textFields["schedule.form.title"]
+    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.datePickers["schedule.form.start"].exists)
+    XCTAssertTrue(app.datePickers["schedule.form.end"].exists)
+    app.buttons["schedule.form.save"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["schedule.form.validation.title"]
+        .waitForExistence(timeout: 5)
+    )
+    titleField.tap()
+    titleField.typeText("UI 테스트 일정")
+    app.buttons["schedule.form.save"].tap()
+
+    let createdRow = app.buttons["UI 테스트 일정"]
+    XCTAssertTrue(createdRow.waitForExistence(timeout: 5))
+    createdRow.tap()
+    XCTAssertTrue(
+      app.navigationBars["일정 수정"].waitForExistence(timeout: 5)
+    )
+
+    let editTitleField = app.textFields["schedule.form.title"]
+    replaceText(in: editTitleField, with: "수정된 UI 일정")
+    app.buttons["schedule.form.save"].tap()
+    let updatedRow = app.buttons["수정된 UI 일정"]
+    XCTAssertTrue(updatedRow.waitForExistence(timeout: 5))
+
+    updatedRow.tap()
+    XCTAssertTrue(
+      app.buttons["schedule.form.delete"].waitForExistence(timeout: 5)
+    )
+    app.buttons["schedule.form.delete"].tap()
+    let confirmDeleteButton = app.buttons["schedule.delete.confirm"].firstMatch
+    XCTAssertTrue(
+      confirmDeleteButton.waitForExistence(timeout: 5)
+    )
+    confirmDeleteButton.tap()
+
+    XCTAssertTrue(
+      app.descendants(matching: .any)["schedule.empty"]
+        .waitForExistence(timeout: 5)
+    )
+  }
+
+  @MainActor
+  private func launch(scenario: String) -> XCUIApplication {
     let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing"]
+    app.launchEnvironment["MOYEOBA_SCENARIO"] = scenario
     app.launch()
 
     XCTAssertTrue(
       app.wait(for: .runningForeground, timeout: 5)
     )
+    return app
+  }
+
+  @MainActor
+  private func openDemoEventDetail(in app: XCUIApplication) {
+    let eventsTab = app.tabBars.buttons["모임"]
+    XCTAssertTrue(eventsTab.waitForExistence(timeout: 5))
+    eventsTab.tap()
+    XCTAssertTrue(app.navigationBars["모임"].waitForExistence(timeout: 5))
+
+    let event = app.descendants(matching: .any)[
+      "events.event.00000000-0000-4000-8000-000000000030"
+    ]
+    XCTAssertTrue(event.waitForExistence(timeout: 5))
+    event.tap()
+    XCTAssertTrue(
+      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)[
+        "event.detail.00000000-0000-4000-8000-000000000030"
+      ].waitForExistence(timeout: 5)
+    )
+  }
+
+  @MainActor
+  private func elements(
+    in app: XCUIApplication,
+    identifierPrefix: String
+  ) -> XCUIElementQuery {
+    app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier BEGINSWITH %@",
+        identifierPrefix
+      )
+    )
+  }
+
+  @MainActor
+  private func tap(
+    _ element: XCUIElement,
+    in app: XCUIApplication,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    for _ in 0..<6 where !element.exists || !element.isHittable {
+      app.swipeUp()
+    }
+    XCTAssertTrue(
+      element.waitForExistence(timeout: 2),
+      file: file,
+      line: line
+    )
+    XCTAssertTrue(element.isHittable, file: file, line: line)
+    element.tap()
+  }
+
+  @MainActor
+  private func assertValue(
+    _ value: String,
+    for element: XCUIElement,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    XCTAssertTrue(
+      element.waitForExistence(timeout: 5),
+      file: file,
+      line: line
+    )
+    let expectation = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value == %@", value),
+      object: element
+    )
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [expectation], timeout: 5),
+      .completed,
+      file: file,
+      line: line
+    )
+  }
+
+  @MainActor
+  private func assertValueContains(
+    _ value: String,
+    for element: XCUIElement,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    XCTAssertTrue(
+      element.waitForExistence(timeout: 5),
+      file: file,
+      line: line
+    )
+    let expectation = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "value CONTAINS %@", value),
+      object: element
+    )
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [expectation], timeout: 5),
+      .completed,
+      file: file,
+      line: line
+    )
+  }
+
+  @MainActor
+  private func assertDoesNotExist(
+    _ element: XCUIElement,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    let expectation = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"),
+      object: element
+    )
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [expectation], timeout: 5),
+      .completed,
+      file: file,
+      line: line
+    )
+  }
+
+  @MainActor
+  private func replaceText(in field: XCUIElement, with text: String) {
+    field.tap()
+    let currentValue = field.value as? String ?? ""
+    field.typeText(
+      String(
+        repeating: XCUIKeyboardKey.delete.rawValue,
+        count: currentValue.count
+      )
+    )
+    field.typeText(text)
   }
 }
