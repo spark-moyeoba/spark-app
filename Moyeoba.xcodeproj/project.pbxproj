@@ -30,6 +30,8 @@
 		000000000000000000000166 /* ScheduleTabTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000156 /* ScheduleTabTests.swift */; };
 		000000000000000000000167 /* EventDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000157 /* EventDetail.swift */; };
 		000000000000000000000168 /* EventBrowsingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000158 /* EventBrowsingTests.swift */; };
+		000000000000000000000169 /* EventCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000159 /* EventCreation.swift */; };
+		000000000000000000000180 /* EventCreationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000170 /* EventCreationTests.swift */; };
 		000000000000000000000023 /* SchedulingEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000090 /* SchedulingEngine */; };
 /* End PBXBuildFile section */
 
@@ -78,6 +80,8 @@
 		000000000000000000000156 /* ScheduleTabTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTabTests.swift; sourceTree = "<group>"; };
 		000000000000000000000157 /* EventDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventDetail.swift; sourceTree = "<group>"; };
 		000000000000000000000158 /* EventBrowsingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventBrowsingTests.swift; sourceTree = "<group>"; };
+		000000000000000000000159 /* EventCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventCreation.swift; sourceTree = "<group>"; };
+		000000000000000000000170 /* EventCreationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventCreationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -140,6 +144,7 @@
 				000000000000000000000150 /* AppShell.swift */,
 				000000000000000000000151 /* EventBrowsingTabs.swift */,
 				000000000000000000000157 /* EventDetail.swift */,
+				000000000000000000000159 /* EventCreation.swift */,
 				000000000000000000000152 /* ScheduleTab.swift */,
 				000000000000000000000155 /* ScheduleEditor.swift */,
 				000000000000000000000153 /* ProfileTab.swift */,
@@ -159,6 +164,7 @@
 				000000000000000000000154 /* AppShellTests.swift */,
 				000000000000000000000156 /* ScheduleTabTests.swift */,
 				000000000000000000000158 /* EventBrowsingTests.swift */,
+				000000000000000000000170 /* EventCreationTests.swift */,
 			);
 			path = MoyeobaTests;
 			sourceTree = "<group>";
@@ -308,6 +314,7 @@
 				000000000000000000000160 /* AppShell.swift in Sources */,
 				000000000000000000000161 /* EventBrowsingTabs.swift in Sources */,
 				000000000000000000000167 /* EventDetail.swift in Sources */,
+				000000000000000000000169 /* EventCreation.swift in Sources */,
 				000000000000000000000162 /* ScheduleTab.swift in Sources */,
 				000000000000000000000165 /* ScheduleEditor.swift in Sources */,
 				000000000000000000000163 /* ProfileTab.swift in Sources */,
@@ -327,6 +334,7 @@
 				000000000000000000000164 /* AppShellTests.swift in Sources */,
 				000000000000000000000166 /* ScheduleTabTests.swift in Sources */,
 				000000000000000000000168 /* EventBrowsingTests.swift in Sources */,
+				000000000000000000000180 /* EventCreationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
