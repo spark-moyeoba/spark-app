@@ -10,9 +10,46 @@ final class MoyeobaUITests: XCTestCase {
     let app = launch(scenario: "standard")
 
     XCTAssertTrue(app.navigationBars["홈"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["2026년 3월"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.descendants(matching: .any)["home.empty"]
+        .waitForExistence(timeout: 5)
+    )
+    let eventDateButton = app.buttons["home.date.2026-03-03"]
+    XCTAssertTrue(eventDateButton.waitForExistence(timeout: 5))
+    eventDateButton.tap()
+    XCTAssertTrue(eventDateButton.isSelected)
+
+    let homeEvent = app.descendants(matching: .any)[
+      "home.event.00000000-0000-4000-8000-000000000030"
+    ]
+    XCTAssertTrue(homeEvent.waitForExistence(timeout: 5))
+    homeEvent.tap()
+    XCTAssertTrue(
+      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)[
+        "event.detail.00000000-0000-4000-8000-000000000030"
+      ].waitForExistence(timeout: 5)
+    )
     XCTAssertTrue(
       app.staticTexts["프로젝트 킥오프"].waitForExistence(timeout: 5)
     )
+    let attendance = app.descendants(matching: .any)[
+      "event.detail.attendance"
+    ]
+    XCTAssertTrue(attendance.waitForExistence(timeout: 5))
+    XCTAssertEqual(attendance.label, "내 참석 상태")
+    XCTAssertEqual(attendance.value as? String, "참석")
+    let creator = app.descendants(matching: .any)["event.detail.creator"]
+    XCTAssertTrue(creator.waitForExistence(timeout: 5))
+    XCTAssertEqual(creator.label, "주최자")
+    XCTAssertEqual(creator.value as? String, "김민서")
+    let owned = app.descendants(matching: .any)["event.detail.owned"]
+    XCTAssertTrue(owned.waitForExistence(timeout: 5))
+    XCTAssertEqual(owned.label, "내가 만든 모임")
+    app.navigationBars["모임 상세"].buttons["홈"].tap()
 
     let scheduleTab = app.tabBars.buttons["일정"]
     XCTAssertTrue(scheduleTab.exists)
@@ -26,9 +63,19 @@ final class MoyeobaUITests: XCTestCase {
     eventsTab.tap()
     XCTAssertTrue(app.navigationBars["모임"].waitForExistence(timeout: 5))
     XCTAssertTrue(eventsTab.isSelected)
+    let eventsEvent = app.descendants(matching: .any)[
+      "events.event.00000000-0000-4000-8000-000000000030"
+    ]
+    XCTAssertTrue(eventsEvent.waitForExistence(timeout: 5))
+    eventsEvent.tap()
     XCTAssertTrue(
-      app.staticTexts["프로젝트 킥오프"].waitForExistence(timeout: 5)
+      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
     )
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.detail.capacity"]
+        .waitForExistence(timeout: 5)
+    )
+    app.navigationBars["모임 상세"].buttons["모임"].tap()
 
     let profileTab = app.tabBars.buttons["내 정보"]
     XCTAssertTrue(profileTab.exists)
@@ -59,6 +106,10 @@ final class MoyeobaUITests: XCTestCase {
   func testEmptyFixtureShowsRealEmptyStates() {
     let app = launch(scenario: "empty")
 
+    XCTAssertTrue(app.staticTexts["2026년 3월"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.buttons["home.date.2026-03-02"].waitForExistence(timeout: 5)
+    )
     XCTAssertTrue(
       app.descendants(matching: .any)["home.empty"]
         .waitForExistence(timeout: 5)

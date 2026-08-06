@@ -77,16 +77,6 @@ struct SnapshotLoadingView: View {
   }
 }
 
-struct SnapshotFailureView: View {
-  var body: some View {
-    ContentUnavailableView(
-      "불러오지 못했어요",
-      systemImage: "exclamationmark.triangle",
-      description: Text("다른 탭을 확인한 뒤 다시 돌아와 주세요.")
-    )
-  }
-}
-
 enum MoyeobaDateText {
   static func interval(start: Date, end: Date) -> String {
     let calendar = MoyeobaTime.seoulCalendar()
@@ -94,6 +84,36 @@ enum MoyeobaDateText {
       return "\(dateAndTime(start))–\(time(end))"
     }
     return "\(dateAndTime(start))–\(dateAndTime(end))"
+  }
+
+  static func monthYear(_ date: Date) -> String {
+    formatter("yyyy년 M월").string(from: date)
+  }
+
+  static func fullDate(_ date: Date) -> String {
+    formatter("M월 d일 EEEE").string(from: date)
+  }
+
+  static func shortWeekday(_ date: Date) -> String {
+    formatter("E").string(from: date)
+  }
+
+  static func dayNumber(_ date: Date) -> String {
+    formatter("d").string(from: date)
+  }
+
+  static func dateIdentifier(_ date: Date) -> String {
+    let components = MoyeobaTime.seoulCalendar().dateComponents(
+      [.year, .month, .day],
+      from: date
+    )
+    guard let year = components.year,
+      let month = components.month,
+      let day = components.day
+    else {
+      preconditionFailure("A valid Seoul date must have date components")
+    }
+    return String(format: "%04d-%02d-%02d", year, month, day)
   }
 
   private static func dateAndTime(_ date: Date) -> String {

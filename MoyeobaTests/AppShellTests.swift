@@ -23,13 +23,19 @@ final class AppShellTests: XCTestCase {
         participantBusyIntervals: []
       )
     )
-    let homeModel = HomeTabModel(eventRepository: eventRepository)
+    let homeModel = HomeTabModel(
+      eventRepository: eventRepository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
     let scheduleModel = ScheduleTabModel(
       currentUserID: DemoCatalog.standard.currentUser.id,
       scheduleRepository: scheduleRepository,
       clock: .fixed(MoyeobaTime.testReferenceDate)
     )
-    let eventsModel = EventsTabModel(eventRepository: eventRepository)
+    let eventsModel = EventsTabModel(
+      eventRepository: eventRepository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
 
     await homeModel.reload()
     XCTAssertEqual(homeModel.phase, .loaded([standardEvent]))

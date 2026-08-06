@@ -7,9 +7,11 @@ struct MoyeobaApp: App {
   private let environment: AppEnvironment
 
   init() {
+    let clock = Self.launchClock()
     do {
       environment = try AppEnvironment.demo(
-        scenario: Self.launchScenario()
+        scenario: Self.launchScenario(clock: clock),
+        clock: clock
       )
     } catch {
       preconditionFailure("Failed to create the demo environment: \(error)")
@@ -22,21 +24,29 @@ struct MoyeobaApp: App {
     }
   }
 
-  private static func launchScenario() -> DemoScenario {
+  private static func launchScenario(clock: AppClock) -> DemoScenario {
     #if DEBUG
       let processInfo = ProcessInfo.processInfo
-      guard processInfo.arguments.contains("--ui-testing") else {
-        return DemoScenarios.standard
+      if processInfo.arguments.contains("--ui-testing") {
+        switch processInfo.environment["MOYEOBA_SCENARIO"] {
+        case "empty":
+          return DemoScenarios.empty
+        default:
+          return DemoScenarios.standard
+        }
       }
+    #endif
+    return DemoScenarios.standard(relativeTo: clock.now())
+  }
 
-      switch processInfo.environment["MOYEOBA_SCENARIO"] {
-      case "empty":
-        return DemoScenarios.empty
-      default:
-        return DemoScenarios.standard
+  private static func launchClock() -> AppClock {
+    #if DEBUG
+      guard ProcessInfo.processInfo.arguments.contains("--ui-testing") else {
+        return .system()
       }
+      return .fixed(MoyeobaTime.testReferenceDate)
     #else
-      return DemoScenarios.standard
+      return .system()
     #endif
   }
 }

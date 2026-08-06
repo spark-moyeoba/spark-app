@@ -74,6 +74,10 @@ enum DemoScenarios {
     startHour: 9,
     endHour: 18
   )
+
+  static func standard(relativeTo referenceDate: Date) -> DemoScenario {
+    DemoDataFactory.makeStandardScenario(relativeTo: referenceDate)
+  }
 }
 
 private enum DemoDataFactory {
@@ -148,6 +152,79 @@ private enum DemoDataFactory {
         schedules: [try currentUserSchedule()],
         participantBusyIntervals: standardBusyIntervals(),
         events: [event]
+      )
+    }
+  }
+
+  static func makeStandardScenario(relativeTo referenceDate: Date)
+    -> DemoScenario
+  {
+    let scenario = makeStandardScenario()
+    let calendar = MoyeobaTime.seoulCalendar()
+    let baselineDay = calendar.startOfDay(
+      for: MoyeobaTime.testReferenceDate
+    )
+    let referenceDay = calendar.startOfDay(for: referenceDate)
+    guard let dayOffset = calendar.dateComponents(
+      [.day],
+      from: baselineDay,
+      to: referenceDay
+    ).day else {
+      preconditionFailure("Demo reference dates must have a day offset")
+    }
+    guard dayOffset != 0 else { return scenario }
+
+    func shifted(_ date: Date) -> Date {
+      guard let shiftedDate = calendar.date(
+        byAdding: .day,
+        value: dayOffset,
+        to: date
+      ) else {
+        preconditionFailure("Demo dates must be shiftable by whole days")
+      }
+      return shiftedDate
+    }
+
+    return checked {
+      let schedules = try scenario.schedules.map { schedule in
+        try ScheduleBlock(
+          id: schedule.id,
+          ownerID: schedule.ownerID,
+          title: schedule.title,
+          start: shifted(schedule.start),
+          end: shifted(schedule.end)
+        )
+      }
+      let participantBusyIntervals = try scenario.participantBusyIntervals
+        .map { participantIntervals in
+          ParticipantBusyIntervals(
+            participantID: participantIntervals.participantID,
+            intervals: try participantIntervals.intervals.map { interval in
+              try BusyInterval(
+                start: shifted(interval.start),
+                end: shifted(interval.end)
+              )
+            }
+          )
+        }
+      let events = try scenario.events.map { event in
+        try Event(
+          id: event.id,
+          groupID: event.groupID,
+          creatorID: event.creatorID,
+          title: event.title,
+          start: shifted(event.start),
+          end: shifted(event.end),
+          capacity: event.capacity,
+          participants: event.participants,
+          waitlist: event.waitlist
+        )
+      }
+      return DemoScenario(
+        catalog: scenario.catalog,
+        schedules: schedules,
+        participantBusyIntervals: participantBusyIntervals,
+        events: events
       )
     }
   }
