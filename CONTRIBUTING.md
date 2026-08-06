@@ -1,60 +1,84 @@
-# Contributing to Spark
+# Contributing to Moyeoba
 
-## Shared Ownership
+Spark는 프로젝트 및 팀 이름이고, Moyeoba는 iOS 앱의 제품명입니다. 세 core member는 동등한 공동 운영자이며, 역할은 권한 서열이 아니라 주된 책임 영역을 뜻합니다.
 
-Spark는 학생 팀 프로젝트이며, 핵심 구성원은 동등한 운영 권한을 가집니다. 역할 구분은 의사결정권의 서열이 아니라 주된 책임 영역을 나타냅니다.
+상세 기준은 다음 문서가 소유합니다.
 
-## Branch Naming
+- 작업 흐름, review, 파일·폴더 구성, coding agent 규칙: [docs/WORKFLOW.md](docs/WORKFLOW.md)
+- P0.1의 17개 PR 범위와 dependency: [docs/P0_1_IMPLEMENTATION_PLAN.md](docs/P0_1_IMPLEMENTATION_PLAN.md)
+- 제품·architecture·concurrency 결정과 보류 범위: [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md)
 
-- `feature/<topic>`: 새로운 기능
-- `fix/<topic>`: 버그 수정
-- `docs/<topic>`: 문서 변경
-- `chore/<topic>`: 설정, 의존성, 정리 작업
-- `refactor/<topic>`: 동작 변경 없는 구조 개선
+## 기본 작업 흐름
 
-예시:
+장기 branch는 `main` 하나만 사용합니다. 모든 일반적인 `main` 변경은 최신 `main`에서 만든 짧은 작업 branch와 Pull Request를 통해 반영합니다.
 
-```text
-feature/availability-input
-fix/timezone-conversion
-docs/api-contract
-```
-
-## Workflow
-
-1. 가능한 경우 먼저 Issue를 생성합니다.
-2. Issue에 담당자와 완료 조건을 적습니다.
-3. 별도 branch에서 작고 설명 가능한 commit으로 작업합니다.
-4. Pull Request에 변경 이유, 구현 내용, 검증 방법을 적습니다.
-5. 작성자를 제외한 팀원 한 명 이상의 review를 받습니다.
-6. review discussion을 해결한 뒤 merge합니다.
-
-## Review Rules
-
-- 권한이 같더라도 자신의 Pull Request를 혼자 승인하고 merge하지 않습니다.
-- 코드뿐 아니라 요구사항, 데이터 처리, UI 흐름도 review 대상입니다.
-- 큰 설계 변경은 구현 전에 Issue 또는 Discussion에서 합의합니다.
-- 긴급 수정도 가능한 한 사후 review 기록을 남깁니다.
-
-## Commit Messages
-
-다음 prefix를 권장합니다.
+권장 branch prefix는 다음과 같습니다.
 
 ```text
-feat: add availability selection
-fix: correct overlapping time calculation
-docs: describe scheduling score
-refactor: separate participant service
-chore: update development tooling
-test: add scheduling unit tests
+feat/<short-slug>
+fix/<short-slug>
+test/<short-slug>
+docs/<short-slug>
+refactor/<short-slug>
+chore/<short-slug>
 ```
 
-## Definition of Done
+Issue 번호는 선택 사항입니다. 새로운 기능, domain·architecture 변경, 여러 파일에 걸친 작업, 선행 관계가 있는 작업, coding agent에 맡기는 큰 작업에는 Issue를 사용합니다. 오탈자, 작은 UI 조정, 명확한 bug fix, test·문서 보완 같은 작은 작업은 Issue 없이 진행할 수 있습니다.
 
-작업은 다음을 만족할 때 완료로 봅니다.
+## Pull Request
 
-- 요구사항과 acceptance criteria 충족
-- 관련 test 또는 수동 검증 완료
-- secret, 개인정보, 불필요한 대용량 파일 미포함
-- 필요한 문서 갱신
-- 다른 팀원 review 완료
+PR에는 최소한 다음을 기록합니다.
+
+- 무엇을 변경했는지
+- 왜 변경했는지
+- 어떻게 확인했는지
+- 알려진 제한이나 후속 작업이 있는지
+- 화면이 바뀌었다면 screenshot
+
+일반 PR은 필수 승인 수를 두지 않습니다. 변경이 크거나 불확실하거나 domain, architecture, concurrency, 개인정보 또는 권한에 영향을 주면 다른 core member에게 review를 요청합니다. `blocking:` comment는 해결하거나 reviewer와 합의한 뒤 merge합니다.
+
+기본 merge 방식은 Squash and merge이며 merge 후 작업 branch를 삭제합니다. `main` force push와 branch 삭제는 허용하지 않습니다. P0.1에서는 CODEOWNERS를 사용하지 않습니다.
+
+## Verification
+
+변경 범위에 맞는 검증을 실제로 수행하고 결과를 기록합니다.
+
+- UI: 직접 실행과 관련 화면 확인
+- Domain 또는 feature model: 관련 unit test
+- SchedulingEngine: package test
+- Xcode 설정: clean build
+- 문서만 변경: link, 구조와 내용 확인; build/test 생략 가능
+
+실행하지 않은 build나 test를 성공했다고 기록하지 않습니다. Code PR은 `main`을 의도적으로 build 불가능한 상태로 만들지 않습니다.
+
+## 파일과 구조
+
+파일 수나 줄 수에 hard limit를 두지 않으며 type당 파일 하나를 강제하지 않습니다. 현재 PR에서 사용하지 않는 파일, 미래 placeholder, 빈 folder와 불필요한 abstraction을 만들지 않습니다.
+
+- 기존 파일에 추가할 때는 책임이 같고 탐색성과 이해 가능성을 해치지 않는지 확인합니다.
+- 여러 화면 상태를 관리하거나 repository 작업과 사용자 action을 조정하는 stateful feature에만 `@Observable` model을 사용합니다.
+- 모든 View에 별도 ViewModel을 만들지 않습니다.
+- 새 layer, repository, service, shared utility 또는 대규모 folder 재편은 합의 없이 도입하지 않습니다.
+- 관련 없는 파일 이동, rename과 refactoring을 같은 PR에 섞지 않습니다.
+
+구체적인 판단 기준은 [docs/WORKFLOW.md](docs/WORKFLOW.md#파일폴더-구성-원칙)를 따릅니다.
+
+## 중요한 결정
+
+다음 변경은 구현 또는 merge 전에 팀과 공유하고 Issue나 PR에 짧게 기록합니다.
+
+- P0.1, P0.2, P1, P2 범위
+- 주요 domain invariant
+- Repository 책임과 architecture 경계
+- SchedulingEngine public API와 동작 의미
+- Concurrency와 actor isolation 기본 규칙
+- 개인정보, 권한과 보안 정책
+- Persistence, backend와 GitHub 운영 방향
+
+역할 담당자의 의견은 중요한 판단 근거지만 단독 결정권을 의미하지 않습니다. 제품과 architecture에 큰 영향을 주는 결정은 세 core member가 합의합니다.
+
+## Secret, 개인정보와 AI
+
+Secret, credential, 실제 이메일과 학생 개인정보를 source, fixture, commit, Issue, PR, review, screenshot, build log 또는 AI prompt에 포함하지 않습니다.
+
+AI가 생성한 코드도 PR 작성자가 이해하고 책임집니다. 한 번에 하나의 명확한 작업만 맡기고, 실제 diff를 읽고, 가능한 build/test를 수행하며, 이해할 수 없는 abstraction이나 관련 없는 변경을 merge하지 않습니다.

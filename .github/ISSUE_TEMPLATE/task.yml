@@ -1,0 +1,107 @@
+name: Task
+description: 기능, domain·architecture 변경 또는 범위 관리가 필요한 작업을 정의합니다.
+title: ""
+labels: []
+assignees: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        작은 문구·문서 수정이나 명확한 단일 bug fix는 Issue 없이 branch와 PR로 진행할 수 있습니다.
+        이 양식은 목표, 범위, 선행 관계와 검증 기준을 남길 필요가 있는 작업에 사용합니다.
+
+  - type: dropdown
+    id: task_type
+    attributes:
+      label: 작업 유형
+      options:
+        - Feature
+        - Bug fix
+        - Domain 또는 architecture
+        - Test 또는 quality
+        - Documentation
+        - Project 또는 tooling
+    validations:
+      required: true
+
+  - type: input
+    id: milestone
+    attributes:
+      label: Milestone
+      description: 해당하는 경우 Foundation, P0.1, P0.2, P1 또는 P2를 적어 주세요.
+      placeholder: P0.1
+    validations:
+      required: false
+
+  - type: textarea
+    id: objective
+    attributes:
+      label: 목표
+      description: 이 작업이 해결해야 하는 하나의 주된 결과를 적어 주세요.
+      placeholder: 사용자가 모임 상세에서 자신의 대기 신청을 취소할 수 있다.
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: 포함 범위
+      description: 현재 작업에서 구현하거나 변경할 책임을 적어 주세요.
+      placeholder: |
+        - 대기 취소 action
+        - status와 WaitlistEntry의 atomic mutation
+        - 관련 unit test
+    validations:
+      required: true
+
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: 제외 범위
+      description: 범위 확장을 막기 위해 이번 작업에서 하지 않을 내용을 적어 주세요.
+      placeholder: |
+        - 자동 승급
+        - 운영자 승인
+        - Push notification
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: 완료 여부를 관찰하거나 test할 수 있는 기준으로 적어 주세요.
+      placeholder: |
+        - 대기 취소 시 entry가 제거된다.
+        - 상태가 pending으로 함께 변경된다.
+        - 부분 상태가 남지 않는다.
+    validations:
+      required: true
+
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: 선행 작업과 제약
+      description: 먼저 merge되어야 하는 PR, 확정된 domain rule 또는 변경하면 안 되는 경계를 적어 주세요.
+      placeholder: PR-07 EventRepository & AppEnvironment merge 후 시작
+    validations:
+      required: false
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification 계획
+      description: 실행할 build, unit test, UI test 또는 직접 확인할 흐름을 적어 주세요.
+      placeholder: |
+        - EventRepository waitlist unit test
+        - 대기 신청·취소 UI smoke test
+    validations:
+      required: true
+
+  - type: textarea
+    id: decision_record
+    attributes:
+      label: 사전 논의 또는 결정 기록
+      description: 범위, domain, architecture, concurrency, 개인정보 또는 권한에 영향을 주는 경우 합의 내용을 남겨 주세요.
+    validations:
+      required: false
