@@ -416,11 +416,13 @@ final class EventBrowsingTests: XCTestCase {
     let currentUserID = catalog.currentUser.id
     let event = try XCTUnwrap(scenario.events.first)
     let environment = try AppEnvironment.demo(scenario: scenario)
+    var eventChangeNotificationCount = 0
     let model = EventDetailModel(
       eventID: event.id,
       currentUserID: currentUserID,
       catalog: catalog,
-      eventRepository: environment.eventRepository
+      eventRepository: environment.eventRepository,
+      onEventChanged: { eventChangeNotificationCount += 1 }
     )
 
     await model.reload()
@@ -432,6 +434,7 @@ final class EventBrowsingTests: XCTestCase {
     XCTAssertEqual(model.currentAttendanceStatus, .pending)
     XCTAssertEqual(model.currentEvent?.waitlist, [])
     XCTAssertTrue(model.canJoinWaitlist)
+    XCTAssertEqual(eventChangeNotificationCount, 1)
 
     await model.joinWaitlist()
 
@@ -441,12 +444,14 @@ final class EventBrowsingTests: XCTestCase {
       [WaitlistEntry(participantID: currentUserID)]
     )
     XCTAssertNil(model.actionNotice)
+    XCTAssertEqual(eventChangeNotificationCount, 2)
 
     await model.leaveWaitlist()
 
     XCTAssertEqual(model.currentAttendanceStatus, .pending)
     XCTAssertEqual(model.currentEvent?.waitlist, [])
     XCTAssertTrue(model.canJoinWaitlist)
+    XCTAssertEqual(eventChangeNotificationCount, 3)
 
     await model.respond(with: .maybe)
 
@@ -454,6 +459,7 @@ final class EventBrowsingTests: XCTestCase {
     XCTAssertEqual(model.currentEvent?.waitlist, [])
     XCTAssertEqual(model.mutationState, .idle)
     XCTAssertNil(model.actionNotice)
+    XCTAssertEqual(eventChangeNotificationCount, 4)
   }
 
   @MainActor

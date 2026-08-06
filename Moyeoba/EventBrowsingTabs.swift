@@ -335,11 +335,11 @@ struct HomeTabRoot: View {
       EventDetailRoot(
         environment: environment,
         eventID: eventID,
-        isSelected: isSelected
+        isSelected: isSelected,
+        onEventChanged: {
+          Task { @MainActor [model] in await model.reload() }
+        }
       )
-      .onDisappear {
-        Task { @MainActor [model] in await model.reload() }
-      }
     }
   }
 
@@ -497,11 +497,11 @@ struct EventsTabRoot: View {
       EventDetailRoot(
         environment: environment,
         eventID: eventID,
-        isSelected: isSelected
+        isSelected: isSelected,
+        onEventChanged: {
+          Task { @MainActor [model] in await model.reload() }
+        }
       )
-      .onDisappear {
-        Task { @MainActor [model] in await model.reload() }
-      }
     }
   }
 

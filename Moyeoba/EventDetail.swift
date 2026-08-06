@@ -57,6 +57,8 @@ final class EventDetailModel {
   @ObservationIgnored
   private let eventRepository: any EventRepository
   @ObservationIgnored
+  private let onEventChanged: @MainActor () -> Void
+  @ObservationIgnored
   private var reloadGeneration = 0
   @ObservationIgnored
   private var settledPhase: SnapshotPhase<Event?> = .idle
@@ -70,12 +72,14 @@ final class EventDetailModel {
     eventID: UUID,
     currentUserID: UUID,
     catalog: DemoCatalog,
-    eventRepository: any EventRepository
+    eventRepository: any EventRepository,
+    onEventChanged: @escaping @MainActor () -> Void = {}
   ) {
     self.eventID = eventID
     self.currentUserID = currentUserID
     self.catalog = catalog
     self.eventRepository = eventRepository
+    self.onEventChanged = onEventChanged
   }
 
   var currentEvent: Event? {
@@ -162,7 +166,10 @@ final class EventDetailModel {
     mutationState = .responding(response)
     actionNotice = nil
     reminderFlow = nil
-    defer { mutationState = .idle }
+    defer {
+      mutationState = .idle
+      onEventChanged()
+    }
 
     do {
       try Task.checkCancellation()
@@ -198,7 +205,10 @@ final class EventDetailModel {
     mutationState = .joiningWaitlist
     actionNotice = nil
     reminderFlow = nil
-    defer { mutationState = .idle }
+    defer {
+      mutationState = .idle
+      onEventChanged()
+    }
 
     do {
       try Task.checkCancellation()
@@ -237,7 +247,10 @@ final class EventDetailModel {
     mutationState = .leavingWaitlist
     actionNotice = nil
     reminderFlow = nil
-    defer { mutationState = .idle }
+    defer {
+      mutationState = .idle
+      onEventChanged()
+    }
 
     do {
       try Task.checkCancellation()
@@ -364,7 +377,8 @@ struct EventDetailRoot: View {
   init(
     environment: AppEnvironment,
     eventID: UUID,
-    isSelected: Bool
+    isSelected: Bool,
+    onEventChanged: @escaping @MainActor () -> Void = {}
   ) {
     catalog = environment.catalog
     currentUserID = environment.catalog.currentUser.id
@@ -374,7 +388,8 @@ struct EventDetailRoot: View {
         eventID: eventID,
         currentUserID: environment.catalog.currentUser.id,
         catalog: environment.catalog,
-        eventRepository: environment.eventRepository
+        eventRepository: environment.eventRepository,
+        onEventChanged: onEventChanged
       )
     )
   }
