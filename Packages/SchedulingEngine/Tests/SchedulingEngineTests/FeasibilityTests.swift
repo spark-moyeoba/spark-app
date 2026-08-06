@@ -185,6 +185,86 @@ final class FeasibilityTests: XCTestCase {
     }
   }
 
+  func testRejectsFiniteDateThatCannotAdvanceByOneSlot() {
+    let unsafeReferenceTime = 1.0e20
+    let start = Date(timeIntervalSinceReferenceDate: unsafeReferenceTime)
+    let end = Date(timeIntervalSinceReferenceDate: unsafeReferenceTime.nextUp)
+    let request = FeasibilityRequest(
+      candidateRanges: [
+        CandidateRange(
+          id: "unsafe-date-precision",
+          interval: SchedulingInterval(start: start, end: end)
+        ),
+      ],
+      durationMinutes: 30,
+      participantIDs: [],
+      requiredParticipantIDs: [],
+      availabilities: []
+    )
+
+    XCTAssertThrowsError(try engine.feasibleCandidates(for: request)) {
+      XCTAssertEqual(
+        $0 as? SchedulingInputError,
+        .invalidCandidateRange(id: "unsafe-date-precision")
+      )
+    }
+  }
+
+  func testRejectsFiniteDateThatAdvancesByAnImpreciseSlot() {
+    let unsafeReferenceTime = 1_800.0 * Double(1 << 49)
+    let start = Date(timeIntervalSinceReferenceDate: unsafeReferenceTime)
+    let end = start.addingTimeInterval(16 * 60 * 60)
+    let request = FeasibilityRequest(
+      candidateRanges: [
+        CandidateRange(
+          id: "imprecise-date",
+          interval: SchedulingInterval(start: start, end: end)
+        ),
+      ],
+      durationMinutes: 30,
+      participantIDs: [],
+      requiredParticipantIDs: [],
+      availabilities: []
+    )
+
+    XCTAssertEqual(
+      start.addingTimeInterval(30 * 60).timeIntervalSince(start),
+      1_792
+    )
+    XCTAssertThrowsError(try engine.feasibleCandidates(for: request)) {
+      XCTAssertEqual(
+        $0 as? SchedulingInputError,
+        .invalidCandidateRange(id: "imprecise-date")
+      )
+    }
+  }
+
+  func testPreservesSubMillisecondSlotAlignmentTolerance() throws {
+    let offset = 0.000_1
+    let result = try engine.feasibleCandidates(
+      for: makeRequest(
+        ranges: [
+          CandidateRange(
+            id: "tolerated-precision",
+            interval: SchedulingInterval(
+              start: date(9, 0).addingTimeInterval(offset),
+              end: date(10, 0).addingTimeInterval(offset)
+            )
+          ),
+        ],
+        durationMinutes: 30,
+        participants: [],
+        required: [],
+        busy: []
+      )
+    )
+
+    guard case .candidates(let candidates) = result else {
+      return XCTFail("Expected candidates")
+    }
+    XCTAssertFalse(candidates.isEmpty)
+  }
+
   func testRejectsInvalidBusyInterval() {
     let request = makeRequest(
       ranges: [range("day", 9, 0, 10, 0)],

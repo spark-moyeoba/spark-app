@@ -4,7 +4,10 @@ public struct SchedulingEngine: Sendable {
   public static let slotMinutes = 30
   public static let bufferMinutes = 30
 
-  private static let slotSeconds = TimeInterval(slotMinutes * 60)
+  static let slotSeconds = TimeInterval(slotMinutes * 60)
+  static let slotAlignmentToleranceSeconds = slotSeconds * 0.000_000_1
+  static let maximumDayScopedIntervalSeconds = TimeInterval(24 * 60 * 60)
+
   private static let bufferSeconds = TimeInterval(bufferMinutes * 60)
 
   public init() {}
@@ -36,12 +39,24 @@ public struct SchedulingEngine: Sendable {
 
       var candidateStart = candidateRange.interval.start
 
-      while candidateStart.addingTimeInterval(duration)
-        <= candidateRange.interval.end
-      {
+      while true {
+        let candidateEnd = candidateStart.addingTimeInterval(duration)
+        guard Self.isPreciseAdvance(
+          from: candidateStart,
+          to: candidateEnd,
+          by: duration
+        ), Self.isSlotAligned(candidateEnd) else {
+          throw SchedulingInputError.invalidCandidateRange(
+            id: candidateRange.id
+          )
+        }
+        guard candidateEnd <= candidateRange.interval.end else {
+          break
+        }
+
         let interval = SchedulingInterval(
           start: candidateStart,
-          end: candidateStart.addingTimeInterval(duration)
+          end: candidateEnd
         )
         let availableParticipantIDs = request.participantIDs.filter {
           participantID in
@@ -67,7 +82,19 @@ public struct SchedulingEngine: Sendable {
           rejectedForRequiredParticipant = true
         }
 
-        candidateStart = candidateStart.addingTimeInterval(Self.slotSeconds)
+        let nextCandidateStart = candidateStart.addingTimeInterval(
+          Self.slotSeconds
+        )
+        guard Self.isPreciseAdvance(
+          from: candidateStart,
+          to: nextCandidateStart,
+          by: Self.slotSeconds
+        ), Self.isSlotAligned(nextCandidateStart) else {
+          throw SchedulingInputError.invalidCandidateRange(
+            id: candidateRange.id
+          )
+        }
+        candidateStart = nextCandidateStart
       }
     }
 
@@ -97,7 +124,10 @@ public struct SchedulingEngine: Sendable {
           candidateRange.id
         )
       }
-      guard Self.isValid(candidateRange.interval) else {
+      guard Self.isValid(candidateRange.interval),
+        Self.hasDayScopedSpan(candidateRange.interval),
+        Self.canAdvanceSlot(from: candidateRange.interval.start)
+      else {
         throw SchedulingInputError.invalidCandidateRange(
           id: candidateRange.id
         )
@@ -205,15 +235,45 @@ public struct SchedulingEngine: Sendable {
     return mergedIntervals
   }
 
-  private static func isValid(_ interval: SchedulingInterval) -> Bool {
+  static func isValid(_ interval: SchedulingInterval) -> Bool {
     interval.start.timeIntervalSinceReferenceDate.isFinite
       && interval.end.timeIntervalSinceReferenceDate.isFinite
       && interval.start < interval.end
   }
 
-  private static func isSlotAligned(_ date: Date) -> Bool {
-    let slot = date.timeIntervalSinceReferenceDate / slotSeconds
-    return abs(slot.rounded() - slot) < 0.000_000_1
+  static func isSlotAligned(_ date: Date) -> Bool {
+    let remainder = date.timeIntervalSinceReferenceDate
+      .truncatingRemainder(dividingBy: slotSeconds)
+    let distanceToBoundary = min(
+      abs(remainder),
+      abs(slotSeconds - abs(remainder))
+    )
+    return remainder.isFinite
+      && distanceToBoundary < slotAlignmentToleranceSeconds
+  }
+
+  static func hasDayScopedSpan(
+    _ interval: SchedulingInterval
+  ) -> Bool {
+    let span = interval.end.timeIntervalSince(interval.start)
+    return span.isFinite && span <= maximumDayScopedIntervalSeconds
+  }
+
+  private static func canAdvanceSlot(from date: Date) -> Bool {
+    let nextDate = date.addingTimeInterval(slotSeconds)
+    return isPreciseAdvance(from: date, to: nextDate, by: slotSeconds)
+  }
+
+  private static func isPreciseAdvance(
+    from start: Date,
+    to end: Date,
+    by expectedInterval: TimeInterval
+  ) -> Bool {
+    let actualInterval = end.timeIntervalSince(start)
+    return end.timeIntervalSinceReferenceDate.isFinite
+      && actualInterval.isFinite
+      && abs(actualInterval - expectedInterval)
+        < slotAlignmentToleranceSeconds
   }
 
   private static func overlaps(

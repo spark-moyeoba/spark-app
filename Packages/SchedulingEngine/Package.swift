@@ -3,6 +3,7 @@
 import PackageDescription
 
 let approachableConcurrencySettings: [SwiftSetting] = [
+  .enableUpcomingFeature("InferIsolatedConformances"),
   .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
 ]
 

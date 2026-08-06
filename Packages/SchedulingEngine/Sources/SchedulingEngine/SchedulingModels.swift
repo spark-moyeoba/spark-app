@@ -178,5 +178,6 @@ public enum SchedulingInputError: Error, Equatable, Sendable {
   case requiredParticipantNotSelected(participantID: String)
   case invalidBusyInterval(participantID: String, index: Int)
   case invalidAvoidanceInterval(index: Int)
+  case invalidRecommendationCandidate(index: Int)
   case invalidLocalStartMinute(candidateIndex: Int, minute: Int)
 }
