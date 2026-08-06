@@ -2,6 +2,10 @@
 
 import PackageDescription
 
+let approachableConcurrencySettings: [SwiftSetting] = [
+  .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+]
+
 let package = Package(
   name: "SchedulingEngine",
   platforms: [
@@ -15,10 +19,14 @@ let package = Package(
     ),
   ],
   targets: [
-    .target(name: "SchedulingEngine"),
+    .target(
+      name: "SchedulingEngine",
+      swiftSettings: approachableConcurrencySettings
+    ),
     .testTarget(
       name: "SchedulingEngineTests",
-      dependencies: ["SchedulingEngine"]
+      dependencies: ["SchedulingEngine"],
+      swiftSettings: approachableConcurrencySettings
     ),
   ],
   swiftLanguageModes: [.v6]

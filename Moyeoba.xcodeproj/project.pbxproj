@@ -10,6 +10,7 @@
 		000000000000000000000020 /* MoyeobaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000010 /* MoyeobaApp.swift */; };
 		000000000000000000000021 /* MoyeobaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000011 /* MoyeobaTests.swift */; };
 		000000000000000000000022 /* MoyeobaUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000012 /* MoyeobaUITests.swift */; };
+		000000000000000000000023 /* SchedulingEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000090 /* SchedulingEngine */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -44,6 +45,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				000000000000000000000023 /* SchedulingEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -125,6 +127,9 @@
 			dependencies = (
 			);
 			name = Moyeoba;
+			packageProductDependencies = (
+				000000000000000000000090 /* SchedulingEngine */,
+			);
 			productName = Moyeoba;
 			productReference = 000000000000000000000014 /* Moyeoba.app */;
 			productType = "com.apple.product-type.application";
@@ -190,6 +195,9 @@
 				Base,
 			);
 			mainGroup = 000000000000000000000002;
+			packageReferences = (
+				000000000000000000000080 /* XCLocalSwiftPackageReference "Packages/SchedulingEngine" */,
+			);
 			productRefGroup = 000000000000000000000003 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -491,6 +499,21 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		000000000000000000000080 /* XCLocalSwiftPackageReference "Packages/SchedulingEngine" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/SchedulingEngine;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		000000000000000000000090 /* SchedulingEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 000000000000000000000080 /* XCLocalSwiftPackageReference "Packages/SchedulingEngine" */;
+			productName = SchedulingEngine;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 000000000000000000000001 /* Project object */;
 }
