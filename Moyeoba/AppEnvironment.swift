@@ -5,21 +5,25 @@ final class AppEnvironment {
   let catalog: DemoCatalog
   let scheduleRepository: any ScheduleRepository
   let eventRepository: any EventRepository
+  let clock: AppClock
 
   init(
     catalog: DemoCatalog,
     scheduleRepository: any ScheduleRepository,
-    eventRepository: any EventRepository
+    eventRepository: any EventRepository,
+    clock: AppClock = .system()
   ) {
     self.catalog = catalog
     self.scheduleRepository = scheduleRepository
     self.eventRepository = eventRepository
+    self.clock = clock
   }
 
   static func demo(
     scenario: DemoScenario = DemoScenarios.standard,
     scheduleUUIDGenerator: UUIDGenerator = .system(),
-    eventUUIDGenerator: UUIDGenerator = .system()
+    eventUUIDGenerator: UUIDGenerator = .system(),
+    clock: AppClock = .system()
   ) throws -> AppEnvironment {
     let currentUserID = scenario.catalog.currentUser.id
     let scheduleRepository = try InMemoryScheduleRepository(
@@ -36,7 +40,8 @@ final class AppEnvironment {
     return AppEnvironment(
       catalog: scenario.catalog,
       scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository
+      eventRepository: eventRepository,
+      clock: clock
     )
   }
 }

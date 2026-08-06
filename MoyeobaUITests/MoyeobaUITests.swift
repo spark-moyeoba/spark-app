@@ -19,7 +19,7 @@ final class MoyeobaUITests: XCTestCase {
     scheduleTab.tap()
     XCTAssertTrue(app.navigationBars["일정"].waitForExistence(timeout: 5))
     XCTAssertTrue(scheduleTab.isSelected)
-    XCTAssertTrue(app.staticTexts["자료구조"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["자료구조"].waitForExistence(timeout: 5))
 
     let eventsTab = app.tabBars.buttons["모임"]
     XCTAssertTrue(eventsTab.exists)
@@ -85,6 +85,65 @@ final class MoyeobaUITests: XCTestCase {
   }
 
   @MainActor
+  func testScheduleCreateEditDeleteFlow() {
+    let app = launch(scenario: "empty")
+    app.tabBars.buttons["일정"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["schedule.empty"]
+        .waitForExistence(timeout: 5)
+    )
+
+    let addButton = app.buttons["schedule.add"]
+    XCTAssertTrue(addButton.waitForExistence(timeout: 5))
+    addButton.tap()
+    XCTAssertTrue(
+      app.navigationBars["일정 등록"].waitForExistence(timeout: 5)
+    )
+
+    let titleField = app.textFields["schedule.form.title"]
+    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.datePickers["schedule.form.start"].exists)
+    XCTAssertTrue(app.datePickers["schedule.form.end"].exists)
+    app.buttons["schedule.form.save"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["schedule.form.validation.title"]
+        .waitForExistence(timeout: 5)
+    )
+    titleField.tap()
+    titleField.typeText("UI 테스트 일정")
+    app.buttons["schedule.form.save"].tap()
+
+    let createdRow = app.buttons["UI 테스트 일정"]
+    XCTAssertTrue(createdRow.waitForExistence(timeout: 5))
+    createdRow.tap()
+    XCTAssertTrue(
+      app.navigationBars["일정 수정"].waitForExistence(timeout: 5)
+    )
+
+    let editTitleField = app.textFields["schedule.form.title"]
+    replaceText(in: editTitleField, with: "수정된 UI 일정")
+    app.buttons["schedule.form.save"].tap()
+    let updatedRow = app.buttons["수정된 UI 일정"]
+    XCTAssertTrue(updatedRow.waitForExistence(timeout: 5))
+
+    updatedRow.tap()
+    XCTAssertTrue(
+      app.buttons["schedule.form.delete"].waitForExistence(timeout: 5)
+    )
+    app.buttons["schedule.form.delete"].tap()
+    let confirmDeleteButton = app.buttons["schedule.delete.confirm"].firstMatch
+    XCTAssertTrue(
+      confirmDeleteButton.waitForExistence(timeout: 5)
+    )
+    confirmDeleteButton.tap()
+
+    XCTAssertTrue(
+      app.descendants(matching: .any)["schedule.empty"]
+        .waitForExistence(timeout: 5)
+    )
+  }
+
+  @MainActor
   private func launch(scenario: String) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing"]
@@ -95,5 +154,18 @@ final class MoyeobaUITests: XCTestCase {
       app.wait(for: .runningForeground, timeout: 5)
     )
     return app
+  }
+
+  @MainActor
+  private func replaceText(in field: XCUIElement, with text: String) {
+    field.tap()
+    let currentValue = field.value as? String ?? ""
+    field.typeText(
+      String(
+        repeating: XCUIKeyboardKey.delete.rawValue,
+        count: currentValue.count
+      )
+    )
+    field.typeText(text)
   }
 }

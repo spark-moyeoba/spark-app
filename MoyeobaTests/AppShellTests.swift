@@ -25,7 +25,9 @@ final class AppShellTests: XCTestCase {
     )
     let homeModel = HomeTabModel(eventRepository: eventRepository)
     let scheduleModel = ScheduleTabModel(
-      scheduleRepository: scheduleRepository
+      currentUserID: DemoCatalog.standard.currentUser.id,
+      scheduleRepository: scheduleRepository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
     let eventsModel = EventsTabModel(eventRepository: eventRepository)
 

@@ -135,6 +135,17 @@ final class ScheduleRepositoryTests: XCTestCase {
 
     await XCTAssertThrowsErrorAsync(
       try await repository.create(
+        input(title: "   ", startHour: 9, endHour: 10),
+        actingUserID: currentUserID
+      )
+    ) {
+      XCTAssertEqual($0 as? ScheduleRepositoryError, .emptyTitle)
+    }
+    let afterBlankTitle = try await repository.snapshot()
+    XCTAssertEqual(afterBlankTitle, before)
+
+    await XCTAssertThrowsErrorAsync(
+      try await repository.create(
         input(title: "Invalid", startHour: 10, endHour: 9),
         actingUserID: currentUserID
       )

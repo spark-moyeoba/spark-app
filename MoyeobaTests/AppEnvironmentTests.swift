@@ -15,11 +15,13 @@ final class AppEnvironmentTests: XCTestCase {
     let environment = AppEnvironment(
       catalog: .standard,
       scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository
+      eventRepository: eventRepository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
 
     XCTAssertTrue(environment.scheduleRepository === scheduleRepository)
     XCTAssertTrue(environment.eventRepository === eventRepository)
+    XCTAssertEqual(environment.clock.now(), MoyeobaTime.testReferenceDate)
     XCTAssertTrue(
       environment.scheduleRepository === environment.scheduleRepository
     )

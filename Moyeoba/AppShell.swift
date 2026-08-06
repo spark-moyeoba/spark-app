@@ -89,7 +89,11 @@ struct SnapshotFailureView: View {
 
 enum MoyeobaDateText {
   static func interval(start: Date, end: Date) -> String {
-    "\(dateAndTime(start))–\(time(end))"
+    let calendar = MoyeobaTime.seoulCalendar()
+    if calendar.isDate(start, inSameDayAs: end) {
+      return "\(dateAndTime(start))–\(time(end))"
+    }
+    return "\(dateAndTime(start))–\(dateAndTime(end))"
   }
 
   private static func dateAndTime(_ date: Date) -> String {
