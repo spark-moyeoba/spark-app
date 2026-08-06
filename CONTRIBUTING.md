@@ -5,7 +5,7 @@ Spark는 프로젝트 및 팀 이름이고, Moyeoba는 iOS 앱의 제품명입�
 상세 기준은 다음 문서가 소유합니다.
 
 - 작업 흐름, review, 파일·폴더 구성, coding agent 규칙: [docs/WORKFLOW.md](docs/WORKFLOW.md)
-- P0.1의 17개 PR 범위와 dependency: [docs/P0_1_IMPLEMENTATION_PLAN.md](docs/P0_1_IMPLEMENTATION_PLAN.md)
+- P0.1의 8개 PR 범위, 내부 작업 단위와 dependency: [docs/P0_1_IMPLEMENTATION_PLAN.md](docs/P0_1_IMPLEMENTATION_PLAN.md)
 - 제품·architecture·concurrency 결정과 보류 범위: [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md)
 
 ## 기본 작업 흐름
@@ -38,6 +38,8 @@ PR에는 최소한 다음을 기록합니다.
 일반 PR은 필수 승인 수를 두지 않습니다. 변경이 크거나 불확실하거나 domain, architecture, concurrency, 개인정보 또는 권한에 영향을 주면 다른 core member에게 review를 요청합니다. `blocking:` comment는 해결하거나 reviewer와 합의한 뒤 merge합니다.
 
 기본 merge 방식은 Squash and merge이며 merge 후 작업 branch를 삭제합니다. `main` force push와 branch 삭제는 허용하지 않습니다. P0.1에서는 CODEOWNERS를 사용하지 않습니다.
+
+작은 구현과 검증은 PR 내부의 local commit으로 남기고, 독립적으로 확인할 수 있는 architecture 변경이나 완성된 vertical slice가 준비됐을 때 PR을 생성합니다. 세부 작업 checklist를 GitHub PR과 1:1로 대응시키지 않습니다.
 
 ## Verification
 

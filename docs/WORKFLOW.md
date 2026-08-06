@@ -70,6 +70,8 @@ Issue 번호는 선택적으로 포함합니다. Dependent 작업은 선행 PR�
 
 Draft PR은 선택 사항입니다. 일률적인 변경 줄 수나 파일 수 제한은 두지 않지만 서로 독립적인 기능과 관련 없는 refactoring은 분리합니다.
 
+작은 구현 단위는 branch 안의 local commit과 checklist로 관리합니다. 같은 화면이나 shared file을 연속으로 수정하고 앞 단계 없이는 검증할 수 없는 작업은 별도 PR로 나누지 않습니다. 독립적으로 build·review할 수 있는 architecture 변경 또는 사용자가 확인할 수 있는 vertical slice가 완성되면 한 번 push하고 PR을 생성합니다. 중간 공유나 조기 review가 필요할 때만 draft PR을 사용합니다.
+
 ### Review
 
 모든 PR에 review나 승인 수를 강제하지 않습니다. 다음 경우에는 review를 요청합니다.
@@ -317,11 +319,12 @@ Secret, credential, 실제 이메일과 학생 개인정보를 다음 위치에 
 - 시작 시 base commit SHA 기록
 - Dependent 작업은 선행 PR merge 전에 시작하지 않음
 - Stacked PR을 기본적으로 사용하지 않음
-- Acceptance criteria와 제외 범위를 시작 전에 확인
+- PR 전체와 현재 작업 단위의 acceptance criteria, 제외 범위와 verification을 시작 전에 확인
 
 ### 작업 범위
 
-- 한 번의 agent 실행은 branch 하나와 PR 목표 하나만 담당
+- 한 번의 agent 실행은 현재 branch 안의 명확한 작업 단위 하나와 그 검증을 기본 범위로 삼음
+- 작업 단위가 완료되면 가능한 한 독립적인 local commit으로 남김
 - Branch 내부 commit 수는 제한하지 않음
 - WIP와 review 반영 commit 허용
 - 다음 PR 기능을 선행 구현하지 않음

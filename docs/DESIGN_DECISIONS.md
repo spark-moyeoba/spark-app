@@ -3,7 +3,7 @@
 이 문서는 구현 전에 확정한 제품 범위, architecture, domain, concurrency와 협업 결정 및 그 이유를 기록합니다. 새로운 기능 제안서가 아니며 변경이 필요한 경우 팀 합의와 Issue/PR 기록을 거쳐 갱신합니다.
 
 - 작업과 coding agent 규칙: [WORKFLOW.md](WORKFLOW.md)
-- P0.1의 17개 PR 실행 계획: [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md)
+- P0.1의 8개 PR과 내부 작업 단위 실행 계획: [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md)
 - 빠른 참여 규범: [../CONTRIBUTING.md](../CONTRIBUTING.md)
 
 ## 1. 이름과 제품 관계
@@ -141,7 +141,7 @@ io.github.spark-moyeoba.moyeoba
 - 목표 compiler/toolchain: Swift 6.3.x
 - Language mode: Swift 6
 
-PR-01에서는 실제 Xcode version/build, Swift compiler와 app/test target의 build setting을 확인합니다. PR-03에서 생성하는 SchedulingEngine package는 Swift tools version, Swift 6 language mode와 실제 compiler 설정을 별도로 확인하며 app target 설정이 package에 자동 적용된다고 가정하지 않습니다. 지원 여부를 확인하지 않은 setting 이름이나 compiler flag를 미리 고정하거나 임의로 대체하지 않습니다.
+PR-02에서는 실제 Xcode version/build, Swift compiler와 app/test target의 build setting을 확인했습니다. PR-04에서 생성하는 SchedulingEngine package는 Swift tools version, Swift 6 language mode와 실제 compiler 설정을 별도로 확인하며 app target 설정이 package에 자동 적용된다고 가정하지 않습니다. 지원 여부를 확인하지 않은 setting 이름이나 compiler flag를 미리 고정하거나 임의로 대체하지 않습니다.
 
 ### 이유
 
