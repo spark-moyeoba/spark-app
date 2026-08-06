@@ -1,0 +1,60 @@
+name: CI
+
+"on":
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  DESTINATION: platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5
+
+jobs:
+  build-and-unit-test:
+    name: Build and Unit Tests
+    runs-on: macos-26
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun swiftc --version
+          xcrun simctl list runtimes
+
+      - name: Build app
+        run: |
+          xcodebuild -quiet \
+            -project Moyeoba.xcodeproj \
+            -scheme Moyeoba \
+            -configuration Debug \
+            -destination "$DESTINATION" \
+            -destination-timeout 120 \
+            -derivedDataPath "$RUNNER_TEMP/MoyeobaDerivedData" \
+            clean build
+
+      - name: Run unit tests
+        run: |
+          xcodebuild -quiet \
+            -project Moyeoba.xcodeproj \
+            -scheme Moyeoba \
+            -testPlan Moyeoba \
+            -configuration Debug \
+            -destination "$DESTINATION" \
+            -destination-timeout 120 \
+            -derivedDataPath "$RUNNER_TEMP/MoyeobaDerivedData" \
+            -only-testing:MoyeobaTests \
+            test
