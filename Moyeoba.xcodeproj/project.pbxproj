@@ -10,6 +10,10 @@
 		000000000000000000000020 /* MoyeobaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000010 /* MoyeobaApp.swift */; };
 		000000000000000000000021 /* MoyeobaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000011 /* MoyeobaTests.swift */; };
 		000000000000000000000022 /* MoyeobaUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000012 /* MoyeobaUITests.swift */; };
+		000000000000000000000110 /* DomainModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000100 /* DomainModels.swift */; };
+		000000000000000000000111 /* RuntimeSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000101 /* RuntimeSupport.swift */; };
+		000000000000000000000112 /* DemoData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000102 /* DemoData.swift */; };
+		000000000000000000000113 /* DomainAndRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000103 /* DomainAndRuntimeTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,6 +41,10 @@
 		000000000000000000000014 /* Moyeoba.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Moyeoba.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000015 /* MoyeobaTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MoyeobaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000016 /* MoyeobaUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MoyeobaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000100 /* DomainModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DomainModels.swift; sourceTree = "<group>"; };
+		000000000000000000000101 /* RuntimeSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeSupport.swift; sourceTree = "<group>"; };
+		000000000000000000000102 /* DemoData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoData.swift; sourceTree = "<group>"; };
+		000000000000000000000103 /* DomainAndRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DomainAndRuntimeTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -89,6 +97,9 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000010 /* MoyeobaApp.swift */,
+				000000000000000000000100 /* DomainModels.swift */,
+				000000000000000000000101 /* RuntimeSupport.swift */,
+				000000000000000000000102 /* DemoData.swift */,
 			);
 			path = Moyeoba;
 			sourceTree = "<group>";
@@ -97,6 +108,7 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000011 /* MoyeobaTests.swift */,
+				000000000000000000000103 /* DomainAndRuntimeTests.swift */,
 			);
 			path = MoyeobaTests;
 			sourceTree = "<group>";
@@ -231,6 +243,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				000000000000000000000020 /* MoyeobaApp.swift in Sources */,
+				000000000000000000000110 /* DomainModels.swift in Sources */,
+				000000000000000000000111 /* RuntimeSupport.swift in Sources */,
+				000000000000000000000112 /* DemoData.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -239,6 +254,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				000000000000000000000021 /* MoyeobaTests.swift in Sources */,
+				000000000000000000000113 /* DomainAndRuntimeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

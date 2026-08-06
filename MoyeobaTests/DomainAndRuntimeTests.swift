@@ -1,0 +1,155 @@
+import Foundation
+import XCTest
+
+@testable import Moyeoba
+
+final class DomainAndRuntimeTests: XCTestCase {
+  func testRejectsBlankDomainNamesAndInvalidIntervals() {
+    XCTAssertThrowsError(
+      try UserProfile(
+        id: UUID(),
+        displayName: "  ",
+        emailAddress: "user@moyeoba.invalid",
+        isVerified: true
+      )
+    ) {
+      XCTAssertEqual($0 as? DomainValidationError, .emptyDisplayName)
+    }
+
+    XCTAssertThrowsError(
+      try Group(id: UUID(), name: "Group", memberIDs: [])
+    ) {
+      XCTAssertEqual($0 as? DomainValidationError, .groupHasNoMembers)
+    }
+
+    XCTAssertThrowsError(
+      try ScheduleBlock(
+        id: UUID(),
+        ownerID: UUID(),
+        title: "Schedule",
+        start: Date(timeIntervalSinceReferenceDate: 100),
+        end: Date(timeIntervalSinceReferenceDate: 100)
+      )
+    ) {
+      XCTAssertEqual($0 as? DomainValidationError, .invalidScheduleInterval)
+    }
+  }
+
+  func testRejectsInvalidEventParticipantAndWaitlistState() throws {
+    let creatorID = UUID()
+    let otherID = UUID()
+    let start = MoyeobaTime.testReferenceDate
+    let end = start.addingTimeInterval(60 * 60)
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 2,
+        participants: [
+          EventParticipant(userID: otherID, status: .pending),
+        ]
+      )
+    ) {
+      XCTAssertEqual($0 as? DomainValidationError, .creatorNotParticipant)
+    }
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 2,
+        participants: [
+          EventParticipant(userID: creatorID, status: .attending),
+          EventParticipant(userID: otherID, status: .waitlisted),
+        ]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .waitlistStatusMismatch(otherID)
+      )
+    }
+  }
+
+  func testSeoulCalendarIsMondayFirstAndReferenceDateIsStable() {
+    let calendar = MoyeobaTime.seoulCalendar()
+    let components = calendar.dateComponents(
+      [.year, .month, .day, .hour, .minute, .weekday],
+      from: MoyeobaTime.testReferenceDate
+    )
+
+    XCTAssertEqual(calendar.timeZone.identifier, "Asia/Seoul")
+    XCTAssertEqual(calendar.firstWeekday, 2)
+    XCTAssertEqual(components.year, 2026)
+    XCTAssertEqual(components.month, 3)
+    XCTAssertEqual(components.day, 2)
+    XCTAssertEqual(components.hour, 9)
+    XCTAssertEqual(components.minute, 0)
+    XCTAssertEqual(components.weekday, 2)
+  }
+
+  func testFixedClockReturnsInjectedDate() {
+    let referenceDate = MoyeobaTime.testReferenceDate
+    XCTAssertEqual(AppClock.fixed(referenceDate).now(), referenceDate)
+  }
+
+  func testDeterministicUUIDGeneratorPreservesOrderAndCopyIsolation() throws {
+    let first = UUID(uuidString: "00000000-0000-4000-8000-000000000101")!
+    let second = UUID(uuidString: "00000000-0000-4000-8000-000000000102")!
+    var generator = UUIDGenerator.deterministic([first, second])
+    var copy = generator
+
+    XCTAssertEqual(try generator.next(), first)
+    XCTAssertEqual(try generator.next(), second)
+    XCTAssertThrowsError(try generator.next()) {
+      XCTAssertEqual($0 as? UUIDGenerationError, .sequenceExhausted)
+    }
+    XCTAssertEqual(try copy.next(), first)
+  }
+
+  func testDemoCatalogUsesVerifiedClearlyFictionalIdentities() {
+    let catalog = DemoCatalog.standard
+
+    XCTAssertTrue(catalog.currentUser.isVerified)
+    XCTAssertTrue(catalog.users.contains(catalog.currentUser))
+    XCTAssertTrue(
+      catalog.users.allSatisfy { $0.emailAddress.hasSuffix(".invalid") }
+    )
+    XCTAssertEqual(Set(catalog.users.map(\.id)).count, catalog.users.count)
+    XCTAssertEqual(
+      Set(catalog.groups.flatMap(\.memberIDs)),
+      Set(catalog.users.map(\.id))
+    )
+  }
+
+  func testDemoScenariosAreDeterministicAndInternallyValid() {
+    XCTAssertTrue(DemoScenarios.empty.schedules.isEmpty)
+    XCTAssertTrue(DemoScenarios.empty.events.isEmpty)
+    XCTAssertEqual(
+      DemoScenarios.capacityFull.events.first?.attendingCount,
+      DemoScenarios.capacityFull.events.first?.capacity
+    )
+    XCTAssertEqual(
+      DemoScenarios.currentUserWaitlisted.events.first?
+        .participant(withID: DemoCatalog.standard.currentUser.id)?.status,
+      .waitlisted
+    )
+    XCTAssertEqual(
+      DemoScenarios.currentUserWaitlisted.events.first?.waitlist,
+      [WaitlistEntry(participantID: DemoCatalog.standard.currentUser.id)]
+    )
+    XCTAssertEqual(
+      DemoScenarios.noSchedulingCandidates.schedules.first?.start,
+      DemoScenarios.noSchedulingCandidateRange.start
+    )
+  }
+}

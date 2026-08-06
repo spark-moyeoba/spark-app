@@ -1,0 +1,334 @@
+import Foundation
+
+enum DemoCatalogError: Error, Equatable, Sendable {
+  case currentUserNotFound
+  case currentUserNotVerified
+  case duplicateUserID(UUID)
+  case duplicateGroupID(UUID)
+  case unknownGroupMember(UUID)
+}
+
+struct DemoCatalog: Hashable, Sendable {
+  let currentUser: UserProfile
+  let users: [UserProfile]
+  let groups: [Group]
+
+  init(
+    currentUser: UserProfile,
+    users: [UserProfile],
+    groups: [Group]
+  ) throws {
+    var userIDs: Set<UUID> = []
+    for user in users {
+      guard userIDs.insert(user.id).inserted else {
+        throw DemoCatalogError.duplicateUserID(user.id)
+      }
+    }
+    guard userIDs.contains(currentUser.id) else {
+      throw DemoCatalogError.currentUserNotFound
+    }
+    guard currentUser.isVerified else {
+      throw DemoCatalogError.currentUserNotVerified
+    }
+
+    var groupIDs: Set<UUID> = []
+    for group in groups {
+      guard groupIDs.insert(group.id).inserted else {
+        throw DemoCatalogError.duplicateGroupID(group.id)
+      }
+      for memberID in group.memberIDs where !userIDs.contains(memberID) {
+        throw DemoCatalogError.unknownGroupMember(memberID)
+      }
+    }
+
+    self.currentUser = currentUser
+    self.users = users
+    self.groups = groups
+  }
+
+  func user(withID id: UUID) -> UserProfile? {
+    users.first(where: { $0.id == id })
+  }
+
+  static let standard: DemoCatalog = DemoDataFactory.makeCatalog()
+}
+
+struct DemoScenario: Hashable, Sendable {
+  let catalog: DemoCatalog
+  let schedules: [ScheduleBlock]
+  let participantBusyIntervals: [ParticipantBusyIntervals]
+  let events: [Event]
+}
+
+enum DemoScenarios {
+  static let standard = DemoDataFactory.makeStandardScenario()
+  static let empty = DemoDataFactory.makeEmptyScenario()
+  static let capacityFull = DemoDataFactory.makeCapacityFullScenario()
+  static let currentUserWaitlisted =
+    DemoDataFactory.makeCurrentUserWaitlistedScenario()
+  static let noSchedulingCandidates =
+    DemoDataFactory.makeNoSchedulingCandidatesScenario()
+
+  static let noSchedulingCandidateRange = DemoDataFactory.interval(
+    dayOffset: 2,
+    startHour: 9,
+    endHour: 18
+  )
+}
+
+private enum DemoDataFactory {
+  static let currentUserID = uuid("00000000-0000-4000-8000-000000000001")
+  static let userTwoID = uuid("00000000-0000-4000-8000-000000000002")
+  static let userThreeID = uuid("00000000-0000-4000-8000-000000000003")
+  static let userFourID = uuid("00000000-0000-4000-8000-000000000004")
+  static let groupID = uuid("00000000-0000-4000-8000-000000000010")
+  static let scheduleID = uuid("00000000-0000-4000-8000-000000000020")
+  static let eventID = uuid("00000000-0000-4000-8000-000000000030")
+
+  static func makeCatalog() -> DemoCatalog {
+    checked {
+      let users = [
+        try UserProfile(
+          id: currentUserID,
+          displayName: "김민서",
+          emailAddress: "minseo@moyeoba.invalid",
+          isVerified: true
+        ),
+        try UserProfile(
+          id: userTwoID,
+          displayName: "이도윤",
+          emailAddress: "doyoon@moyeoba.invalid",
+          isVerified: true
+        ),
+        try UserProfile(
+          id: userThreeID,
+          displayName: "박서연",
+          emailAddress: "seoyeon@moyeoba.invalid",
+          isVerified: true
+        ),
+        try UserProfile(
+          id: userFourID,
+          displayName: "최지우",
+          emailAddress: "jiwoo@moyeoba.invalid",
+          isVerified: true
+        ),
+      ]
+      let group = try Group(
+        id: groupID,
+        name: "캠퍼스 프로젝트",
+        memberIDs: users.map(\.id)
+      )
+      return try DemoCatalog(
+        currentUser: users[0],
+        users: users,
+        groups: [group]
+      )
+    }
+  }
+
+  static func makeStandardScenario() -> DemoScenario {
+    checked {
+      let catalog = makeCatalog()
+      let event = try Event(
+        id: eventID,
+        groupID: groupID,
+        creatorID: currentUserID,
+        title: "프로젝트 킥오프",
+        start: date(dayOffset: 1, hour: 18),
+        end: date(dayOffset: 1, hour: 19),
+        capacity: 4,
+        participants: [
+          EventParticipant(userID: currentUserID, status: .attending),
+          EventParticipant(userID: userTwoID, status: .pending),
+          EventParticipant(userID: userThreeID, status: .maybe),
+        ]
+      )
+      return DemoScenario(
+        catalog: catalog,
+        schedules: [try currentUserSchedule()],
+        participantBusyIntervals: standardBusyIntervals(),
+        events: [event]
+      )
+    }
+  }
+
+  static func makeEmptyScenario() -> DemoScenario {
+    DemoScenario(
+      catalog: makeCatalog(),
+      schedules: [],
+      participantBusyIntervals: otherUserIDs.map {
+        ParticipantBusyIntervals(participantID: $0, intervals: [])
+      },
+      events: []
+    )
+  }
+
+  static func makeCapacityFullScenario() -> DemoScenario {
+    checked {
+      let event = try Event(
+        id: eventID,
+        groupID: groupID,
+        creatorID: userTwoID,
+        title: "정원 마감 모임",
+        start: date(dayOffset: 1, hour: 18),
+        end: date(dayOffset: 1, hour: 19),
+        capacity: 1,
+        participants: [
+          EventParticipant(userID: currentUserID, status: .pending),
+          EventParticipant(userID: userTwoID, status: .attending),
+        ]
+      )
+      return DemoScenario(
+        catalog: makeCatalog(),
+        schedules: [try currentUserSchedule()],
+        participantBusyIntervals: standardBusyIntervals(),
+        events: [event]
+      )
+    }
+  }
+
+  static func makeCurrentUserWaitlistedScenario() -> DemoScenario {
+    checked {
+      let event = try Event(
+        id: eventID,
+        groupID: groupID,
+        creatorID: userTwoID,
+        title: "대기 중인 모임",
+        start: date(dayOffset: 1, hour: 18),
+        end: date(dayOffset: 1, hour: 19),
+        capacity: 1,
+        participants: [
+          EventParticipant(userID: currentUserID, status: .waitlisted),
+          EventParticipant(userID: userTwoID, status: .attending),
+        ],
+        waitlist: [WaitlistEntry(participantID: currentUserID)]
+      )
+      return DemoScenario(
+        catalog: makeCatalog(),
+        schedules: [try currentUserSchedule()],
+        participantBusyIntervals: standardBusyIntervals(),
+        events: [event]
+      )
+    }
+  }
+
+  static func makeNoSchedulingCandidatesScenario() -> DemoScenario {
+    checked {
+      let range = DemoScenarios.noSchedulingCandidateRange
+      return DemoScenario(
+        catalog: makeCatalog(),
+        schedules: [
+          try ScheduleBlock(
+            id: scheduleID,
+            ownerID: currentUserID,
+            title: "종일 일정",
+            start: range.start,
+            end: range.end
+          ),
+        ],
+        participantBusyIntervals: otherUserIDs.map {
+          ParticipantBusyIntervals(participantID: $0, intervals: [range])
+        },
+        events: []
+      )
+    }
+  }
+
+  static func currentUserSchedule() throws -> ScheduleBlock {
+    try ScheduleBlock(
+      id: scheduleID,
+      ownerID: currentUserID,
+      title: "자료구조",
+      start: date(dayOffset: 0, hour: 10),
+      end: date(dayOffset: 0, hour: 11, minute: 30)
+    )
+  }
+
+  static func standardBusyIntervals() -> [ParticipantBusyIntervals] {
+    [
+      ParticipantBusyIntervals(
+        participantID: userTwoID,
+        intervals: [interval(dayOffset: 0, startHour: 9, endHour: 10)]
+      ),
+      ParticipantBusyIntervals(
+        participantID: userThreeID,
+        intervals: [
+          interval(
+            dayOffset: 0,
+            startHour: 13,
+            endHour: 14,
+            endMinute: 30
+          ),
+        ]
+      ),
+      ParticipantBusyIntervals(participantID: userFourID, intervals: []),
+    ]
+  }
+
+  static var otherUserIDs: [UUID] {
+    [userTwoID, userThreeID, userFourID]
+  }
+
+  static func interval(
+    dayOffset: Int,
+    startHour: Int,
+    startMinute: Int = 0,
+    endHour: Int,
+    endMinute: Int = 0
+  ) -> BusyInterval {
+    checked {
+      try BusyInterval(
+        start: date(
+          dayOffset: dayOffset,
+          hour: startHour,
+          minute: startMinute
+        ),
+        end: date(
+          dayOffset: dayOffset,
+          hour: endHour,
+          minute: endMinute
+        )
+      )
+    }
+  }
+
+  static func date(
+    dayOffset: Int,
+    hour: Int,
+    minute: Int = 0
+  ) -> Date {
+    let calendar = MoyeobaTime.seoulCalendar()
+    guard let day = calendar.date(
+      byAdding: .day,
+      value: dayOffset,
+      to: MoyeobaTime.testReferenceDate
+    ),
+      let date = calendar.date(
+        bySettingHour: hour,
+        minute: minute,
+        second: 0,
+        of: day
+      )
+    else {
+      preconditionFailure("Demo date must be constructible")
+    }
+    return date
+  }
+
+  static func uuid(_ value: String) -> UUID {
+    guard let id = UUID(uuidString: value) else {
+      preconditionFailure("Demo UUID must be valid")
+    }
+    return id
+  }
+
+  static func checked<Value>(
+    _ operation: () throws -> Value
+  ) -> Value {
+    do {
+      return try operation()
+    } catch {
+      preconditionFailure("Invalid demo data: \(error)")
+    }
+  }
+}
