@@ -242,6 +242,8 @@ final class EventBrowsingTests: XCTestCase {
     )
     let model = EventDetailModel(
       eventID: original.id,
+      currentUserID: DemoCatalog.standard.currentUser.id,
+      catalog: DemoCatalog.standard,
       eventRepository: repository
     )
 
@@ -370,6 +372,8 @@ final class EventBrowsingTests: XCTestCase {
     )
     let detailModel = EventDetailModel(
       eventID: event.id,
+      currentUserID: DemoCatalog.standard.currentUser.id,
+      catalog: DemoCatalog.standard,
       eventRepository: detailRepository
     )
 
@@ -377,6 +381,220 @@ final class EventBrowsingTests: XCTestCase {
     XCTAssertEqual(detailModel.phase, .failed)
     await detailModel.reload()
     XCTAssertEqual(detailModel.phase, .loaded(event))
+  }
+
+  @MainActor
+  func testDetailCapacityFullWaitlistAndResponseFlowReloadsLatestEvent()
+    async throws
+  {
+    let scenario = DemoScenarios.capacityFull
+    let catalog = scenario.catalog
+    let currentUserID = catalog.currentUser.id
+    let event = try XCTUnwrap(scenario.events.first)
+    let environment = try AppEnvironment.demo(scenario: scenario)
+    let model = EventDetailModel(
+      eventID: event.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: environment.eventRepository
+    )
+
+    await model.reload()
+    XCTAssertEqual(model.phase, .loaded(event))
+
+    await model.respond(with: .attending)
+
+    XCTAssertEqual(model.actionNotice, .capacityFull)
+    XCTAssertEqual(model.currentAttendanceStatus, .pending)
+    XCTAssertEqual(model.currentEvent?.waitlist, [])
+    XCTAssertTrue(model.canJoinWaitlist)
+
+    await model.joinWaitlist()
+
+    XCTAssertEqual(model.currentAttendanceStatus, .waitlisted)
+    XCTAssertEqual(
+      model.currentEvent?.waitlist,
+      [WaitlistEntry(participantID: currentUserID)]
+    )
+    XCTAssertNil(model.actionNotice)
+
+    await model.leaveWaitlist()
+
+    XCTAssertEqual(model.currentAttendanceStatus, .pending)
+    XCTAssertEqual(model.currentEvent?.waitlist, [])
+    XCTAssertTrue(model.canJoinWaitlist)
+
+    await model.respond(with: .maybe)
+
+    XCTAssertEqual(model.currentAttendanceStatus, .maybe)
+    XCTAssertEqual(model.currentEvent?.waitlist, [])
+    XCTAssertEqual(model.mutationState, .idle)
+    XCTAssertNil(model.actionNotice)
+  }
+
+  @MainActor
+  func testDetailRejectsDirectResponseWhileCurrentUserIsWaitlisted()
+    async throws
+  {
+    let scenario = DemoScenarios.currentUserWaitlisted
+    let catalog = scenario.catalog
+    let currentUserID = catalog.currentUser.id
+    let event = try XCTUnwrap(scenario.events.first)
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [event]))]
+    )
+    let model = EventDetailModel(
+      eventID: event.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository
+    )
+
+    await model.reload()
+    await model.respond(with: .declined)
+
+    XCTAssertEqual(model.phase, .loaded(event))
+    XCTAssertEqual(model.currentAttendanceStatus, .waitlisted)
+    XCTAssertEqual(model.actionNotice, .cancelWaitlistFirst)
+    XCTAssertEqual(model.mutationState, .idle)
+    XCTAssertEqual(repository.snapshotCallCount, 1)
+    XCTAssertTrue(repository.respondCalls.isEmpty)
+  }
+
+  @MainActor
+  func testDetailMutationFailurePreservesLoadedEventAndRecordsRequest()
+    async throws
+  {
+    let scenario = DemoScenarios.standard
+    let catalog = scenario.catalog
+    let currentUserID = catalog.currentUser.id
+    let event = try XCTUnwrap(scenario.events.first)
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [event]))],
+      respondResults: [.failure(EventBrowsingTestError.loadFailed)]
+    )
+    let model = EventDetailModel(
+      eventID: event.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository
+    )
+
+    await model.reload()
+    await model.respond(with: .declined)
+
+    XCTAssertEqual(model.phase, .loaded(event))
+    XCTAssertEqual(model.currentAttendanceStatus, .attending)
+    XCTAssertEqual(model.actionNotice, .actionFailed)
+    XCTAssertEqual(model.mutationState, .idle)
+    XCTAssertEqual(repository.snapshotCallCount, 1)
+    XCTAssertEqual(
+      repository.respondCalls,
+      [
+        DetailRespondCall(
+          eventID: event.id,
+          response: .declined,
+          actingUserID: currentUserID
+        ),
+      ]
+    )
+  }
+
+  @MainActor
+  func testCreatorReminderFlowFiltersPendingTargetsAndResetsOnDismiss()
+    async throws
+  {
+    let scenario = DemoScenarios.standard
+    let catalog = scenario.catalog
+    let currentUserID = catalog.currentUser.id
+    let event = try XCTUnwrap(scenario.events.first)
+    let pendingParticipant = try XCTUnwrap(
+      event.participants.first(where: { $0.status == .pending })
+    )
+    let pendingUser = try XCTUnwrap(
+      catalog.user(withID: pendingParticipant.userID)
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [event]))]
+    )
+    let model = EventDetailModel(
+      eventID: event.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository
+    )
+
+    await model.reload()
+    model.beginReminder()
+
+    var flow = try XCTUnwrap(model.reminderFlow)
+    XCTAssertEqual(
+      flow.targets,
+      [ReminderTarget(id: pendingUser.id, displayName: pendingUser.displayName)]
+    )
+    XCTAssertEqual(flow.selectedTargetIDs, [pendingUser.id])
+    XCTAssertEqual(flow.stage, .selecting)
+
+    model.setReminderTarget(pendingUser.id, isSelected: false)
+    model.showReminderPreview()
+    XCTAssertEqual(model.reminderFlow?.stage, .selecting)
+
+    model.setReminderTarget(pendingUser.id, isSelected: true)
+    model.showReminderPreview()
+
+    flow = try XCTUnwrap(model.reminderFlow)
+    guard case .preview(let preview) = flow.stage else {
+      XCTFail("선택한 대상의 리마인더 미리보기가 필요합니다.")
+      return
+    }
+    XCTAssertEqual(preview.targetIDs, [pendingUser.id])
+    XCTAssertEqual(preview.targetNames, [pendingUser.displayName])
+    XCTAssertEqual(
+      preview.message,
+      "‘프로젝트 킥오프’ 모임 참석 여부를 알려 주세요.\n일시: 3월 3일 (화) 18:00–19:00"
+    )
+
+    model.showMockReminderSuccess()
+
+    flow = try XCTUnwrap(model.reminderFlow)
+    guard case .success(let successPreview) = flow.stage else {
+      XCTFail("모의 전송 성공 상태가 필요합니다.")
+      return
+    }
+    XCTAssertEqual(successPreview, preview)
+    XCTAssertEqual(repository.snapshotCallCount, 1)
+    XCTAssertEqual(repository.mutationCallCount, 0)
+
+    model.resetReminderFlow()
+    XCTAssertNil(model.reminderFlow)
+
+    model.beginReminder()
+    flow = try XCTUnwrap(model.reminderFlow)
+    XCTAssertEqual(flow.stage, .selecting)
+    XCTAssertEqual(flow.selectedTargetIDs, [pendingUser.id])
+  }
+
+  @MainActor
+  func testNonCreatorCannotBeginReminderFlow() async throws {
+    let scenario = DemoScenarios.capacityFull
+    let catalog = scenario.catalog
+    let event = try XCTUnwrap(scenario.events.first)
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [event]))]
+    )
+    let model = EventDetailModel(
+      eventID: event.id,
+      currentUserID: catalog.currentUser.id,
+      catalog: catalog,
+      eventRepository: repository
+    )
+
+    await model.reload()
+    model.beginReminder()
+
+    XCTAssertNil(model.reminderFlow)
+    XCTAssertEqual(repository.snapshotCallCount, 1)
+    XCTAssertEqual(repository.mutationCallCount, 0)
   }
 
   func testPresentationMapsAttendanceCreatorAndFallbacks() throws {
@@ -645,13 +863,46 @@ private enum EventBrowsingTestError: Error {
   case unsupportedMutation
 }
 
+private struct DetailRespondCall: Equatable {
+  let eventID: UUID
+  let response: AttendanceResponse
+  let actingUserID: UUID
+}
+
+private struct DetailActorCall: Equatable {
+  let eventID: UUID
+  let actingUserID: UUID
+}
+
 @MainActor
 private final class BrowsingEventRepositorySpy: EventRepository {
   private var responses: [Result<EventSnapshot, Error>]
+  private var respondResults: [Result<AttendanceChangeResult, Error>]
+  private var joinWaitlistResults: [Result<Void, Error>]
+  private var leaveWaitlistResults: [Result<Void, Error>]
   private(set) var snapshotCallCount = 0
+  private(set) var createCallCount = 0
+  private(set) var respondCalls: [DetailRespondCall] = []
+  private(set) var joinWaitlistCalls: [DetailActorCall] = []
+  private(set) var leaveWaitlistCalls: [DetailActorCall] = []
 
-  init(responses: [Result<EventSnapshot, Error>]) {
+  var mutationCallCount: Int {
+    createCallCount
+      + respondCalls.count
+      + joinWaitlistCalls.count
+      + leaveWaitlistCalls.count
+  }
+
+  init(
+    responses: [Result<EventSnapshot, Error>],
+    respondResults: [Result<AttendanceChangeResult, Error>] = [],
+    joinWaitlistResults: [Result<Void, Error>] = [],
+    leaveWaitlistResults: [Result<Void, Error>] = []
+  ) {
     self.responses = responses
+    self.respondResults = respondResults
+    self.joinWaitlistResults = joinWaitlistResults
+    self.leaveWaitlistResults = leaveWaitlistResults
   }
 
   func snapshot() async throws -> EventSnapshot {
@@ -666,6 +917,7 @@ private final class BrowsingEventRepositorySpy: EventRepository {
     _ input: EventCreationInput,
     actingUserID: UUID
   ) async throws -> Event {
+    createCallCount += 1
     throw EventBrowsingTestError.unsupportedMutation
   }
 
@@ -674,21 +926,43 @@ private final class BrowsingEventRepositorySpy: EventRepository {
     with response: AttendanceResponse,
     actingUserID: UUID
   ) async throws -> AttendanceChangeResult {
-    throw EventBrowsingTestError.unsupportedMutation
+    respondCalls.append(
+      DetailRespondCall(
+        eventID: eventID,
+        response: response,
+        actingUserID: actingUserID
+      )
+    )
+    guard !respondResults.isEmpty else {
+      throw EventBrowsingTestError.unsupportedMutation
+    }
+    return try respondResults.removeFirst().get()
   }
 
   func joinWaitlist(
     for eventID: UUID,
     actingUserID: UUID
   ) async throws {
-    throw EventBrowsingTestError.unsupportedMutation
+    joinWaitlistCalls.append(
+      DetailActorCall(eventID: eventID, actingUserID: actingUserID)
+    )
+    guard !joinWaitlistResults.isEmpty else {
+      throw EventBrowsingTestError.unsupportedMutation
+    }
+    try joinWaitlistResults.removeFirst().get()
   }
 
   func leaveWaitlist(
     for eventID: UUID,
     actingUserID: UUID
   ) async throws {
-    throw EventBrowsingTestError.unsupportedMutation
+    leaveWaitlistCalls.append(
+      DetailActorCall(eventID: eventID, actingUserID: actingUserID)
+    )
+    guard !leaveWaitlistResults.isEmpty else {
+      throw EventBrowsingTestError.unsupportedMutation
+    }
+    try leaveWaitlistResults.removeFirst().get()
   }
 }
 
