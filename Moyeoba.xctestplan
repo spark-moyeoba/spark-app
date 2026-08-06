@@ -1,0 +1,35 @@
+{
+  "configurations" : [
+    {
+      "id" : "F8A669CB-62E9-44C0-B62A-795614A41D74",
+      "name" : "Default",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+    "targetForVariableExpansion" : {
+      "containerPath" : "container:Moyeoba.xcodeproj",
+      "identifier" : "000000000000000000000040",
+      "name" : "Moyeoba"
+    }
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:Moyeoba.xcodeproj",
+        "identifier" : "000000000000000000000041",
+        "name" : "MoyeobaTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Moyeoba.xcodeproj",
+        "identifier" : "000000000000000000000042",
+        "name" : "MoyeobaUITests"
+      }
+    }
+  ],
+  "version" : 1
+}
