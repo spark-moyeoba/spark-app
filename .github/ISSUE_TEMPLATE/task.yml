@@ -83,7 +83,7 @@ body:
     attributes:
       label: 선행 작업과 제약
       description: 먼저 merge되어야 하는 PR, 확정된 domain rule 또는 변경하면 안 되는 경계를 적어 주세요.
-      placeholder: PR-07 EventRepository & AppEnvironment merge 후 시작
+      placeholder: W-07 EventRepository & AppEnvironment 완료 후 시작
     validations:
       required: false
 

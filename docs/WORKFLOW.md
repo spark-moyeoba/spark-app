@@ -3,7 +3,7 @@
 이 문서는 Moyeoba의 일상적인 개발 흐름, review 방식, 파일·폴더 구성 기준과 coding agent 실행 규칙을 소유합니다.
 
 - 빠른 참여 규범: [../CONTRIBUTING.md](../CONTRIBUTING.md)
-- P0.1 PR 범위와 dependency: [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md)
+- P0.1 통합 PR, 작업 범위와 dependency: [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md)
 - 확정된 제품·기술 결정: [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)
 
 ## 운영 원칙
