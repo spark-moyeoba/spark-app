@@ -14,6 +14,8 @@
 		000000000000000000000111 /* RuntimeSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000101 /* RuntimeSupport.swift */; };
 		000000000000000000000112 /* DemoData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000102 /* DemoData.swift */; };
 		000000000000000000000113 /* DomainAndRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000103 /* DomainAndRuntimeTests.swift */; };
+		000000000000000000000114 /* ScheduleRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000104 /* ScheduleRepository.swift */; };
+		000000000000000000000115 /* ScheduleRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000105 /* ScheduleRepositoryTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,6 +47,8 @@
 		000000000000000000000101 /* RuntimeSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeSupport.swift; sourceTree = "<group>"; };
 		000000000000000000000102 /* DemoData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoData.swift; sourceTree = "<group>"; };
 		000000000000000000000103 /* DomainAndRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DomainAndRuntimeTests.swift; sourceTree = "<group>"; };
+		000000000000000000000104 /* ScheduleRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleRepository.swift; sourceTree = "<group>"; };
+		000000000000000000000105 /* ScheduleRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleRepositoryTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,6 +104,7 @@
 				000000000000000000000100 /* DomainModels.swift */,
 				000000000000000000000101 /* RuntimeSupport.swift */,
 				000000000000000000000102 /* DemoData.swift */,
+				000000000000000000000104 /* ScheduleRepository.swift */,
 			);
 			path = Moyeoba;
 			sourceTree = "<group>";
@@ -109,6 +114,7 @@
 			children = (
 				000000000000000000000011 /* MoyeobaTests.swift */,
 				000000000000000000000103 /* DomainAndRuntimeTests.swift */,
+				000000000000000000000105 /* ScheduleRepositoryTests.swift */,
 			);
 			path = MoyeobaTests;
 			sourceTree = "<group>";
@@ -246,6 +252,7 @@
 				000000000000000000000110 /* DomainModels.swift in Sources */,
 				000000000000000000000111 /* RuntimeSupport.swift in Sources */,
 				000000000000000000000112 /* DemoData.swift in Sources */,
+				000000000000000000000114 /* ScheduleRepository.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -255,6 +262,7 @@
 			files = (
 				000000000000000000000021 /* MoyeobaTests.swift in Sources */,
 				000000000000000000000113 /* DomainAndRuntimeTests.swift in Sources */,
+				000000000000000000000115 /* ScheduleRepositoryTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
