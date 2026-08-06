@@ -21,7 +21,7 @@ public struct SchedulingEngine: Sendable {
     let busyIntervals = normalizedBusyIntervals(
       from: request.availabilities
     )
-    let duration = TimeInterval(request.durationMinutes * 60)
+    let duration = TimeInterval(request.durationMinutes) * 60
     var candidates: [FeasibleCandidate] = []
     var noCandidateReasons: Set<NoCandidateReason> = []
     var rejectedForRequiredParticipant = false

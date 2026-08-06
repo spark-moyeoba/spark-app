@@ -92,6 +92,81 @@ public enum FeasibilityResult: Equatable, Sendable {
   case noCandidates(reasons: Set<NoCandidateReason>)
 }
 
+public enum TimeOrdering: Hashable, Sendable {
+  case standard
+  case earlier
+  case later
+}
+
+public struct CandidateRankingInput: Hashable, Sendable {
+  public let candidate: FeasibleCandidate
+  public let localStartMinute: Int
+
+  public init(
+    candidate: FeasibleCandidate,
+    localStartMinute: Int
+  ) {
+    self.candidate = candidate
+    self.localStartMinute = localStartMinute
+  }
+}
+
+public struct RecommendationRequest: Hashable, Sendable {
+  public let candidates: [CandidateRankingInput]
+  public let avoidanceIntervals: [SchedulingInterval]
+  public let timeOrdering: TimeOrdering
+
+  public init(
+    candidates: [CandidateRankingInput],
+    avoidanceIntervals: [SchedulingInterval],
+    timeOrdering: TimeOrdering
+  ) {
+    self.candidates = candidates
+    self.avoidanceIntervals = avoidanceIntervals
+    self.timeOrdering = timeOrdering
+  }
+}
+
+public enum RecommendationFact: Hashable, Sendable {
+  case availableParticipants(count: Int, total: Int)
+  case allRequiredParticipantsAvailable
+  case avoidedWindowOverlapMinutes(Int)
+  case earlierAmongEquivalentCandidates
+  case laterAmongEquivalentCandidates
+}
+
+public struct RankedCandidate: Hashable, Sendable {
+  public let candidate: FeasibleCandidate
+  public let localStartMinute: Int
+  public let avoidanceOverlapMinutes: Int
+  public let facts: [RecommendationFact]
+
+  public init(
+    candidate: FeasibleCandidate,
+    localStartMinute: Int,
+    avoidanceOverlapMinutes: Int,
+    facts: [RecommendationFact]
+  ) {
+    self.candidate = candidate
+    self.localStartMinute = localStartMinute
+    self.avoidanceOverlapMinutes = avoidanceOverlapMinutes
+    self.facts = facts
+  }
+}
+
+public struct RecommendationResult: Equatable, Sendable {
+  public let rankedCandidates: [RankedCandidate]
+  public let topCandidates: [RankedCandidate]
+
+  public init(
+    rankedCandidates: [RankedCandidate],
+    topCandidates: [RankedCandidate]
+  ) {
+    self.rankedCandidates = rankedCandidates
+    self.topCandidates = topCandidates
+  }
+}
+
 public enum SchedulingInputError: Error, Equatable, Sendable {
   case invalidDuration(minutes: Int)
   case invalidCandidateRange(id: String)
@@ -102,4 +177,6 @@ public enum SchedulingInputError: Error, Equatable, Sendable {
   case missingAvailability(participantID: String)
   case requiredParticipantNotSelected(participantID: String)
   case invalidBusyInterval(participantID: String, index: Int)
+  case invalidAvoidanceInterval(index: Int)
+  case invalidLocalStartMinute(candidateIndex: Int, minute: Int)
 }
