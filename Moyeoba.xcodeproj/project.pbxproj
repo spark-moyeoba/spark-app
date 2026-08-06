@@ -21,6 +21,11 @@
 		000000000000000000000132 /* EventRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000122 /* EventRepositoryTests.swift */; };
 		000000000000000000000133 /* AppEnvironmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000123 /* AppEnvironmentTests.swift */; };
 		000000000000000000000134 /* AsyncTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000124 /* AsyncTestSupport.swift */; };
+		000000000000000000000160 /* AppShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000150 /* AppShell.swift */; };
+		000000000000000000000161 /* EventBrowsingTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000151 /* EventBrowsingTabs.swift */; };
+		000000000000000000000162 /* ScheduleTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000152 /* ScheduleTab.swift */; };
+		000000000000000000000163 /* ProfileTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000153 /* ProfileTab.swift */; };
+		000000000000000000000164 /* AppShellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000154 /* AppShellTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -59,6 +64,11 @@
 		000000000000000000000122 /* EventRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventRepositoryTests.swift; sourceTree = "<group>"; };
 		000000000000000000000123 /* AppEnvironmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironmentTests.swift; sourceTree = "<group>"; };
 		000000000000000000000124 /* AsyncTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncTestSupport.swift; sourceTree = "<group>"; };
+		000000000000000000000150 /* AppShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShell.swift; sourceTree = "<group>"; };
+		000000000000000000000151 /* EventBrowsingTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventBrowsingTabs.swift; sourceTree = "<group>"; };
+		000000000000000000000152 /* ScheduleTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTab.swift; sourceTree = "<group>"; };
+		000000000000000000000153 /* ProfileTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTab.swift; sourceTree = "<group>"; };
+		000000000000000000000154 /* AppShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -117,6 +127,10 @@
 				000000000000000000000104 /* ScheduleRepository.swift */,
 				000000000000000000000120 /* EventRepository.swift */,
 				000000000000000000000121 /* AppEnvironment.swift */,
+				000000000000000000000150 /* AppShell.swift */,
+				000000000000000000000151 /* EventBrowsingTabs.swift */,
+				000000000000000000000152 /* ScheduleTab.swift */,
+				000000000000000000000153 /* ProfileTab.swift */,
 			);
 			path = Moyeoba;
 			sourceTree = "<group>";
@@ -130,6 +144,7 @@
 				000000000000000000000122 /* EventRepositoryTests.swift */,
 				000000000000000000000123 /* AppEnvironmentTests.swift */,
 				000000000000000000000124 /* AsyncTestSupport.swift */,
+				000000000000000000000154 /* AppShellTests.swift */,
 			);
 			path = MoyeobaTests;
 			sourceTree = "<group>";
@@ -270,6 +285,10 @@
 				000000000000000000000114 /* ScheduleRepository.swift in Sources */,
 				000000000000000000000130 /* EventRepository.swift in Sources */,
 				000000000000000000000131 /* AppEnvironment.swift in Sources */,
+				000000000000000000000160 /* AppShell.swift in Sources */,
+				000000000000000000000161 /* EventBrowsingTabs.swift in Sources */,
+				000000000000000000000162 /* ScheduleTab.swift in Sources */,
+				000000000000000000000163 /* ProfileTab.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -283,6 +302,7 @@
 				000000000000000000000132 /* EventRepositoryTests.swift in Sources */,
 				000000000000000000000133 /* AppEnvironmentTests.swift in Sources */,
 				000000000000000000000134 /* AsyncTestSupport.swift in Sources */,
+				000000000000000000000164 /* AppShellTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
