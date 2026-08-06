@@ -1,0 +1,578 @@
+# Spark / Moyeoba 설계 결정
+
+이 문서는 구현 전에 확정한 제품 범위, architecture, domain, concurrency와 협업 결정 및 그 이유를 기록합니다. 새로운 기능 제안서가 아니며 변경이 필요한 경우 팀 합의와 Issue/PR 기록을 거쳐 갱신합니다.
+
+- 작업과 coding agent 규칙: [WORKFLOW.md](WORKFLOW.md)
+- P0.1의 17개 PR 실행 계획: [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md)
+- 빠른 참여 규범: [../CONTRIBUTING.md](../CONTRIBUTING.md)
+
+## 1. 이름과 제품 관계
+
+### 결정
+
+- **Spark:** 프로젝트 및 팀 이름
+- **Moyeoba:** iOS 앱 제품명
+- App target: `Moyeoba`
+- Unit test target: `MoyeobaTests`
+- UI test target: `MoyeobaUITests`
+- Shared scheme: `Moyeoba`
+
+### 이유
+
+팀 이름과 사용자에게 노출되는 제품 이름을 분리해 Xcode, GitHub와 제품 문서의 용어를 일관되게 유지합니다.
+
+## 2. Milestone 범위
+
+### P0.1 — 제품 가설을 검증하는 InMemory prototype
+
+P0.1은 이미 로그인된 verified mock 사용자로 시작합니다. Onboarding과 실제 학교 이메일 인증은 포함하지 않습니다.
+
+네 tab의 범위는 다음과 같습니다.
+
+- **홈:** 날짜 selector, Event card와 상세 진입
+- **일정:** 자신의 시간표 직접 등록·수정·삭제
+- **모임:** 예정 Event 목록과 생성 진입
+- **내 정보:** 최소 verified mock profile
+
+핵심 기능은 다음과 같습니다.
+
+- 참가자·Group, 날짜별 candidate range와 duration을 이용한 Event 생성
+- 가능한 시간 전체 계산, preference reranking, Top 3와 전체 시간 보기
+- Creator가 최종 시간을 선택한 뒤 완성 Event를 한 번 생성
+- Attendance 변경과 정원 표시
+- 기본 waitlist 신청·취소
+- Pending 대상 reminder 선택, deterministic preview와 transient mock 성공
+
+`minimumParticipants`는 form 표시와 입력 validation에만 사용합니다. 정원 미달 감지, 자동 취소와 추가 모집 trigger는 구현하지 않습니다.
+
+Attendance status는 다음 다섯 개만 사용합니다.
+
+- `pending`
+- `attending`
+- `declined`
+- `maybe`
+- `waitlisted`
+
+Substitute 요청과 대타 기능은 P1입니다.
+
+### P0.2 — 지속 가능한 로컬 제품
+
+> P0.2는 새로운 사용자군이나 제품 가설을 추가하지 않고, P0.1의 모임 운영 흐름을 지속 가능한 로컬 제품 수준으로 확장하는 단계다.
+
+기본 범위는 다음과 같습니다.
+
+- Local persistence
+- Seed/reset
+- Schema versioning 준비
+- Organizer의 Event 수정·취소와 capacity 관리 확장
+- 운영자 승인, 순차 초대, 응답 만료와 자동 승급을 포함한 waitlist 확장
+- Calendar/share와 품질 확장
+
+실제 migration은 persisted schema가 변경되는 시점에 구현합니다. P0.2 시작과 동시에 사용되지 않는 migration 계층을 만들지 않습니다.
+
+### P1
+
+- Onboarding과 실제 학교 이메일 인증
+- Backend와 network repository
+- Push/local notification과 NotificationService
+- Deep link와 실제 권한 검증
+- 시간표 OCR과 자연어 Event 생성
+- AI 공지·리마인드 보조
+- 반복 Event
+- Substitute와 대타 제안
+
+Network repository를 도입할 때 decoding, mapping과 계산 비용을 포함해 repository actor isolation을 다시 검토합니다.
+
+### P2
+
+- 낯선 사용자 공강 matching
+- 고급 추천과 개인화
+- 참석 인원 예측
+- 개인화 reminder와 운영 분석
+- 신고·평가와 대학 확장
+
+### 이유
+
+P0.1을 한 번의 prototype에서 검증 가능한 수직 흐름으로 제한하고 persistence, 인증, AI와 외부 side effect가 핵심 UX 검증을 지연시키지 않도록 합니다.
+
+## 3. Project Foundation / Collaboration Baseline
+
+협업 문서는 P0.1/P0.2 제품 기능이 아니라 모든 milestone과 PR에 적용되는 공통 기반입니다.
+
+P0.1 산출물은 다음과 같습니다.
+
+- `CONTRIBUTING.md`
+- `docs/WORKFLOW.md`
+- Pull Request template
+- Issue template
+- P0.1 구현 계획
+- 설계 결정 기록
+
+P0.1에서는 CODEOWNERS 파일을 생성하지 않습니다. 자동 ownership이 실제로 필요해지는 milestone에서 책임 범위와 함께 다시 도입합니다.
+
+세 core member는 동등한 공동 운영자입니다. 역할은 권한 서열이 아니라 주된 책임 영역입니다. 역할 담당자의 의견을 우선 참고하되 제품과 architecture에 큰 영향을 주는 결정은 세 명이 합의합니다.
+
+## 4. Xcode Project
+
+### 결정
+
+- Native `.xcodeproj`
+- App target 하나와 두 test target
+- Shared scheme과 version-controlled test plan
+- Debug/Release만 사용
+- Minimum deployment target iOS 18.0
+- iPhone only, portrait
+- Simulator 기준 signing team 미고정
+- Generated Info.plist
+- 외부 dependency 없음
+- 사용하지 않는 미래 capability 없음
+- 필요한 Xcode project 파일만 source control에 포함
+
+임시 Bundle ID는 다음과 같습니다.
+
+```text
+io.github.spark-moyeoba.moyeoba
+```
+
+특정 개인이 아니라 팀의 GitHub Organization을 기준으로 합니다. 최초 TestFlight 또는 App Store Connect 업로드 전에 최종 확정하며 자체 도메인 확보 여부를 다시 검토합니다.
+
+### Toolchain 확인
+
+- 목표 compiler/toolchain: Swift 6.3.x
+- Language mode: Swift 6
+
+PR-01에서는 실제 Xcode version/build, Swift compiler와 app/test target의 build setting을 확인합니다. PR-03에서 생성하는 SchedulingEngine package는 Swift tools version, Swift 6 language mode와 실제 compiler 설정을 별도로 확인하며 app target 설정이 package에 자동 적용된다고 가정하지 않습니다. 지원 여부를 확인하지 않은 setting 이름이나 compiler flag를 미리 고정하거나 임의로 대체하지 않습니다.
+
+### 이유
+
+iOS 18 prototype으로 compatibility 부담을 줄이고 빈 repository에서 재현 가능한 최소 project 기반을 먼저 만듭니다.
+
+## 5. Architecture
+
+### 결정
+
+- 단일 Moyeoba app target
+- 얇은 feature 중심 folder 구조
+- P0.1에 필요한 domain model만 정의
+- 최소 repository protocol과 InMemory 구현
+- AppEnvironment composition root와 initializer injection
+- Stateful feature에만 `@Observable` model
+- SchedulingEngine 하나만 local Swift Package
+- 최소 design token과 실제 반복이 확인된 component만 공통화
+
+P0.1에서는 global AppRouter를 만들지 않습니다. 각 tab의 `NavigationStack`과 feature-local route만 사용합니다. Deep link나 cross-tab routing이 실제로 필요해질 때 도입합니다.
+
+`EventRepository`는 Event, attendance와 waitlist data mutation만 담당합니다. Reminder 문구와 성공 상태를 소유하지 않습니다.
+
+- `ReminderTemplate`: 고정 문구를 생성하는 순수 logic
+- Reminder 대상·preview·mock 성공: reminder feature model
+- `NotificationService`: 실제 push가 도입되는 P1에서 생성
+
+Mock Group과 User 목록은 별도 repository가 아니라 immutable DemoCatalog seed로 AppEnvironment에 주입합니다.
+
+SchedulingEngine은 app의 `Event`, `Group`, `UserProfile`에 의존하지 않고 package 전용 input/output value만 사용합니다. App과 package 변환은 작은 adapter 함수로 처리하며 별도 mapper 계층을 만들지 않습니다.
+
+Repository API는 일관되게 `async throws`입니다. InMemory 구현은 즉시 반환하며 artificial delay, network simulation과 임의 error를 추가하지 않습니다.
+
+### 제외
+
+- Presentation/Domain/Data를 feature마다 기계적으로 반복한 계층
+- Backend DTO와 미래 subsystem placeholder
+- 사용되지 않는 protocol, manager, coordinator, service와 global utility
+- Repository actor, Sendable 또는 abstraction의 기계적인 적용
+
+### 이유
+
+Repository 교체 가능성과 domain testability는 유지하되 prototype보다 복잡한 architecture를 먼저 고정하지 않기 위함입니다. 구체적인 파일·folder 판단은 [WORKFLOW.md](WORKFLOW.md#파일폴더-구성-원칙)가 소유합니다.
+
+## 6. Swift Concurrency
+
+### Target 기준
+
+모든 target과 SchedulingEngine package는 다음 기준을 사용합니다.
+
+- Compiler/toolchain: Swift 6.3.x 목표
+- Language mode: Swift 6
+- Default Actor Isolation: nonisolated
+- Approachable Concurrency: 활성화
+
+> Strict Concurrency Checking: Complete
+> (Swift 6 language mode에서 필수이며 완화하지 않음)
+
+`async`를 background execution과 동일시하지 않습니다. 실제 병렬 실행이 필요한 작업에서만 `@concurrent`를 검토합니다.
+
+### Isolation
+
+명시적인 `@MainActor` 대상:
+
+- Stateful UI feature model
+- P0.1 repository protocol
+- Mutable InMemory repository 구현
+- Mutable reference composition root인 경우의 AppEnvironment
+
+명시적인 MainActor 격리 대상이 아닌 값:
+
+- Domain value type
+- DemoCatalog
+- ReminderTemplate
+- Time configuration
+- Feature route enum
+- SchedulingEngine adapter
+- SchedulingEngine package
+
+이들에게 `nonisolated`를 기계적으로 반복하지 않습니다. Isolation inference를 차단할 필요가 있을 때만 명시합니다.
+
+AppEnvironment가 immutable value container로 충분하면 type 전체를 actor-isolated로 만들지 않습니다. MainActor가 필요한 test는 가능하면 XCTestCase 전체가 아니라 관련 test method에 적용합니다.
+
+### 금지와 test 원칙
+
+- `Task.sleep`으로 loading 연출 금지
+- 임의 queue 전환 금지
+- `Task.detached` 금지
+- SchedulingEngine은 P0.1에서 동기 실행
+- 실제 isolation boundary를 넘는 value에만 Sendable 적용
+- P0.1에서 `@unchecked Sendable` 금지
+- Fixed clock과 Seoul Calendar fixture 사용
+- Error UI는 deterministic throwing stub으로 검증
+
+### 이유
+
+Swift 6의 안전 검사를 완화하지 않으면서도 모든 type을 actor나 Sendable로 만드는 과도한 기계적 대응을 피합니다.
+
+## 7. 시간과 ID
+
+### 결정
+
+- 제품 날짜 계산: Asia/Seoul
+- 주의 시작: 월요일
+- Production: 주입된 system clock
+- Test reference: `2026-03-02 09:00 Asia/Seoul`
+- Date 계산을 View에 직접 결합하지 않음
+- Event와 Schedule ID는 주입 가능한 UUID generator 사용
+- Runtime: 실제 UUID
+- Test: deterministic UUID sequence
+
+### 이유
+
+날짜, fixture와 ID를 재현 가능하게 만들고 UI, repository와 SchedulingEngine test가 현재 시각이나 실행 순서에 흔들리지 않게 합니다.
+
+## 8. Repository, Snapshot과 Reload
+
+### 결정
+
+AppEnvironment는 EventRepository와 ScheduleRepository의 단일 instance를 소유합니다.
+
+Feature model은 repository snapshot을 화면 state로 보유하고 다음 시점에 명시적으로 reload합니다.
+
+- 화면 진입
+- 다른 tab에서 돌아와 다시 선택
+- Mutation 완료
+
+P0.1에서는 event bus, Combine publisher와 AsyncStream change feed를 만들지 않습니다.
+
+### 이유
+
+하나의 session 안에서 source of truth를 공유하면서도 reactive infrastructure와 cross-feature coupling을 미리 도입하지 않습니다. 앱 재실행 시에는 seed로 초기화됩니다.
+
+## 9. Domain과 Event 생성
+
+### 필수 domain model
+
+- `UserProfile`
+- `Group`
+- `ScheduleBlock`
+- `Event`
+- `EventParticipant`
+- `WaitlistEntry`
+- `AttendanceStatus`
+
+이는 type 책임 목록이지 파일 목록이 아닙니다.
+
+### Event 생성
+
+P0.1에서는 draft Event를 repository에 저장하지 않습니다.
+
+```text
+Feature-local 입력 draft
+→ 입력 validation
+→ SchedulingEngine 후보 계산
+→ Top 3와 전체 후보 표시
+→ Creator가 최종 시간 선택
+→ 완성 Event를 EventRepository에 한 번 생성
+→ 홈과 모임 목록 reload
+```
+
+- 입력 draft는 feature-local state
+- 최종 시간 선택 전 repository mutation 없음
+- `draft`, `unconfirmed`, `selectingTime` lifecycle status 없음
+- Creator는 verified mock current user
+- EventRepository는 완성 Event와 acting creator를 검증
+- 별도 final-time confirmation mutation 없음
+- 생성된 Event의 시간 수정은 P0.2
+
+### 이유
+
+사용자 입력 중간 상태를 domain lifecycle로 확대하지 않고 P0.1 repository가 완성된 Event만 관리하게 합니다.
+
+## 10. Attendance, Capacity와 Waitlist
+
+### Capacity와 attendance
+
+- `attending`만 정원 차지
+- 자리가 있을 때만 attending 전환
+- 정원 마감 시 `capacityFull` 결과와 대기 CTA
+- Attending 사용자가 불참을 선택하면 declined
+- 참가자는 자신의 attendance와 waitlist만 변경
+
+### Waitlist invariant
+
+- 대기 신청은 status를 `.waitlisted`로 변경
+- `.waitlisted`이면 해당 Event/participant의 WaitlistEntry가 정확히 하나 존재
+- WaitlistEntry가 있으면 status가 `.waitlisted`
+- 대기 신청은 status와 entry를 하나의 repository mutation에서 함께 변경
+- 대기 취소는 entry를 제거하고 status를 `.pending`으로 함께 변경
+- 부분 상태와 중복 WaitlistEntry 금지
+- 대기 신청·취소가 실패하면 mutation 전 repository state를 그대로 유지
+- Waitlisted 상태에서 attendance를 직접 변경할 수 없음
+
+허용 흐름은 다음과 같습니다.
+
+```text
+waitlisted → 대기 취소 → pending → attendance 응답
+```
+
+운영자 승인, 순차 초대, 응답 만료와 자동 승급은 P0.2입니다.
+
+### 권한 의미
+
+- Creator만 완성 Event를 생성
+- Creator만 reminder flow 사용
+- 참가자는 자신의 attendance와 waitlist만 변경
+
+이는 P0.1의 실제 local product rule이지만 보안 경계는 아닙니다. 실제 권한 검증은 P1 backend에서 수행합니다.
+
+## 11. SchedulingEngine
+
+### 두 단계
+
+1. 필수 참석자, 일정 충돌, buffer와 duration으로 가능한 후보 전체 계산
+2. 가능한 후보를 사용자 preference에 따라 재정렬
+
+Preference는 후보를 제거하는 hard constraint가 아닙니다.
+
+### App layer / Scheduling adapter 책임
+
+- Asia/Seoul Calendar
+- Candidate range 시작·종료가 같은 Seoul 날짜인지 검증
+- 자정을 넘는 candidate와 Event 거부
+- 점심·저녁·출퇴근 preset을 절대 avoidance interval로 변환
+- 이른·늦은 정렬용 Seoul local-minute 생성
+- 주말 commute interval 미생성
+- Timezone 관련 오류를 typed app error로 변환
+
+App layer 오류는 `EventCreationInputError` 같은 feature-level typed error로 표현합니다.
+
+### Package 책임
+
+- Day-scoped되고 normalized된 input
+- `start < end`, duration과 30분 alignment
+- Busy interval validation, 정렬·병합
+- Buffer, overlap와 필수 참석자 hard constraint
+- 전체 후보 생성
+- Avoidance overlap minutes와 time-order key 비교
+- Stable sorting, Top 3, recommendation fact와 no-candidate reason
+
+Package 구조 오류는 `SchedulingInputError`로 표현합니다. 공통 generic error hierarchy는 만들지 않습니다.
+
+### Slot과 interval
+
+- Slot: 30분
+- Duration: 최소 30분, 30분 배수
+- Candidate range 경계와 meeting start: 30분 경계
+- Busy interval: 30분 경계일 필요 없음
+- Busy interval은 engine 내부에서 정렬·병합
+- Candidate와 Event는 Asia/Seoul 자정을 넘지 않음
+
+반개구간 overlap 공식:
+
+```text
+A.start < B.end && B.start < A.end
+```
+
+기존 busy interval을 전후 30분 확장합니다. 확장 interval과 경계가 정확히 닿는 후보는 허용합니다.
+
+### 참가자와 constraint
+
+- 일반 참가자 weight abstraction 없음
+- Score 의미는 참석 가능한 전체 참가자 수
+- 필수 참석자는 hard constraint이면서 참석 가능 수에 포함
+- 선택된 모든 참가자는 engine input에 존재해야 함
+- 빈 busy list는 충돌 없음
+- 참가자 input 누락은 typed input error
+- `minimumParticipants`는 engine input과 constraint가 아님
+
+필수 참석자 조건을 만족하는 후보가 없으면 임의 Top 3를 만들지 않습니다. `.noCandidates(reasons: Set<NoCandidateReason>)`와 수정 안내를 사용합니다. 여러 원인이 함께 존재할 수 있습니다.
+
+### Preference 두 축
+
+Avoidance preset은 복수 선택할 수 있습니다.
+
+- 점심: 12:00–13:30
+- 저녁: 18:00–19:30
+- 평일 출근: 08:00–09:30
+- 평일 퇴근: 17:30–19:30
+- 주말: commute preset 미적용
+
+Time ordering은 하나만 선택합니다.
+
+- 기본
+- 이른 시간
+- 늦은 시간
+
+이른·늦은 시간은 Seoul local-minute를 먼저 비교하고 동일하면 절대 Date가 이른 후보를 우선합니다.
+
+### Deterministic ranking
+
+1. 참석 가능 인원 내림차순
+2. 선택된 avoidance interval과의 overlap minutes 오름차순
+3. 선택된 time ordering
+4. 시작 Date 오름차순
+
+Generic strategy protocol, weight table와 scalar weighted score를 만들지 않습니다.
+
+동일 시작·종료 후보는 최초 candidate range에서 생성된 항목만 유지합니다. Candidate range 입력 순서는 최종 ranking key가 아닙니다.
+
+### Top 3와 전체 후보
+
+정렬된 전체 후보를 보존하고 앱에서 “전체 가능한 시간 보기”를 제공합니다.
+
+Top 3는 다음 규칙으로 고릅니다.
+
+1. 최상위 후보 선택
+2. 기존 선택과 시작 시각이 모두 60분 이상 차이 나는 후보 우선
+3. 세 개를 채우지 못하면 30분 이상 차이 후보로 보충
+4. 그래도 부족하면 실제 개수만 반환
+
+Event interval이 서로 겹친다는 이유로 추천을 제거하지 않습니다.
+
+### Typed fact
+
+- `availableParticipants(count, total)`
+- `allRequiredParticipantsAvailable`
+- `avoidedWindowOverlapMinutes(minutes)`
+- `earlierAmongEquivalentCandidates`
+- `laterAmongEquivalentCandidates`
+
+Buffer 충족은 모든 유효 후보의 공통 전제이므로 기본 추천 이유가 아닙니다. Package는 한국어 문구를 만들지 않고 app layer가 typed fact를 표현합니다.
+
+### 이유
+
+가능한 시간을 줄이는 기능이 아니라 동일한 feasible candidate 중 사용자가 더 적합한 시간을 선택하도록 돕는 설명 가능한 reranking을 제공합니다.
+
+## 12. Reminder
+
+### 결정
+
+- Creator만 reminder flow 사용
+- 선택 대상은 `pending` 참가자만
+- `attending`, `declined`, `maybe`, `waitlisted` 제외
+- ReminderTemplate은 deterministic 고정 문구
+- 대상 선택, preview와 mock 성공은 feature model 상태
+- Mock 성공은 transient하며 flow 종료 시 초기화
+- Repository 저장, delivery history와 domain mutation 없음
+
+### 이유
+
+P0.1에서는 reminder UX를 검증하되 알림 권한, push delivery와 NotificationService API를 미리 고정하지 않습니다.
+
+## 13. Mock과 실제 구현 경계
+
+> 외부 사용자 신원, 초기 seed, 데이터 저장소와 외부 side effect는 mock이고, 사용자 입력, domain validation, 계산과 상태 변화는 실제로 동작한다.
+
+### Mock
+
+- Verified external user identity
+- DemoCatalog와 초기 seed
+- InMemory storage
+- Reminder delivery 성공 상태
+- Preview/test scenario와 deterministic error stub
+
+### 실제 동작
+
+- Schedule CRUD
+- Event form과 validation
+- SchedulingEngine 계산과 reranking
+- Event 생성
+- Attendance와 waitlist invariant
+- Capacity 계산과 권한 표시
+- Reminder 대상 filtering과 template
+- Tab/root navigation과 reload
+
+### Fixture 경계
+
+Data fixture:
+
+- `standard`
+- `empty`
+- `capacityFull`
+- `currentUserWaitlisted`
+- `noSchedulingCandidates`
+
+Behavior stub:
+
+- `repositoryError`
+- `reminderPreview`
+- `reminderSuccess`
+
+Test stub은 test target에 둡니다. Preview stub은 필요한 경우에만 `#if DEBUG`를 사용합니다. Runtime repository에 artificial delay, random error와 network simulation을 넣지 않습니다.
+
+### 이유
+
+정적인 화면 prototype이 아니라 핵심 제품 규칙을 실제로 검증하면서 persistence와 외부 시스템만 뒤로 미룹니다.
+
+## 14. 개인정보
+
+- 현재 사용자는 자신의 일정만 조회·수정
+- 다른 참가자는 busy interval만 SchedulingEngine에 전달
+- 화면에는 다른 참가자의 가능 여부만 표시
+- 과목명, 강의실과 전체 시간표 원문 미노출
+- 모든 seed는 명백한 가상 데이터
+- 실제 이메일, 학생 개인정보와 credential을 source, fixture, Issue, PR, screenshot, log와 AI prompt에 사용하지 않음
+
+## 15. GitHub 경량 운영
+
+GitHub 규칙의 목적은 팀원 통제가 아니라 명백한 실수 방지입니다. 상세 절차는 [WORKFLOW.md](WORKFLOW.md)가 소유합니다.
+
+핵심 결정:
+
+- 장기 branch는 `main` 하나
+- 모든 일반적인 `main` 변경은 PR 사용
+- Issue는 큰 작업과 논의가 필요한 작업에 사용하고 작은 작업은 생략 가능
+- Issue 번호는 branch 이름에서 선택 사항
+- Review는 필요한 변경에 요청하며 필수 승인 수 없음
+- 중요한 변경은 구현·merge 전에 팀과 공유하고 기록
+- 기본 Squash and merge와 branch 삭제
+- Force push와 `main` 삭제 차단
+- 안정화된 build/unit CI만 required check
+- P0.1 CODEOWNERS 없음
+- Production emergency와 복잡한 bypass 체계 없음
+
+## 16. 파일·폴더 구성
+
+파일이나 줄 수에 hard limit를 두지 않고 type 목록을 파일 목록으로 해석하지 않습니다. 현재 PR에서 사용하지 않는 파일, 미래 placeholder와 불필요한 abstraction을 만들지 않습니다.
+
+구체적인 Swift 파일 배치는 책임, 탐색성과 이해 가능성을 기준으로 agent가 결정합니다. 모든 View에 model을 만들지 않고 여러 화면 상태를 관리하거나 repository 작업과 사용자 action을 조정하는 stateful feature에만 `@Observable` model을 사용합니다.
+
+상세 생성·통합·test helper·folder 기준은 [WORKFLOW.md](WORKFLOW.md#파일폴더-구성-원칙)가 유일한 소유 문서입니다.
+
+## 17. P0.1 완료 조건
+
+기능 목록과 완료 판정을 분리합니다. P0.1은 다음 세 기준으로 판정합니다.
+
+1. Clean build
+2. SchedulingEngine, domain/repository와 핵심 UI test 통과
+3. 일정 CRUD, Event 생성·추천·저장, 홈·목록 reload, attendance/waitlist와 reminder preview 수직 흐름 완주
+
+README에는 앱 재실행 시 data가 초기화되고 reminder가 실제 알림이 아니며 인증, OCR, AI, backend, push와 persistence가 구현되지 않았음을 명시합니다.
+
+상세 gate와 PR별 verification은 [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md#p01-완료-판정)가 소유합니다.
