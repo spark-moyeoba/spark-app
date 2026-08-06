@@ -78,6 +78,76 @@ final class DomainAndRuntimeTests: XCTestCase {
         .waitlistStatusMismatch(otherID)
       )
     }
+
+    let missingParticipantID = UUID()
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 2,
+        participants: [
+          EventParticipant(userID: creatorID, status: .attending),
+          EventParticipant(userID: otherID, status: .pending),
+        ],
+        waitlist: [WaitlistEntry(participantID: missingParticipantID)]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .waitlistParticipantNotFound(missingParticipantID)
+      )
+    }
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 2,
+        participants: [
+          EventParticipant(userID: creatorID, status: .attending),
+          EventParticipant(userID: otherID, status: .waitlisted),
+        ],
+        waitlist: [
+          WaitlistEntry(participantID: otherID),
+          WaitlistEntry(participantID: otherID),
+        ]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .duplicateWaitlistEntry(otherID)
+      )
+    }
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 2,
+        participants: [
+          EventParticipant(userID: creatorID, status: .attending),
+          EventParticipant(userID: otherID, status: .pending),
+        ],
+        waitlist: [WaitlistEntry(participantID: otherID)]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .waitlistStatusMismatch(otherID)
+      )
+    }
   }
 
   func testSeoulCalendarIsMondayFirstAndReferenceDateIsStable() {
