@@ -108,6 +108,30 @@ final class EventBrowsingTests: XCTestCase {
 
     model.selectDate(date(year: 2026, month: 4, day: 1, hour: 18))
     XCTAssertEqual(MoyeobaDateText.monthYear(model.selectedDate), "2026년 4월")
+
+    model.moveWeek(by: 1)
+    XCTAssertEqual(
+      model.weekDates.map(MoyeobaDateText.dateIdentifier),
+      [
+        "2026-04-06",
+        "2026-04-07",
+        "2026-04-08",
+        "2026-04-09",
+        "2026-04-10",
+        "2026-04-11",
+        "2026-04-12",
+      ]
+    )
+    XCTAssertEqual(
+      MoyeobaDateText.dateIdentifier(model.selectedDate),
+      "2026-04-08"
+    )
+
+    model.moveWeek(by: -1)
+    XCTAssertEqual(
+      MoyeobaDateText.dateIdentifier(model.selectedDate),
+      "2026-04-01"
+    )
     XCTAssertEqual(repository.snapshotCallCount, 0)
   }
 

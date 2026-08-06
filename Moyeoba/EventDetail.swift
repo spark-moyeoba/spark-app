@@ -783,6 +783,7 @@ private struct ReminderFlowView: View {
   private func successContent(_ preview: ReminderPreview) -> some View {
     ContentUnavailableView {
       Label("모의 전송 완료", systemImage: "checkmark.circle.fill")
+        .accessibilityIdentifier("event.reminder.success.content")
     } description: {
       Text("\(preview.targetNames.joined(separator: ", "))님에게 보낸 것으로 표시했어요. 실제 알림은 전송되지 않았어요.")
     } actions: {
@@ -792,7 +793,6 @@ private struct ReminderFlowView: View {
       .buttonStyle(.borderedProminent)
       .accessibilityIdentifier("event.reminder.success")
     }
-    .accessibilityIdentifier("event.reminder.success.content")
   }
 }
 

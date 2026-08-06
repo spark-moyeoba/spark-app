@@ -390,6 +390,12 @@ final class EventCreationTests: XCTestCase {
     await eventRepository.waitUntilCreateIsPending()
     XCTAssertEqual(model.phase, .saving)
 
+    var changedDraft = model.draft
+    changedDraft.title = "저장 중 변경"
+    model.draft = changedDraft
+
+    XCTAssertEqual(model.draft, draft)
+
     let duplicateCreate = await model.createSelectedEvent()
 
     XCTAssertNil(duplicateCreate)

@@ -391,11 +391,15 @@ final class EventCreationModel {
   @ObservationIgnored
   private var draftRevision = 0
 
+  private var storedDraft: EventCreationDraft
+
   var draft: EventCreationDraft {
-    didSet {
-      guard draft != oldValue else { return }
-      draftRevision += 1
+    get { storedDraft }
+    set {
+      guard newValue != storedDraft else { return }
       guard phase != .saving, !isCreated else { return }
+      storedDraft = newValue
+      draftRevision += 1
       recommendationResult = nil
       selectedCandidate = nil
       phase = .editing
@@ -414,7 +418,7 @@ final class EventCreationModel {
     engine: SchedulingEngine = SchedulingEngine(),
     adapter: EventSchedulingAdapter = EventSchedulingAdapter()
   ) {
-    self.draft = draft
+    storedDraft = draft
     self.catalog = catalog
     self.scheduleRepository = scheduleRepository
     self.eventRepository = eventRepository

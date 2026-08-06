@@ -177,6 +177,19 @@ final class HomeTabModel {
     selectedDate = normalizedDate
   }
 
+  func moveWeek(by offset: Int) {
+    guard offset != 0,
+      let shiftedDate = calendar.date(
+        byAdding: .weekOfYear,
+        value: offset,
+        to: selectedDate
+      )
+    else {
+      return
+    }
+    selectedDate = calendar.startOfDay(for: shiftedDate)
+  }
+
   func reload() async {
     reloadGeneration += 1
     let generation = reloadGeneration
@@ -324,6 +337,9 @@ struct HomeTabRoot: View {
         eventID: eventID,
         isSelected: isSelected
       )
+      .onDisappear {
+        Task { @MainActor [model] in await model.reload() }
+      }
     }
   }
 
@@ -483,6 +499,9 @@ struct EventsTabRoot: View {
         eventID: eventID,
         isSelected: isSelected
       )
+      .onDisappear {
+        Task { @MainActor [model] in await model.reload() }
+      }
     }
   }
 
@@ -502,6 +521,7 @@ struct EventsTabRoot: View {
       if model.upcomingEvents.isEmpty {
         ContentUnavailableView {
           Label("예정된 모임이 없어요", systemImage: "person.3")
+            .accessibilityIdentifier("events.empty")
         } description: {
           Text("새 모임을 만들어 함께할 시간을 찾아보세요.")
         } actions: {
@@ -512,7 +532,6 @@ struct EventsTabRoot: View {
           .disabled(environment.catalog.groups.isEmpty)
           .accessibilityIdentifier("events.empty.create")
         }
-        .accessibilityIdentifier("events.empty")
       } else {
         List(model.upcomingEvents) { event in
           NavigationLink(value: EventBrowsingRoute.detail(event.id)) {
@@ -618,8 +637,7 @@ private struct EventCreationFlowView: View {
         EventCreationRecommendationsView(
           model: model,
           onModify: {
-            model.returnToEditing()
-            showsForm = true
+            returnToForm()
           },
           onCreated: onCreated
         )
@@ -644,6 +662,12 @@ private struct EventCreationFlowView: View {
 
   private var progressText: String {
     model.phase == .saving ? "모임 저장 중" : "가능한 시간 계산 중"
+  }
+
+  private func returnToForm() {
+    guard model.phase != .saving, !model.isCreated else { return }
+    model.returnToEditing()
+    showsForm = true
   }
 }
 
@@ -1066,7 +1090,9 @@ private struct EventCreationRecommendationsView: View {
             value: "\(model.allCandidates.count)개"
           )
         }
-        .disabled(model.allCandidates.isEmpty)
+        .disabled(
+          model.allCandidates.isEmpty || model.phase != .recommendations
+        )
         .accessibilityIdentifier("event.creation.show-all")
       }
 
@@ -1094,6 +1120,7 @@ private struct EventCreationRecommendationsView: View {
 
         Button("조건 수정", action: onModify)
           .frame(maxWidth: .infinity)
+          .disabled(model.phase == .saving || model.isCreated)
           .accessibilityIdentifier("event.creation.modify")
       }
     }
@@ -1420,10 +1447,34 @@ private struct WeekDateSelector: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text(MoyeobaDateText.monthYear(model.selectedDate))
-        .font(.headline)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("home.month")
+      HStack {
+        Button {
+          model.moveWeek(by: -1)
+        } label: {
+          Image(systemName: "chevron.left")
+            .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("이전 주")
+        .accessibilityIdentifier("home.week.previous")
+
+        Spacer()
+
+        Text(MoyeobaDateText.monthYear(model.selectedDate))
+          .font(.headline)
+          .accessibilityAddTraits(.isHeader)
+          .accessibilityIdentifier("home.month")
+
+        Spacer()
+
+        Button {
+          model.moveWeek(by: 1)
+        } label: {
+          Image(systemName: "chevron.right")
+            .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("다음 주")
+        .accessibilityIdentifier("home.week.next")
+      }
 
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 6) {
