@@ -81,7 +81,7 @@ enum EventPresentation {
     catalog: DemoCatalog,
     currentUserID: UUID
   ) -> String {
-    [
+    var facts = [
       MoyeobaDateText.interval(start: event.start, end: event.end),
       "참석 \(event.attendingCount)명, 정원 \(event.capacity)명",
       "내 상태 \(attendanceText(for: event, currentUserID: currentUserID))",
@@ -90,7 +90,11 @@ enum EventPresentation {
         catalog: catalog,
         currentUserID: currentUserID
       ),
-    ].joined(separator: ", ")
+    ]
+    if event.lifecycle == .cancelled {
+      facts.insert("취소된 모임", at: 0)
+    }
+    return facts.joined(separator: ", ")
   }
 }
 
@@ -587,7 +591,7 @@ private struct EventCreationPresentation: Identifiable {
 }
 
 @MainActor
-private struct EventCreationFlowView: View {
+struct EventCreationFlowView: View {
   @Bindable var model: EventCreationModel
   let catalog: DemoCatalog
   let onCancel: () -> Void
@@ -603,7 +607,7 @@ private struct EventCreationFlowView: View {
           ToolbarItem(placement: .cancellationAction) {
             Button("취소", action: onCancel)
               .disabled(isBusy)
-              .accessibilityIdentifier("event.creation.cancel")
+              .accessibilityIdentifier(model.accessibilityID("cancel"))
           }
         }
     }
@@ -615,7 +619,7 @@ private struct EventCreationFlowView: View {
         ProgressView(progressText)
           .padding()
           .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-          .accessibilityIdentifier("event.creation.progress")
+          .accessibilityIdentifier(model.accessibilityID("progress"))
         }
     }
     .onChange(of: scenePhase) { _, phase in
@@ -642,7 +646,8 @@ private struct EventCreationFlowView: View {
           onModify: {
             model.returnToEditing()
             showsForm = true
-          }
+          },
+          onCompleted: onCreated
         )
       case .recommendations, .saving, .failed, .created:
         EventCreationRecommendationsView(
@@ -672,7 +677,10 @@ private struct EventCreationFlowView: View {
   }
 
   private var progressText: String {
-    model.phase == .saving ? "모임 저장 중" : "가능한 시간 계산 중"
+    if model.phase == .saving {
+      return model.isRescheduling ? "시간 변경 중" : "모임 저장 중"
+    }
+    return "가능한 시간 계산 중"
   }
 
   private func returnToForm() {
@@ -709,36 +717,70 @@ private struct EventCreationFormView: View {
 
   var body: some View {
     Form {
-      Section("기본 정보") {
-        TextField("모임 이름", text: $model.draft.title)
-          .focused($isTitleFocused)
-          .submitLabel(.done)
-          .onSubmit { isTitleFocused = false }
-          .accessibilityIdentifier("event.creation.title")
+      if model.isRescheduling {
+        Section("현재 모임") {
+          LabeledContent("모임 이름", value: model.draft.title)
+          LabeledContent(
+            "현재 일정",
+            value: baselineIntervalText
+          )
+        }
+        Section {
+          ForEach(rescheduleParticipants) { user in
+            LabeledContent(
+              user.displayName,
+              value: model.draft.requiredParticipantIDs.contains(user.id)
+                ? "필수 참석" : "참가자"
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(user.displayName)
+            .accessibilityValue(
+              model.draft.requiredParticipantIDs.contains(user.id)
+                ? "필수 참석" : "참가자"
+            )
+            .accessibilityIdentifier(
+              model.accessibilityID(
+                "participants.\(user.id.uuidString.lowercased())"
+              )
+            )
+          }
+        } header: {
+          Text("참가자")
+        } footer: {
+          Text("시간을 다시 정할 때 참가자와 필수 참석자는 변경되지 않아요.")
+        }
+      } else {
+        Section("기본 정보") {
+          TextField("모임 이름", text: $model.draft.title)
+            .focused($isTitleFocused)
+            .submitLabel(.done)
+            .onSubmit { isTitleFocused = false }
+            .accessibilityIdentifier("event.creation.title")
 
-        Picker("그룹", selection: $model.draft.groupID) {
-          ForEach(catalog.groups) { group in
-            Text(group.name).tag(group.id)
+          Picker("그룹", selection: $model.draft.groupID) {
+            ForEach(catalog.groups) { group in
+              Text(group.name).tag(group.id)
+            }
+          }
+          .onChange(of: model.draft.groupID) { _, groupID in
+            selectGroup(groupID)
+          }
+          .accessibilityIdentifier("event.creation.group")
+
+          if case .failed(.input(.emptyTitle)) = model.phase {
+            validationLabel("모임 이름을 입력해 주세요.")
           }
         }
-        .onChange(of: model.draft.groupID) { _, groupID in
-          selectGroup(groupID)
-        }
-        .accessibilityIdentifier("event.creation.group")
 
-        if case .failed(.input(.emptyTitle)) = model.phase {
-          validationLabel("모임 이름을 입력해 주세요.")
+        Section {
+          ForEach(selectedGroupUsers) { user in
+            participantControl(for: user)
+          }
+        } header: {
+          Text("참가자")
+        } footer: {
+          Text("주최자는 항상 필수 참석자에 포함돼요.")
         }
-      }
-
-      Section {
-        ForEach(selectedGroupUsers) { user in
-          participantControl(for: user)
-        }
-      } header: {
-        Text("참가자")
-      } footer: {
-        Text("주최자는 항상 필수 참석자에 포함돼요.")
       }
 
       Section {
@@ -748,7 +790,7 @@ private struct EventCreationFormView: View {
           }
         }
         .pickerStyle(.navigationLink)
-        .accessibilityIdentifier("event.creation.search-preset")
+        .accessibilityIdentifier(model.accessibilityID("search-preset"))
 
         if model.draft.schedulingScope.preset == .custom {
           DatePicker(
@@ -757,7 +799,7 @@ private struct EventCreationFormView: View {
             in: model.draft.schedulingScope.searchStartDay...model.maximumCustomLatestCandidateEnd,
             displayedComponents: [.date, .hourAndMinute]
           )
-          .accessibilityIdentifier("event.creation.search-custom-end")
+          .accessibilityIdentifier(model.accessibilityID("search-custom-end"))
         }
 
         LabeledContent(
@@ -775,7 +817,7 @@ private struct EventCreationFormView: View {
             value: "\(model.draft.schedulingScope.rangeOverrides.count)일"
           )
         }
-        .accessibilityIdentifier("event.creation.range-overrides")
+        .accessibilityIdentifier(model.accessibilityID("range-overrides"))
 
         NavigationLink {
           EventCreationAvailabilityOverridesView(model: model)
@@ -785,13 +827,13 @@ private struct EventCreationFormView: View {
             value: "\(model.draft.schedulingScope.availabilityOverrides.count)칸"
           )
         }
-        .accessibilityIdentifier("event.creation.availability-overrides")
+        .accessibilityIdentifier(model.accessibilityID("availability-overrides"))
 
         if model.isSearchStartDayStale {
           Button("오늘 기준으로 계속") {
             model.continueWithToday()
           }
-          .accessibilityIdentifier("event.creation.search-continue")
+          .accessibilityIdentifier(model.accessibilityID("search-continue"))
         }
       } header: {
         Text("검색 범위")
@@ -806,30 +848,36 @@ private struct EventCreationFormView: View {
         ) {
           LabeledContent("모임 길이", value: durationText)
         }
-        .accessibilityIdentifier("event.creation.duration")
+        .accessibilityIdentifier(model.accessibilityID("duration"))
 
-        Stepper(
-          onIncrement: { changeCapacity(by: 1) },
-          onDecrement: { changeCapacity(by: -1) }
-        ) {
-          LabeledContent("정원", value: "\(model.draft.capacity)명")
-        }
-        .accessibilityIdentifier("event.creation.capacity")
+        if !model.isRescheduling {
+          Stepper(
+            onIncrement: { changeCapacity(by: 1) },
+            onDecrement: { changeCapacity(by: -1) }
+          ) {
+            LabeledContent("정원", value: "\(model.draft.capacity)명")
+          }
+          .accessibilityIdentifier("event.creation.capacity")
 
-        Stepper(
-          onIncrement: { changeMinimumParticipants(by: 1) },
-          onDecrement: { changeMinimumParticipants(by: -1) }
-        ) {
-          LabeledContent(
-            "최소 인원",
-            value: "\(model.draft.minimumParticipants)명"
-          )
+          Stepper(
+            onIncrement: { changeMinimumParticipants(by: 1) },
+            onDecrement: { changeMinimumParticipants(by: -1) }
+          ) {
+            LabeledContent(
+              "최소 인원",
+              value: "\(model.draft.minimumParticipants)명"
+            )
+          }
+          .accessibilityIdentifier("event.creation.minimum")
         }
-        .accessibilityIdentifier("event.creation.minimum")
       } header: {
         Text("모임 설정")
       } footer: {
-        Text("최소 인원은 입력 조건이며 시간 추천에는 영향을 주지 않아요.")
+        if model.isRescheduling {
+          Text("모임 길이를 바꾸면 새 종료 시각으로 후보를 다시 계산해요.")
+        } else {
+          Text("최소 인원은 입력 조건이며 시간 추천에는 영향을 주지 않아요.")
+        }
       }
 
       Section {
@@ -839,7 +887,7 @@ private struct EventCreationFormView: View {
             isOn: avoidanceBinding(preset)
           )
           .accessibilityIdentifier(
-            "event.creation.avoidance.\(preset.rawValue)"
+            model.accessibilityID("avoidance.\(preset.rawValue)")
           )
         }
       } header: {
@@ -855,17 +903,20 @@ private struct EventCreationFormView: View {
           }
         }
         .pickerStyle(.navigationLink)
-        .accessibilityIdentifier("event.creation.ordering")
+        .accessibilityIdentifier(model.accessibilityID("ordering"))
       }
 
       if let failure = formFailure {
         Section("확인 필요") {
           Label(
-            EventCreationCopy.message(for: failure),
+            EventCreationCopy.message(
+              for: failure,
+              isRescheduling: model.isRescheduling
+            ),
             systemImage: "exclamationmark.circle.fill"
           )
           .foregroundStyle(.red)
-          .accessibilityIdentifier("event.creation.validation")
+          .accessibilityIdentifier(model.accessibilityID("validation"))
         }
       }
 
@@ -877,13 +928,13 @@ private struct EventCreationFormView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
-        .accessibilityIdentifier("event.creation.find")
+        .accessibilityIdentifier(model.accessibilityID("find"))
       }
     }
     .scrollDismissesKeyboard(.interactively)
-    .navigationTitle("모임 만들기")
+    .navigationTitle(model.isRescheduling ? "시간 다시 정하기" : "모임 만들기")
     .navigationBarTitleDisplayMode(.inline)
-    .accessibilityIdentifier("event.creation.form")
+    .accessibilityIdentifier(model.accessibilityID("form"))
   }
 
   @ViewBuilder
@@ -916,6 +967,15 @@ private struct EventCreationFormView: View {
       return []
     }
     return group.memberIDs.compactMap(catalog.user(withID:))
+  }
+
+  private var rescheduleParticipants: [UserProfile] {
+    model.draft.participantIDs.compactMap(catalog.user(withID:))
+  }
+
+  private var baselineIntervalText: String {
+    guard let event = model.baselineEvent else { return "-" }
+    return MoyeobaDateText.interval(start: event.start, end: event.end)
   }
 
   private var durationText: String {
@@ -1044,7 +1104,10 @@ private struct EventCreationFormView: View {
         }
         UIAccessibility.post(
           notification: .announcement,
-          argument: EventCreationCopy.message(for: failure)
+          argument: EventCreationCopy.message(
+            for: failure,
+            isRescheduling: model.isRescheduling
+          )
         )
       default:
         break
@@ -1076,7 +1139,9 @@ private struct EventCreationRangeOverridesView: View {
         }
       }
       .accessibilityIdentifier(
-        "event.creation.range-day.\(Int(day.timeIntervalSince1970))"
+        model.accessibilityID(
+          "range-day.\(Int(day.timeIntervalSince1970))"
+        )
       )
     }
     .navigationTitle("날짜별 시간 조정")
@@ -1109,7 +1174,7 @@ private struct EventCreationDayRangeOverrideView: View {
     Form {
       Section {
         Toggle("이 날짜 제외", isOn: excludedBinding)
-          .accessibilityIdentifier("event.creation.range-day.excluded")
+          .accessibilityIdentifier(model.accessibilityID("range-day.excluded"))
       }
 
       if !isExcluded {
@@ -1265,7 +1330,9 @@ private struct EventCreationAvailabilityOverridesView: View {
       }
       .pickerStyle(.menu)
       .accessibilityIdentifier(
-        "event.creation.availability.\(Int(cellStart.timeIntervalSince1970))"
+        model.accessibilityID(
+          "availability.\(Int(cellStart.timeIntervalSince1970))"
+        )
       )
     }
     .navigationTitle("내 가능 여부")
@@ -1297,6 +1364,40 @@ private struct EventCreationRecommendationsView: View {
 
   var body: some View {
     List {
+      if let baselineEvent = model.baselineEvent {
+        Section("현재 일정") {
+          Button {
+            model.selectBaseline()
+          } label: {
+            HStack {
+              VStack(alignment: .leading, spacing: 4) {
+                Text("현재 일정 유지")
+                  .font(.headline)
+                Text(
+                  MoyeobaDateText.interval(
+                    start: baselineEvent.start,
+                    end: baselineEvent.end
+                  )
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+              }
+              Spacer()
+              if model.isBaselineSelected {
+                Image(systemName: "checkmark.circle.fill")
+                  .foregroundStyle(.tint)
+              }
+            }
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityAddTraits(
+            model.isBaselineSelected ? .isSelected : []
+          )
+          .accessibilityIdentifier("event.reschedule.baseline")
+        }
+      }
+
       Section("추천 시간") {
         ForEach(model.topCandidates, id: \.candidate.interval) { candidate in
           candidateRow(candidate)
@@ -1315,17 +1416,20 @@ private struct EventCreationRecommendationsView: View {
         .disabled(
           model.timelineEvaluations.isEmpty || model.phase != .recommendations
         )
-        .accessibilityIdentifier("event.creation.show-all")
+        .accessibilityIdentifier(model.accessibilityID("show-all"))
       }
 
       if let failure {
         Section("확인 필요") {
           Label(
-            EventCreationCopy.message(for: failure),
+            EventCreationCopy.message(
+              for: failure,
+              isRescheduling: model.isRescheduling
+            ),
             systemImage: "exclamationmark.triangle.fill"
           )
           .foregroundStyle(.red)
-          .accessibilityIdentifier("event.creation.error")
+          .accessibilityIdentifier(model.accessibilityID("error"))
         }
       }
 
@@ -1338,17 +1442,17 @@ private struct EventCreationRecommendationsView: View {
         }
         .buttonStyle(.borderedProminent)
         .disabled(!canConfirm)
-        .accessibilityIdentifier("event.creation.confirm")
+        .accessibilityIdentifier(model.accessibilityID("confirm"))
 
         Button("조건 수정", action: onModify)
           .frame(maxWidth: .infinity)
           .disabled(model.phase == .saving || model.isCreated)
-          .accessibilityIdentifier("event.creation.modify")
+          .accessibilityIdentifier(model.accessibilityID("modify"))
       }
     }
     .navigationTitle("추천 시간")
     .navigationBarTitleDisplayMode(.inline)
-    .accessibilityIdentifier("event.creation.recommendations")
+    .accessibilityIdentifier(model.accessibilityID("recommendations"))
     .onAppear { model.recommendationScreenDidAppear() }
     .onDisappear { model.recommendationScreenDidDisappear() }
   }
@@ -1359,9 +1463,11 @@ private struct EventCreationRecommendationsView: View {
   }
 
   private var canConfirm: Bool {
-    guard model.selectedCandidate != nil else { return false }
+    guard model.selectedCandidate != nil || model.isBaselineSelected else {
+      return false
+    }
     switch model.phase {
-    case .recommendations, .failed(.creationUnavailable):
+    case .recommendations, .noCandidates, .failed(.creationUnavailable):
       return true
     default:
       return false
@@ -1369,8 +1475,13 @@ private struct EventCreationRecommendationsView: View {
   }
 
   private var confirmTitle: String {
-    model.phase == .failed(.creationUnavailable)
-      ? "다시 저장" : "이 시간으로 모임 만들기"
+    if model.phase == .failed(.creationUnavailable) {
+      return model.isRescheduling ? "다시 변경" : "다시 저장"
+    }
+    if model.isBaselineSelected {
+      return "현재 일정 유지"
+    }
+    return model.isRescheduling ? "이 시간으로 변경" : "이 시간으로 모임 만들기"
   }
 
   private func candidateRow(
@@ -1379,20 +1490,29 @@ private struct EventCreationRecommendationsView: View {
     EventCandidateChoiceRow(
       candidate: candidate,
       isSelected: model.selectedCandidate == candidate,
-      isEnabled: model.phase == .recommendations
+      isEnabled: model.phase == .recommendations,
+      accessibilityPrefix: model.accessibilityPrefix
     ) {
       model.selectCandidate(candidate)
     }
   }
 
   private func createEvent() {
+    if model.isBaselineSelected, let event = model.keepBaseline() {
+      onCreated(event)
+      return
+    }
+
     Task {
-      if let event = await model.createSelectedEvent() {
+      if let event = await model.saveSelectedEvent() {
         onCreated(event)
       } else if case .failed(let failure) = model.phase {
         UIAccessibility.post(
           notification: .announcement,
-          argument: EventCreationCopy.message(for: failure)
+          argument: EventCreationCopy.message(
+            for: failure,
+            isRescheduling: model.isRescheduling
+          )
         )
       }
     }
@@ -1409,18 +1529,19 @@ private struct EventCreationAllCandidatesView: View {
       EventCandidateEvaluationRow(
         evaluation: evaluation,
         selectedCandidate: model.selectedCandidate,
-        isEnabled: model.phase == .recommendations
+        isEnabled: model.phase == .recommendations,
+        accessibilityPrefix: model.accessibilityPrefix
       ) {
         model.selectEvaluation(evaluation)
       }
     }
     .navigationTitle("전체 availability")
     .navigationBarTitleDisplayMode(.inline)
-    .accessibilityIdentifier("event.creation.all")
+    .accessibilityIdentifier(model.accessibilityID("all"))
     .toolbar {
       ToolbarItem(placement: .confirmationAction) {
         Button("완료") { dismiss() }
-          .accessibilityIdentifier("event.creation.all.done")
+          .accessibilityIdentifier(model.accessibilityID("all.done"))
       }
     }
     .onAppear { model.recommendationScreenDidAppear() }
@@ -1432,6 +1553,7 @@ private struct EventCandidateEvaluationRow: View {
   let evaluation: CandidateEvaluation
   let selectedCandidate: RankedCandidate?
   let isEnabled: Bool
+  let accessibilityPrefix: String
   let select: () -> Void
 
   var body: some View {
@@ -1478,7 +1600,7 @@ private struct EventCandidateEvaluationRow: View {
     .disabled(!isEnabled || !evaluation.isSelectable)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityIdentifier(
-      "event.creation.candidate.\(identifier)"
+      "\(accessibilityPrefix).candidate.\(identifier)"
     )
   }
 
@@ -1498,6 +1620,7 @@ private struct EventCandidateChoiceRow: View {
   let candidate: RankedCandidate
   let isSelected: Bool
   let isEnabled: Bool
+  let accessibilityPrefix: String
   let select: () -> Void
 
   var body: some View {
@@ -1543,7 +1666,7 @@ private struct EventCandidateChoiceRow: View {
     .accessibilityHint("이 시간을 선택합니다.")
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityIdentifier(
-      "event.creation.candidate.\(EventCreationCopy.identifier(for: candidate))"
+      "\(accessibilityPrefix).candidate.\(EventCreationCopy.identifier(for: candidate))"
     )
   }
 
@@ -1556,20 +1679,50 @@ private struct EventCreationNoCandidatesView: View {
   @Bindable var model: EventCreationModel
   let reasons: Set<NoCandidateReason>
   let onModify: () -> Void
+  let onCompleted: (Event) -> Void
 
   var body: some View {
     List {
+      if let baselineEvent = model.baselineEvent {
+        Section("현재 일정") {
+          Button {
+            completeWithBaseline()
+          } label: {
+            VStack(alignment: .leading, spacing: 4) {
+              Text("현재 일정 유지")
+                .font(.headline)
+              Text(
+                MoyeobaDateText.interval(
+                  start: baselineEvent.start,
+                  end: baselineEvent.end
+                )
+              )
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+            }
+          }
+          .accessibilityIdentifier("event.reschedule.baseline")
+        }
+      }
+
       Section {
         ContentUnavailableView(
-          "가능한 시간이 없어요",
+          model.isRescheduling
+            ? "새로 선택할 시간이 없어요" : "가능한 시간이 없어요",
           systemImage: "calendar.badge.exclamationmark",
-          description: Text("조건을 바꾸고 다시 찾아보세요.")
+          description: Text(
+            model.isRescheduling
+              ? "현재 일정을 유지하거나 조건을 바꾸고 다시 찾아보세요."
+              : "조건을 바꾸고 다시 찾아보세요."
+          )
         )
       }
 
-      Section("확인할 조건") {
-        ForEach(reasonTexts, id: \.self) { reason in
-          Label(reason, systemImage: "info.circle")
+      if !reasonTexts.isEmpty {
+        Section("확인할 조건") {
+          ForEach(reasonTexts, id: \.self) { reason in
+            Label(reason, systemImage: "info.circle")
+          }
         }
       }
 
@@ -1590,18 +1743,24 @@ private struct EventCreationNoCandidatesView: View {
         Button("조건 수정", action: onModify)
           .frame(maxWidth: .infinity)
           .buttonStyle(.borderedProminent)
-          .accessibilityIdentifier("event.creation.modify")
+          .accessibilityIdentifier(model.accessibilityID("modify"))
       }
     }
     .navigationTitle("가능한 시간")
     .navigationBarTitleDisplayMode(.inline)
-    .accessibilityIdentifier("event.creation.no-candidates")
+    .accessibilityIdentifier(model.accessibilityID("no-candidates"))
     .onAppear { model.recommendationScreenDidAppear() }
     .onDisappear { model.recommendationScreenDidDisappear() }
   }
 
   private var reasonTexts: [String] {
     reasons.map(EventCreationCopy.text(for:)).sorted()
+  }
+
+  private func completeWithBaseline() {
+    if let event = model.keepBaseline() {
+      onCompleted(event)
+    }
   }
 }
 
@@ -1688,7 +1847,10 @@ private enum EventCreationCopy {
     }
   }
 
-  static func message(for failure: EventCreationFailure) -> String {
+  static func message(
+    for failure: EventCreationFailure,
+    isRescheduling: Bool = false
+  ) -> String {
     switch failure {
     case .input(let error):
       inputMessage(error)
@@ -1699,7 +1861,9 @@ private enum EventCreationCopy {
     case .availabilityUnavailable:
       "참가자 일정을 불러오지 못했어요. 다시 시도해 주세요."
     case .creationUnavailable:
-      "모임을 저장하지 못했어요. 다시 시도해 주세요."
+      isRescheduling
+        ? "시간을 변경하지 못했어요. 다시 시도해 주세요."
+        : "모임을 저장하지 못했어요. 다시 시도해 주세요."
     }
   }
 
@@ -1881,6 +2045,10 @@ private struct EventSummaryRow: View {
       Text(event.title)
         .font(.headline)
         .foregroundStyle(.primary)
+      if event.lifecycle == .cancelled {
+        Label("취소된 모임", systemImage: "calendar.badge.exclamationmark")
+          .foregroundStyle(.red)
+      }
       Label(
         MoyeobaDateText.interval(start: event.start, end: event.end),
         systemImage: "clock"

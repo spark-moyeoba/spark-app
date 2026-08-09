@@ -974,6 +974,7 @@ final class EventCreationTests: XCTestCase {
     XCTAssertEqual(input.end, selectedCandidate.candidate.interval.end)
     XCTAssertEqual(input.capacity, draft.capacity)
     XCTAssertEqual(input.participantIDs, draft.participantIDs)
+    XCTAssertEqual(input.requiredParticipantIDs, draft.requiredParticipantIDs)
     XCTAssertEqual(created.id, eventID)
     XCTAssertEqual(created.groupID, input.groupID)
     XCTAssertEqual(created.creatorID, input.creatorID)
@@ -982,7 +983,264 @@ final class EventCreationTests: XCTestCase {
     XCTAssertEqual(created.end, input.end)
     XCTAssertEqual(created.capacity, input.capacity)
     XCTAssertEqual(created.participants.map(\.userID), input.participantIDs)
+    XCTAssertEqual(created.requiredParticipantIDs, draft.requiredParticipantIDs)
+    XCTAssertEqual(created.lifecycle, .active)
     XCTAssertEqual(model.phase, .created(created))
+  }
+
+  @MainActor
+  func testRescheduleBaselineUsesSameSearchWithoutRepositoryMutation()
+    async throws
+  {
+    let original = try rescheduleEvent()
+    let draft = rescheduleDraft(for: original)
+    let scheduleRepository = EventCreationScheduleRepositorySpy(
+      snapshot: snapshot(for: draft.participantIDs)
+    )
+    let eventRepository = EventCreationEventRepositorySpy()
+    let model = EventCreationModel(
+      draft: draft,
+      operation: .reschedule(original),
+      catalog: .standard,
+      scheduleRepository: scheduleRepository,
+      eventRepository: eventRepository,
+      clock: testClock
+    )
+
+    XCTAssertEqual(model.draft.requiredParticipantIDs, original.requiredParticipantIDs)
+    XCTAssertTrue(model.isRescheduling)
+    var attemptedMutation = model.draft
+    attemptedMutation.title = "바꾸면 안 되는 제목"
+    attemptedMutation.groupID = uuid(999)
+    attemptedMutation.participantIDs = [original.creatorID]
+    attemptedMutation.requiredParticipantIDs = [original.creatorID]
+    attemptedMutation.capacity = original.capacity + 10
+    model.draft = attemptedMutation
+
+    XCTAssertEqual(model.draft.title, original.title)
+    XCTAssertEqual(model.draft.groupID, original.groupID)
+    XCTAssertEqual(
+      model.draft.participantIDs,
+      original.participants.map(\.userID)
+    )
+    XCTAssertEqual(model.draft.requiredParticipantIDs, original.requiredParticipantIDs)
+    XCTAssertEqual(model.draft.capacity, original.capacity)
+    await model.findCandidates()
+
+    XCTAssertEqual(scheduleRepository.snapshotCallCount, 1)
+    XCTAssertEqual(eventRepository.mutationCallCount, 0)
+    XCTAssertFalse(
+      model.allCandidates.contains(where: {
+        $0.candidate.interval.start == original.start
+          && $0.candidate.interval.end == original.end
+      })
+    )
+    XCTAssertFalse(
+      model.timelineEvaluations.contains(where: {
+        $0.interval.start == original.start && $0.interval.end == original.end
+      })
+    )
+
+    let completed = model.keepBaseline()
+
+    XCTAssertEqual(completed, original)
+    XCTAssertEqual(model.phase, .created(original))
+    XCTAssertEqual(eventRepository.mutationCallCount, 0)
+  }
+
+  @MainActor
+  func testRescheduleBaselineRemainsAvailableWhenNoNewCandidateExists()
+    async throws
+  {
+    let original = try rescheduleEvent()
+    var draft = rescheduleDraft(for: original)
+    let day = MoyeobaTime.seoulCalendar().startOfDay(for: original.start)
+    draft.schedulingScope = EventSchedulingScope(
+      searchStartDay: day,
+      preset: .custom,
+      latestCandidateEnd: original.end,
+      rangeOverrides: [
+        EventCandidateDayOverride(
+          day: day,
+          ranges: [
+            EventCandidateRangeDraft(
+              id: uuid(805),
+              start: original.start,
+              end: original.end
+            ),
+          ]
+        ),
+      ],
+      availabilityOverrides: []
+    )
+    let eventRepository = EventCreationEventRepositorySpy()
+    let model = EventCreationModel(
+      draft: draft,
+      operation: .reschedule(original),
+      catalog: .standard,
+      scheduleRepository: EventCreationScheduleRepositorySpy(
+        snapshot: snapshot(for: draft.participantIDs)
+      ),
+      eventRepository: eventRepository,
+      clock: testClock
+    )
+
+    await model.findCandidates()
+
+    XCTAssertEqual(model.phase, .noCandidates([]))
+    XCTAssertTrue(model.allCandidates.isEmpty)
+    XCTAssertTrue(model.timelineEvaluations.isEmpty)
+    let completed = model.keepBaseline()
+
+    XCTAssertEqual(completed, original)
+    XCTAssertEqual(eventRepository.mutationCallCount, 0)
+  }
+
+  @MainActor
+  func testRescheduleNewCandidateMutatesExactlyOnceAndKeepsRequiredSet()
+    async throws
+  {
+    let original = try rescheduleEvent()
+    let draft = rescheduleDraft(for: original)
+    let scheduleRepository = EventCreationScheduleRepositorySpy(
+      snapshot: snapshot(for: draft.participantIDs)
+    )
+    let eventRepository = EventCreationEventRepositorySpy()
+    let model = EventCreationModel(
+      draft: draft,
+      operation: .reschedule(original),
+      catalog: .standard,
+      scheduleRepository: scheduleRepository,
+      eventRepository: eventRepository,
+      clock: testClock
+    )
+
+    await model.findCandidates()
+    let candidate = try XCTUnwrap(model.allCandidates.first)
+    model.selectCandidate(candidate)
+    let expected = try rescheduledEvent(
+      from: original,
+      start: candidate.candidate.interval.start,
+      end: candidate.candidate.interval.end
+    )
+    eventRepository.enqueueRescheduleResult(.success(expected))
+
+    let completed = await model.saveSelectedEvent()
+
+    XCTAssertEqual(completed, expected)
+    XCTAssertEqual(eventRepository.createCallCount, 0)
+    XCTAssertEqual(eventRepository.rescheduleCalls.count, 1)
+    XCTAssertEqual(
+      eventRepository.rescheduleCalls.first,
+      EventCreationRescheduleCall(
+        eventID: original.id,
+        input: EventRescheduleInput(
+          start: candidate.candidate.interval.start,
+          end: candidate.candidate.interval.end
+        ),
+        actingUserID: DemoCatalog.standard.currentUser.id
+      )
+    )
+    XCTAssertEqual(completed?.requiredParticipantIDs, original.requiredParticipantIDs)
+    XCTAssertEqual(scheduleRepository.snapshotCallCount, 1)
+  }
+
+  @MainActor
+  func testClockBoundaryCannotReopenFlowDuringSuspendedReschedule()
+    async throws
+  {
+    let clock = ManualTestClock(seoulDate(day: 2, hour: 8))
+    let original = try rescheduleEvent()
+    let draft = rescheduleDraft(for: original)
+    let eventRepository = EventCreationEventRepositorySpy(
+      suspendsReschedule: true
+    )
+    let model = EventCreationModel(
+      draft: draft,
+      operation: .reschedule(original),
+      catalog: .standard,
+      scheduleRepository: EventCreationScheduleRepositorySpy(
+        snapshot: snapshot(for: draft.participantIDs)
+      ),
+      eventRepository: eventRepository,
+      clock: clock.clock
+    )
+
+    await model.findCandidates()
+    let candidate = try XCTUnwrap(model.allCandidates.first)
+    model.selectCandidate(candidate)
+    model.recommendationScreenDidAppear()
+    await clock.waitUntilSleeping()
+
+    let saveTask = Task { @MainActor in
+      await model.saveSelectedEvent()
+    }
+    await eventRepository.waitUntilRescheduleIsPending()
+    XCTAssertEqual(model.phase, .saving)
+
+    clock.set(seoulDate(day: 2, hour: 8, minute: 30))
+    model.refreshClockState()
+    for _ in 0..<5 { await Task.yield() }
+
+    XCTAssertEqual(model.phase, .saving)
+    XCTAssertNotNil(model.recommendationResult)
+    let duplicate = await model.saveSelectedEvent()
+    XCTAssertNil(duplicate)
+    XCTAssertEqual(eventRepository.rescheduleCalls.count, 1)
+
+    let expected = try rescheduledEvent(
+      from: original,
+      start: candidate.candidate.interval.start,
+      end: candidate.candidate.interval.end
+    )
+    eventRepository.resumePendingReschedule(with: expected)
+    let completed = await saveTask.value
+
+    XCTAssertEqual(completed, expected)
+    XCTAssertEqual(model.phase, .created(expected))
+    XCTAssertEqual(eventRepository.rescheduleCalls.count, 1)
+  }
+
+  @MainActor
+  func testDelayedRescheduleFailureInvalidatesCandidatesAfterClockBoundary()
+    async throws
+  {
+    let clock = ManualTestClock(seoulDate(day: 2, hour: 8))
+    let original = try rescheduleEvent()
+    let draft = rescheduleDraft(for: original)
+    let eventRepository = EventCreationEventRepositorySpy(
+      suspendsReschedule: true
+    )
+    let model = EventCreationModel(
+      draft: draft,
+      operation: .reschedule(original),
+      catalog: .standard,
+      scheduleRepository: EventCreationScheduleRepositorySpy(
+        snapshot: snapshot(for: draft.participantIDs)
+      ),
+      eventRepository: eventRepository,
+      clock: clock.clock
+    )
+
+    await model.findCandidates()
+    model.selectCandidate(try XCTUnwrap(model.allCandidates.first))
+    let saveTask = Task { @MainActor in
+      await model.saveSelectedEvent()
+    }
+    await eventRepository.waitUntilRescheduleIsPending()
+
+    clock.set(seoulDate(day: 2, hour: 8, minute: 30))
+    eventRepository.failPendingReschedule(
+      with: EventCreationTestError.saveFailed
+    )
+    let completed = await saveTask.value
+
+    XCTAssertNil(completed)
+    XCTAssertEqual(model.phase, .editing)
+    XCTAssertNil(model.recommendationResult)
+    XCTAssertTrue(model.timelineEvaluations.isEmpty)
+    XCTAssertNil(model.selectedCandidate)
+    XCTAssertEqual(eventRepository.rescheduleCalls.count, 1)
   }
 
   @MainActor
@@ -1065,6 +1323,68 @@ final class EventCreationTests: XCTestCase {
       minimumParticipants: 2,
       avoidancePresets: [],
       timeOrdering: .standard
+    )
+  }
+
+  private func rescheduleEvent() throws -> Event {
+    let catalog = DemoCatalog.standard
+    let participants = catalog.groups[0].memberIDs.map { participantID in
+      EventParticipant(
+        userID: participantID,
+        status: participantID == catalog.currentUser.id ? .attending : .maybe
+      )
+    }
+    return try Event(
+      id: uuid(804),
+      groupID: catalog.groups[0].id,
+      creatorID: catalog.currentUser.id,
+      title: "기존 모임",
+      start: seoulDate(day: 2, hour: 10),
+      end: seoulDate(day: 2, hour: 11),
+      capacity: participants.count,
+      participants: participants,
+      requiredParticipantIDs: [
+        catalog.currentUser.id,
+        catalog.groups[0].memberIDs[1],
+      ]
+    )
+  }
+
+  private func rescheduleDraft(for event: Event) -> EventCreationDraft {
+    var draft = validDraft(
+      start: seoulDate(day: 2, hour: 9),
+      end: seoulDate(day: 2, hour: 12),
+      durationMinutes: 60
+    )
+    draft.title = event.title
+    draft.groupID = event.groupID
+    draft.participantIDs = event.participants.map(\.userID)
+    draft.requiredParticipantIDs = event.requiredParticipantIDs
+    draft.capacity = event.capacity
+    return draft
+  }
+
+  private func rescheduledEvent(
+    from event: Event,
+    start: Date,
+    end: Date
+  ) throws -> Event {
+    try Event(
+      id: event.id,
+      groupID: event.groupID,
+      creatorID: event.creatorID,
+      lifecycle: event.lifecycle,
+      title: event.title,
+      start: start,
+      end: end,
+      capacity: event.capacity,
+      participants: event.participants.map {
+        EventParticipant(
+          userID: $0.userID,
+          status: $0.userID == event.creatorID ? .attending : .pending
+        )
+      },
+      requiredParticipantIDs: event.requiredParticipantIDs
     )
   }
 
@@ -1278,26 +1598,41 @@ private final class EventCreationScheduleRepositorySpy: ScheduleRepository {
 private final class EventCreationEventRepositorySpy: EventRepository {
   private let eventID: UUID
   private let suspendsCreate: Bool
+  private let suspendsReschedule: Bool
   private var createErrors: [Error]
   private var pendingCreate: CheckedContinuation<Event, any Error>?
   private var createPendingWaiters: [CheckedContinuation<Void, Never>] = []
+  private var pendingReschedule: CheckedContinuation<Event, any Error>?
+  private var reschedulePendingWaiters: [CheckedContinuation<Void, Never>] = []
+  private var rescheduleResults: [Result<Event, Error>] = []
   private(set) var inputs: [EventCreationInput] = []
   private(set) var actingUserIDs: [UUID] = []
+  private(set) var rescheduleCalls: [EventCreationRescheduleCall] = []
 
   init(
     eventID: UUID = UUID(
       uuidString: "00000000-0000-4000-8000-000000000899"
     )!,
     suspendsCreate: Bool = false,
+    suspendsReschedule: Bool = false,
     createErrors: [Error] = []
   ) {
     self.eventID = eventID
     self.suspendsCreate = suspendsCreate
+    self.suspendsReschedule = suspendsReschedule
     self.createErrors = createErrors
   }
 
   var createCallCount: Int {
     inputs.count
+  }
+
+  var mutationCallCount: Int {
+    createCallCount + rescheduleCalls.count
+  }
+
+  func enqueueRescheduleResult(_ result: Result<Event, Error>) {
+    rescheduleResults.append(result)
   }
 
   func snapshot() async throws -> EventSnapshot {
@@ -1344,11 +1679,73 @@ private final class EventCreationEventRepositorySpy: EventRepository {
     continuation.resume(with: Result { try makeEvent(from: input) })
   }
 
+  func waitUntilRescheduleIsPending() async {
+    guard pendingReschedule == nil else { return }
+    await withCheckedContinuation { continuation in
+      reschedulePendingWaiters.append(continuation)
+    }
+  }
+
+  func resumePendingReschedule(with event: Event) {
+    guard let continuation = pendingReschedule else { return }
+    pendingReschedule = nil
+    continuation.resume(returning: event)
+  }
+
+  func failPendingReschedule(with error: Error) {
+    guard let continuation = pendingReschedule else { return }
+    pendingReschedule = nil
+    continuation.resume(throwing: error)
+  }
+
   func respond(
     to eventID: UUID,
     with response: AttendanceResponse,
     actingUserID: UUID
   ) async throws -> AttendanceChangeResult {
+    throw EventCreationTestError.unsupported
+  }
+
+  func updateDetails(
+    for eventID: UUID,
+    with input: EventDetailsUpdateInput,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw EventCreationTestError.unsupported
+  }
+
+  func reschedule(
+    eventID: UUID,
+    to input: EventRescheduleInput,
+    actingUserID: UUID
+  ) async throws -> Event {
+    rescheduleCalls.append(
+      EventCreationRescheduleCall(
+        eventID: eventID,
+        input: input,
+        actingUserID: actingUserID
+      )
+    )
+    if suspendsReschedule {
+      return try await withCheckedThrowingContinuation { continuation in
+        pendingReschedule = continuation
+        let waiters = reschedulePendingWaiters
+        reschedulePendingWaiters.removeAll()
+        for waiter in waiters {
+          waiter.resume()
+        }
+      }
+    }
+    guard !rescheduleResults.isEmpty else {
+      throw EventCreationTestError.unsupported
+    }
+    return try rescheduleResults.removeFirst().get()
+  }
+
+  func cancel(
+    eventID: UUID,
+    actingUserID: UUID
+  ) async throws -> Event {
     throw EventCreationTestError.unsupported
   }
 
@@ -1380,7 +1777,14 @@ private final class EventCreationEventRepositorySpy: EventRepository {
           userID: participantID,
           status: participantID == input.creatorID ? .attending : .pending
         )
-      }
+      },
+      requiredParticipantIDs: input.requiredParticipantIDs
     )
   }
+}
+
+private struct EventCreationRescheduleCall: Equatable {
+  let eventID: UUID
+  let input: EventRescheduleInput
+  let actingUserID: UUID
 }

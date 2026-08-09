@@ -147,7 +147,8 @@ private enum DemoDataFactory {
           EventParticipant(userID: currentUserID, status: .attending),
           EventParticipant(userID: userTwoID, status: .pending),
           EventParticipant(userID: userThreeID, status: .maybe),
-        ]
+        ],
+        requiredParticipantIDs: [currentUserID]
       )
       return DemoScenario(
         catalog: catalog,
@@ -214,11 +215,13 @@ private enum DemoDataFactory {
           id: event.id,
           groupID: event.groupID,
           creatorID: event.creatorID,
+          lifecycle: event.lifecycle,
           title: event.title,
           start: shifted(event.start),
           end: shifted(event.end),
           capacity: event.capacity,
           participants: event.participants,
+          requiredParticipantIDs: event.requiredParticipantIDs,
           waitlist: event.waitlist
         )
       }
@@ -255,7 +258,8 @@ private enum DemoDataFactory {
         participants: [
           EventParticipant(userID: currentUserID, status: .pending),
           EventParticipant(userID: userTwoID, status: .attending),
-        ]
+        ],
+        requiredParticipantIDs: [userTwoID]
       )
       return DemoScenario(
         catalog: makeCatalog(),
@@ -280,6 +284,7 @@ private enum DemoDataFactory {
           EventParticipant(userID: currentUserID, status: .waitlisted),
           EventParticipant(userID: userTwoID, status: .attending),
         ],
+        requiredParticipantIDs: [userTwoID],
         waitlist: [WaitlistEntry(participantID: currentUserID)]
       )
       return DemoScenario(

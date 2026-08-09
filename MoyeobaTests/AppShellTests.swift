@@ -84,6 +84,29 @@ private final class ShellEventRepositorySpy: EventRepository {
     throw ShellRepositorySpyError.unsupportedMutation
   }
 
+  func updateDetails(
+    for eventID: UUID,
+    with input: EventDetailsUpdateInput,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw ShellRepositorySpyError.unsupportedMutation
+  }
+
+  func reschedule(
+    eventID: UUID,
+    to input: EventRescheduleInput,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw ShellRepositorySpyError.unsupportedMutation
+  }
+
+  func cancel(
+    eventID: UUID,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw ShellRepositorySpyError.unsupportedMutation
+  }
+
   func respond(
     to eventID: UUID,
     with response: AttendanceResponse,

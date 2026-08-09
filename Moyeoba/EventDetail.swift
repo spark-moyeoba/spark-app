@@ -7,6 +7,8 @@ enum EventDetailMutationState: Equatable {
   case responding(AttendanceResponse)
   case joiningWaitlist
   case leavingWaitlist
+  case updatingDetails
+  case cancelling
 }
 
 enum EventDetailActionNotice: Equatable {
@@ -57,6 +59,8 @@ final class EventDetailModel {
   @ObservationIgnored
   private let eventRepository: any EventRepository
   @ObservationIgnored
+  private let clock: AppClock
+  @ObservationIgnored
   private let onEventChanged: @MainActor () -> Void
   @ObservationIgnored
   private var reloadGeneration = 0
@@ -73,12 +77,14 @@ final class EventDetailModel {
     currentUserID: UUID,
     catalog: DemoCatalog,
     eventRepository: any EventRepository,
+    clock: AppClock = .system(),
     onEventChanged: @escaping @MainActor () -> Void = {}
   ) {
     self.eventID = eventID
     self.currentUserID = currentUserID
     self.catalog = catalog
     self.eventRepository = eventRepository
+    self.clock = clock
     self.onEventChanged = onEventChanged
   }
 
@@ -97,6 +103,7 @@ final class EventDetailModel {
 
   var canJoinWaitlist: Bool {
     guard let event = currentEvent,
+      event.lifecycle == .active,
       let participant = event.participant(withID: currentUserID)
     else {
       return false
@@ -106,8 +113,17 @@ final class EventDetailModel {
       && participant.status != .waitlisted
   }
 
-  var hasPendingReminderTargets: Bool {
+  var canManageEvent: Bool {
     guard let event = currentEvent else { return false }
+    return event.creatorID == currentUserID
+      && event.lifecycle == .active
+      && event.start >= clock.now()
+  }
+
+  var hasPendingReminderTargets: Bool {
+    guard let event = currentEvent, event.lifecycle == .active else {
+      return false
+    }
     return !pendingReminderTargets(for: event).isEmpty
   }
 
@@ -150,6 +166,7 @@ final class EventDetailModel {
 
   func respond(with response: AttendanceResponse) async {
     guard mutationState == .idle,
+      currentEvent?.lifecycle == .active,
       let participant = currentEvent?.participant(withID: currentUserID)
     else {
       return
@@ -200,7 +217,10 @@ final class EventDetailModel {
   }
 
   func joinWaitlist() async {
-    guard mutationState == .idle, canJoinWaitlist else { return }
+    guard mutationState == .idle,
+      currentEvent?.lifecycle == .active,
+      canJoinWaitlist
+    else { return }
 
     mutationState = .joiningWaitlist
     actionNotice = nil
@@ -239,6 +259,7 @@ final class EventDetailModel {
 
   func leaveWaitlist() async {
     guard mutationState == .idle,
+      currentEvent?.lifecycle == .active,
       currentAttendanceStatus == .waitlisted
     else {
       return
@@ -283,6 +304,7 @@ final class EventDetailModel {
   func beginReminder() {
     guard mutationState == .idle,
       let event = currentEvent,
+      event.lifecycle == .active,
       event.creatorID == currentUserID
     else {
       return
@@ -354,6 +376,73 @@ final class EventDetailModel {
     reminderFlow = nil
   }
 
+  @discardableResult
+  func updateDetails(title: String, capacity: Int) async -> Bool {
+    guard mutationState == .idle, canManageEvent else { return false }
+
+    mutationState = .updatingDetails
+    actionNotice = nil
+    reminderFlow = nil
+    defer { mutationState = .idle }
+
+    do {
+      let event = try await eventRepository.updateDetails(
+        for: eventID,
+        with: EventDetailsUpdateInput(title: title, capacity: capacity),
+        actingUserID: currentUserID
+      )
+      apply(event)
+      onEventChanged()
+      return true
+    } catch is CancellationError {
+      return false
+    } catch {
+      guard !Task.isCancelled else { return false }
+      actionNotice = .actionFailed
+      return false
+    }
+  }
+
+  @discardableResult
+  func cancelEvent() async -> Bool {
+    guard mutationState == .idle, canManageEvent else { return false }
+
+    mutationState = .cancelling
+    actionNotice = nil
+    reminderFlow = nil
+    defer { mutationState = .idle }
+
+    do {
+      let event = try await eventRepository.cancel(
+        eventID: eventID,
+        actingUserID: currentUserID
+      )
+      apply(event)
+      onEventChanged()
+      return true
+    } catch is CancellationError {
+      return false
+    } catch {
+      guard !Task.isCancelled else { return false }
+      actionNotice = .actionFailed
+      return false
+    }
+  }
+
+  func applyExternalMutation(_ event: Event) {
+    guard event.id == eventID else { return }
+    actionNotice = nil
+    reminderFlow = nil
+    apply(event)
+    onEventChanged()
+  }
+
+  private func apply(_ event: Event) {
+    let loadedPhase = SnapshotPhase<Event?>.loaded(event)
+    settledPhase = loadedPhase
+    phase = loadedPhase
+  }
+
   private func pendingReminderTargets(for event: Event) -> [ReminderTarget] {
     event.participants.compactMap { participant in
       guard participant.status == .pending,
@@ -369,10 +458,13 @@ final class EventDetailModel {
 
 @MainActor
 struct EventDetailRoot: View {
+  private let environment: AppEnvironment
   private let catalog: DemoCatalog
   private let currentUserID: UUID
   private let isSelected: Bool
   @State private var model: EventDetailModel
+  @State private var managementPresentation: EventManagementPresentation?
+  @State private var showsCancelConfirmation = false
 
   init(
     environment: AppEnvironment,
@@ -380,6 +472,7 @@ struct EventDetailRoot: View {
     isSelected: Bool,
     onEventChanged: @escaping @MainActor () -> Void = {}
   ) {
+    self.environment = environment
     catalog = environment.catalog
     currentUserID = environment.catalog.currentUser.id
     self.isSelected = isSelected
@@ -389,9 +482,11 @@ struct EventDetailRoot: View {
         currentUserID: environment.catalog.currentUser.id,
         catalog: environment.catalog,
         eventRepository: environment.eventRepository,
+        clock: environment.clock,
         onEventChanged: onEventChanged
       )
     )
+    _managementPresentation = State(initialValue: nil)
   }
 
   var body: some View {
@@ -404,6 +499,24 @@ struct EventDetailRoot: View {
       }
       .sheet(isPresented: reminderPresentation) {
         ReminderFlowView(model: model)
+      }
+      .sheet(item: $managementPresentation) { presentation in
+        managementSheet(for: presentation)
+      }
+      .confirmationDialog(
+        "모임을 취소할까요?",
+        isPresented: $showsCancelConfirmation,
+        titleVisibility: .visible
+      ) {
+        Button("모임 취소", role: .destructive) {
+          Task { @MainActor [model] in
+            _ = await model.cancelEvent()
+          }
+        }
+        .accessibilityIdentifier("event.detail.cancel.confirm")
+        Button("돌아가기", role: .cancel) {}
+      } message: {
+        Text("참가자는 더 이상 응답할 수 없고 대기 명단은 비워집니다.")
       }
   }
 
@@ -436,7 +549,10 @@ struct EventDetailRoot: View {
           event: event,
           catalog: catalog,
           currentUserID: currentUserID,
-          model: model
+          model: model,
+          onEdit: { presentEditor(for: event) },
+          onReschedule: { presentRescheduling(for: event) },
+          onCancel: { showsCancelConfirmation = true }
         )
       } else {
         ContentUnavailableView(
@@ -448,6 +564,66 @@ struct EventDetailRoot: View {
       }
     }
   }
+
+  @ViewBuilder
+  private func managementSheet(
+    for presentation: EventManagementPresentation
+  ) -> some View {
+    switch presentation.content {
+    case .edit(let event):
+      EventDetailsEditorView(
+        event: event,
+        model: model,
+        onCancel: { managementPresentation = nil },
+        onSaved: { managementPresentation = nil }
+      )
+    case .reschedule(let schedulingModel):
+      EventCreationFlowView(
+        model: schedulingModel,
+        catalog: catalog,
+        onCancel: { managementPresentation = nil },
+        onCreated: { event in
+          managementPresentation = nil
+          model.applyExternalMutation(event)
+        }
+      )
+    }
+  }
+
+  private func presentEditor(for event: Event) {
+    guard model.canManageEvent else { return }
+    managementPresentation = EventManagementPresentation(content: .edit(event))
+  }
+
+  private func presentRescheduling(for event: Event) {
+    guard model.canManageEvent else { return }
+    let schedulingModel = EventCreationModel(
+      draft: EventCreationModel.rescheduleDraft(
+        for: event,
+        catalog: catalog,
+        clock: environment.clock
+      ),
+      operation: .reschedule(event),
+      catalog: catalog,
+      scheduleRepository: environment.scheduleRepository,
+      eventRepository: environment.eventRepository,
+      clock: environment.clock
+    )
+    managementPresentation = EventManagementPresentation(
+      content: .reschedule(schedulingModel)
+    )
+  }
+}
+
+@MainActor
+private struct EventManagementPresentation: Identifiable {
+  enum Content {
+    case edit(Event)
+    case reschedule(EventCreationModel)
+  }
+
+  let id = UUID()
+  let content: Content
 }
 
 @MainActor
@@ -456,6 +632,9 @@ private struct EventDetailContent: View {
   let catalog: DemoCatalog
   let currentUserID: UUID
   let model: EventDetailModel
+  let onEdit: () -> Void
+  let onReschedule: () -> Void
+  let onCancel: () -> Void
 
   var body: some View {
     List {
@@ -474,6 +653,17 @@ private struct EventDetailContent: View {
           )
         }
         .padding(.vertical, 6)
+      }
+
+      if event.lifecycle == .cancelled {
+        Section {
+          Label("취소된 모임", systemImage: "calendar.badge.exclamationmark")
+            .font(.headline)
+            .foregroundStyle(.red)
+            .accessibilityIdentifier("event.detail.cancelled")
+          Text("이 모임은 취소되어 참석 응답과 일정 변경을 할 수 없어요.")
+            .foregroundStyle(.secondary)
+        }
       }
 
       Section("참여 정보") {
@@ -520,7 +710,9 @@ private struct EventDetailContent: View {
         }
       }
 
-      attendanceActions
+      if event.lifecycle == .active {
+        attendanceActions
+      }
 
       Section("만든 사람") {
         LabeledContent("주최자") {
@@ -542,13 +734,44 @@ private struct EventDetailContent: View {
         }
       }
 
-      if event.creatorID == currentUserID {
+      if event.creatorID == currentUserID && event.lifecycle == .active {
         reminderSection
+      }
+
+      if model.canManageEvent {
+        managementSection
       }
     }
     .accessibilityIdentifier(
       "event.detail.\(event.id.uuidString.lowercased())"
     )
+  }
+
+  private var managementSection: some View {
+    Section {
+      Button {
+        onEdit()
+      } label: {
+        Label("모임 정보 수정", systemImage: "pencil")
+      }
+      .disabled(model.isMutating)
+      .accessibilityIdentifier("event.detail.edit")
+
+      Button {
+        onReschedule()
+      } label: {
+        Label("시간 다시 정하기", systemImage: "calendar.badge.clock")
+      }
+      .disabled(model.isMutating)
+      .accessibilityIdentifier("event.detail.reschedule")
+
+      Button("모임 취소", role: .destructive, action: onCancel)
+        .disabled(model.isMutating)
+        .accessibilityIdentifier("event.detail.cancel")
+    } header: {
+      Text("모임 관리")
+        .accessibilityIdentifier("event.detail.management")
+    }
   }
 
   @ViewBuilder
@@ -680,6 +903,119 @@ private struct EventDetailContent: View {
       Text("미리보기와 모의 성공만 제공하며 실제 알림은 전송되지 않아요.")
         .font(.footnote)
         .foregroundStyle(.secondary)
+    }
+  }
+}
+
+@MainActor
+private struct EventDetailsEditorView: View {
+  let event: Event
+  let model: EventDetailModel
+  let onCancel: () -> Void
+  let onSaved: () -> Void
+
+  @State private var title: String
+  @State private var capacity: Int
+  @State private var showsError = false
+
+  init(
+    event: Event,
+    model: EventDetailModel,
+    onCancel: @escaping () -> Void,
+    onSaved: @escaping () -> Void
+  ) {
+    self.event = event
+    self.model = model
+    self.onCancel = onCancel
+    self.onSaved = onSaved
+    _title = State(initialValue: event.title)
+    _capacity = State(initialValue: event.capacity)
+  }
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section {
+          TextField("모임 이름", text: $title)
+            .accessibilityIdentifier("event.edit.title")
+
+          Stepper(
+            onIncrement: {
+              guard capacity < Int.max else { return }
+              capacity += 1
+            },
+            onDecrement: {
+              capacity = max(1, max(event.attendingCount, capacity - 1))
+            }
+          ) {
+            LabeledContent("정원", value: "\(capacity)명")
+          }
+          .accessibilityIdentifier("event.edit.capacity")
+        } header: {
+          Text("기본 정보")
+        } footer: {
+          Text("현재 참석 인원보다 정원을 작게 줄일 수 없어요.")
+        }
+
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          Label("모임 이름을 입력해 주세요.", systemImage: "exclamationmark.circle")
+            .foregroundStyle(.red)
+            .accessibilityIdentifier("event.edit.validation")
+        }
+
+        if showsError {
+          Label(
+            "모임 정보를 변경하지 못했어요. 다시 시도해 주세요.",
+            systemImage: "exclamationmark.triangle"
+          )
+          .foregroundStyle(.red)
+          .accessibilityIdentifier("event.edit.error")
+        }
+      }
+      .navigationTitle("모임 정보 수정")
+      .navigationBarTitleDisplayMode(.inline)
+      .accessibilityIdentifier("event.edit.form")
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("취소", action: onCancel)
+            .disabled(isSaving)
+            .accessibilityIdentifier("event.edit.cancel")
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("저장") {
+            save()
+          }
+          .disabled(!canSave)
+          .accessibilityIdentifier("event.edit.save")
+        }
+      }
+      .overlay {
+        if isSaving {
+          ProgressView("변경 중")
+        }
+      }
+      .interactiveDismissDisabled(isSaving)
+    }
+  }
+
+  private var isSaving: Bool {
+    model.mutationState == .updatingDetails
+  }
+
+  private var canSave: Bool {
+    !isSaving
+      && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && (title != event.title || capacity != event.capacity)
+  }
+
+  private func save() {
+    showsError = false
+    Task { @MainActor [model] in
+      if await model.updateDetails(title: title, capacity: capacity) {
+        onSaved()
+      } else {
+        showsError = true
+      }
     }
   }
 }

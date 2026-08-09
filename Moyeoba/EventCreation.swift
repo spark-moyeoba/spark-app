@@ -76,6 +76,11 @@ enum EventCreationPhase: Equatable, Sendable {
   case failed(EventCreationFailure)
 }
 
+enum EventSchedulingOperation: Hashable, Sendable {
+  case create
+  case reschedule(Event)
+}
+
 struct EventSchedulingAdapter: Sendable {
   let calendar: Calendar
 
@@ -180,7 +185,8 @@ struct EventSchedulingAdapter: Sendable {
         for: draft,
         catalog: catalog,
         creatorID: creatorID
-      )
+      ),
+      requiredParticipantIDs: draft.requiredParticipantIDs
     )
   }
 
@@ -366,6 +372,8 @@ private extension EventAvoidancePreset {
 @Observable
 final class EventCreationModel {
   @ObservationIgnored
+  private let operation: EventSchedulingOperation
+  @ObservationIgnored
   private let catalog: DemoCatalog
   @ObservationIgnored
   private let scheduleRepository: any ScheduleRepository
@@ -389,14 +397,19 @@ final class EventCreationModel {
   var draft: EventCreationDraft {
     get { storedDraft }
     set {
-      guard newValue != storedDraft else { return }
+      let canonicalDraft = Self.canonicalDraft(
+        newValue,
+        for: operation
+      )
+      guard canonicalDraft != storedDraft else { return }
       guard phase != .saving, !isCreated else { return }
-      storedDraft = newValue
+      storedDraft = canonicalDraft
       draftRevision += 1
       recommendationResult = nil
       timelineEvaluations = []
       evaluationMaterialization = nil
       selectedCandidate = nil
+      isBaselineSelected = false
       phase = .editing
     }
   }
@@ -406,9 +419,11 @@ final class EventCreationModel {
   private(set) var timelineEvaluations: [CandidateEvaluation] = []
   private(set) var evaluationMaterialization: EventSchedulingMaterialization?
   private(set) var selectedCandidate: RankedCandidate?
+  private(set) var isBaselineSelected = false
 
   init(
     draft: EventCreationDraft,
+    operation: EventSchedulingOperation = .create,
     catalog: DemoCatalog,
     scheduleRepository: any ScheduleRepository,
     eventRepository: any EventRepository,
@@ -418,7 +433,8 @@ final class EventCreationModel {
       EventSchedulingScopeMaterializer(),
     clock: AppClock = .system()
   ) {
-    storedDraft = draft
+    storedDraft = Self.canonicalDraft(draft, for: operation)
+    self.operation = operation
     self.catalog = catalog
     self.scheduleRepository = scheduleRepository
     self.eventRepository = eventRepository
@@ -439,6 +455,26 @@ final class EventCreationModel {
   var isCreated: Bool {
     if case .created = phase { return true }
     return false
+  }
+
+  var isRescheduling: Bool {
+    if case .reschedule = operation { return true }
+    return false
+  }
+
+  var baselineEvent: Event? {
+    guard case .reschedule(let event) = operation else { return nil }
+    return event
+  }
+
+  var isCompleted: Bool { isCreated }
+
+  var accessibilityPrefix: String {
+    isRescheduling ? "event.reschedule" : "event.creation"
+  }
+
+  func accessibilityID(_ component: String) -> String {
+    "\(accessibilityPrefix).\(component)"
   }
 
   var isSearchStartDayStale: Bool {
@@ -580,6 +616,7 @@ final class EventCreationModel {
     timelineEvaluations = []
     evaluationMaterialization = nil
     selectedCandidate = nil
+    isBaselineSelected = false
     phase = .calculating
 
     do {
@@ -618,14 +655,19 @@ final class EventCreationModel {
         invalidateRecommendationsForClockChange()
         return
       }
-      timelineEvaluations = feasibilityResult.evaluations
+      timelineEvaluations = feasibilityResult.evaluations.filter {
+        !matchesBaseline($0.interval)
+      }
       evaluationMaterialization = materialization
 
-      if feasibilityResult.selectableCandidates.isEmpty {
+      let selectableCandidates = feasibilityResult.selectableCandidates.filter {
+        !matchesBaseline($0.interval)
+      }
+      if selectableCandidates.isEmpty {
         phase = .noCandidates(feasibilityResult.noCandidateReasons)
       } else {
         let request = adapter.recommendationRequest(
-          candidates: feasibilityResult.selectableCandidates,
+          candidates: selectableCandidates,
           draft: requestedDraft,
           materialization: materialization
         )
@@ -656,7 +698,31 @@ final class EventCreationModel {
     else {
       return
     }
+    isBaselineSelected = false
     selectedCandidate = candidate
+  }
+
+  func selectBaseline() {
+    guard baselineEvent != nil else { return }
+    switch phase {
+    case .recommendations, .noCandidates, .failed(.creationUnavailable):
+      selectedCandidate = nil
+      isBaselineSelected = true
+    default:
+      return
+    }
+  }
+
+  /// Completes a reschedule by retaining the existing interval without
+  /// crossing an asynchronous boundary where clock invalidation could race.
+  @discardableResult
+  func keepBaseline() -> Event? {
+    guard let baselineEvent, canSaveBaseline else { return nil }
+    cancelRecommendationClockCheck()
+    selectedCandidate = nil
+    isBaselineSelected = true
+    phase = .created(baselineEvent)
+    return baselineEvent
   }
 
   func selectEvaluation(_ evaluation: CandidateEvaluation) {
@@ -676,17 +742,25 @@ final class EventCreationModel {
     timelineEvaluations = []
     evaluationMaterialization = nil
     selectedCandidate = nil
+    isBaselineSelected = false
     phase = .editing
   }
 
   @discardableResult
   func createSelectedEvent() async -> Event? {
+    await saveSelectedEvent()
+  }
+
+  @discardableResult
+  func saveSelectedEvent() async -> Event? {
+    if isBaselineSelected {
+      return keepBaseline()
+    }
+
     guard canCreateFromCurrentRecommendations,
       let selectedCandidate,
       allCandidates.contains(selectedCandidate)
-    else {
-      return nil
-    }
+    else { return nil }
     guard !Task.isCancelled else { return nil }
     guard let evaluationMaterialization,
       isCurrent(evaluationMaterialization),
@@ -697,35 +771,51 @@ final class EventCreationModel {
       return nil
     }
 
-    let input: EventCreationInput
-    do {
-      input = try adapter.eventInput(
-        draft: draft,
-        catalog: catalog,
-        creatorID: catalog.currentUser.id,
-        candidate: selectedCandidate
-      )
-    } catch let error as EventCreationInputError {
-      phase = .failed(.input(error))
-      return nil
-    } catch {
-      phase = .failed(.creationUnavailable)
-      return nil
-    }
-
+    cancelRecommendationClockCheck()
     phase = .saving
     do {
-      let event = try await eventRepository.create(
-        input,
-        actingUserID: catalog.currentUser.id
-      )
+      let event: Event
+      switch operation {
+      case .create:
+        let input = try adapter.eventInput(
+          draft: draft,
+          catalog: catalog,
+          creatorID: catalog.currentUser.id,
+          candidate: selectedCandidate
+        )
+        event = try await eventRepository.create(
+          input,
+          actingUserID: catalog.currentUser.id
+        )
+      case .reschedule(let existingEvent):
+        try adapter.validateDraft(
+          draft,
+          catalog: catalog,
+          creatorID: catalog.currentUser.id
+        )
+        try adapter.validateSelectedCandidate(selectedCandidate)
+        event = try await eventRepository.reschedule(
+          eventID: existingEvent.id,
+          to: EventRescheduleInput(
+            start: selectedCandidate.candidate.interval.start,
+            end: selectedCandidate.candidate.interval.end
+          ),
+          actingUserID: catalog.currentUser.id
+        )
+      }
       phase = .created(event)
       return event
+    } catch let error as EventCreationInputError {
+      phase = .failed(.input(error))
+      resumeRecommendationClockCheckAfterSaveFailure()
+      return nil
     } catch is CancellationError {
       phase = .failed(.creationUnavailable)
+      resumeRecommendationClockCheckAfterSaveFailure()
       return nil
     } catch {
       phase = .failed(.creationUnavailable)
+      resumeRecommendationClockCheckAfterSaveFailure()
       return nil
     }
   }
@@ -739,6 +829,34 @@ final class EventCreationModel {
     }
   }
 
+  private var canSaveBaseline: Bool {
+    switch phase {
+    case .recommendations, .noCandidates, .failed(.creationUnavailable):
+      return true
+    default:
+      return false
+    }
+  }
+
+  private func matchesBaseline(_ interval: SchedulingInterval) -> Bool {
+    guard let baselineEvent else { return false }
+    return interval.start == baselineEvent.start && interval.end == baselineEvent.end
+  }
+
+  private static func canonicalDraft(
+    _ draft: EventCreationDraft,
+    for operation: EventSchedulingOperation
+  ) -> EventCreationDraft {
+    guard case .reschedule(let event) = operation else { return draft }
+    var canonicalDraft = draft
+    canonicalDraft.title = event.title
+    canonicalDraft.groupID = event.groupID
+    canonicalDraft.participantIDs = event.participants.map(\.userID)
+    canonicalDraft.requiredParticipantIDs = event.requiredParticipantIDs
+    canonicalDraft.capacity = event.capacity
+    return canonicalDraft
+  }
+
   func recommendationScreenDidAppear() {
     refreshClockState()
     scheduleRecommendationClockCheck()
@@ -750,6 +868,7 @@ final class EventCreationModel {
   }
 
   func refreshClockState() {
+    guard phase != .saving, !isCreated else { return }
     guard let evaluationMaterialization else { return }
     guard isCurrent(evaluationMaterialization) else {
       invalidateRecommendationsForClockChange()
@@ -769,14 +888,26 @@ final class EventCreationModel {
   }
 
   private func invalidateRecommendationsForClockChange() {
-    recommendationClockTask?.cancel()
-    recommendationClockTask = nil
+    guard phase != .saving, !isCreated else { return }
+    cancelRecommendationClockCheck()
     draftRevision += 1
     recommendationResult = nil
     timelineEvaluations = []
     evaluationMaterialization = nil
     selectedCandidate = nil
+    isBaselineSelected = false
     phase = .editing
+  }
+
+  private func cancelRecommendationClockCheck() {
+    recommendationClockTask?.cancel()
+    recommendationClockTask = nil
+  }
+
+  private func resumeRecommendationClockCheckAfterSaveFailure() {
+    refreshClockState()
+    guard evaluationMaterialization != nil, phase != .editing else { return }
+    scheduleRecommendationClockCheck()
   }
 
   private func scheduleRecommendationClockCheck() {
@@ -833,6 +964,32 @@ final class EventCreationModel {
       durationMinutes: 60,
       capacity: capacity,
       minimumParticipants: min(2, capacity),
+      avoidancePresets: [],
+      timeOrdering: .standard
+    )
+  }
+
+  static func rescheduleDraft(
+    for event: Event,
+    catalog: DemoCatalog,
+    clock: AppClock = .system()
+  ) -> EventCreationDraft {
+    let participantIDs = event.participants.map(\.userID)
+    let durationMinutes = max(
+      SchedulingEngine.slotMinutes,
+      Int(event.end.timeIntervalSince(event.start) / 60)
+    )
+    return EventCreationDraft(
+      title: event.title,
+      groupID: event.groupID,
+      participantIDs: participantIDs,
+      requiredParticipantIDs: event.requiredParticipantIDs,
+      schedulingScope: EventSchedulingScopeMaterializer().defaultScope(
+        capturedNow: clock.now()
+      ),
+      durationMinutes: durationMinutes,
+      capacity: event.capacity,
+      minimumParticipants: min(2, min(participantIDs.count, event.capacity)),
       avoidancePresets: [],
       timeOrdering: .standard
     )

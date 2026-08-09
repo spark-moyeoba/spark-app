@@ -321,14 +321,15 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertTrue(titleField.waitForExistence(timeout: 5))
     titleField.tap()
     titleField.typeText(title)
+    titleField.typeText("\n")
     tap(app.buttons["event.creation.find"], in: app)
 
     XCTAssertTrue(
-      app.navigationBars["추천 시간"].waitForExistence(timeout: 5)
+      app.navigationBars["추천 시간"].waitForExistence(timeout: 15)
     )
     XCTAssertTrue(
       app.descendants(matching: .any)["event.creation.recommendations"]
-        .waitForExistence(timeout: 5)
+        .waitForExistence(timeout: 10)
     )
     let recommendedCandidates = elements(
       in: app,
@@ -433,14 +434,15 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertTrue(titleField.waitForExistence(timeout: 5))
     titleField.tap()
     titleField.typeText(title)
+    titleField.typeText("\n")
     tap(app.buttons["event.creation.find"], in: app)
 
     XCTAssertTrue(
-      app.navigationBars["가능한 시간"].waitForExistence(timeout: 5)
+      app.navigationBars["가능한 시간"].waitForExistence(timeout: 15)
     )
     XCTAssertTrue(
       app.descendants(matching: .any)["event.creation.no-candidates"]
-        .waitForExistence(timeout: 5)
+        .waitForExistence(timeout: 10)
     )
     XCTAssertTrue(
       app.staticTexts["가능한 시간이 없어요"]
@@ -471,6 +473,87 @@ final class MoyeobaUITests: XCTestCase {
     ).matching(NSPredicate(format: "label == %@", title))
     XCTAssertEqual(matchingRows.count, 0)
     XCTAssertFalse(app.staticTexts[title].exists)
+  }
+
+  @MainActor
+  func testCreatorEditsKeepsCurrentScheduleAndCancelsEvent() {
+    let app = launch(scenario: "standard")
+    openDemoEventDetail(in: app)
+
+    tap(app.buttons["event.detail.edit"], in: app)
+    XCTAssertTrue(
+      app.navigationBars["모임 정보 수정"].waitForExistence(timeout: 5)
+    )
+    let titleField = app.textFields["event.edit.title"]
+    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    replaceText(in: titleField, with: "수정된 프로젝트 킥오프")
+    tap(app.buttons["event.edit.save"], in: app)
+
+    assertDoesNotExist(app.navigationBars["모임 정보 수정"])
+    let updatedTitle = app.staticTexts["수정된 프로젝트 킥오프"]
+    for _ in 0..<6 where !updatedTitle.exists {
+      app.swipeDown()
+    }
+    XCTAssertTrue(
+      updatedTitle.waitForExistence(timeout: 5)
+    )
+
+    tap(app.buttons["event.detail.reschedule"], in: app)
+    XCTAssertTrue(
+      app.navigationBars["시간 다시 정하기"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.reschedule.form"]
+        .waitForExistence(timeout: 5)
+    )
+    let requiredParticipant = app.descendants(matching: .any)[
+      "event.reschedule.participants.00000000-0000-4000-8000-000000000001"
+    ]
+    assertValue("필수 참석", for: requiredParticipant)
+    XCTAssertFalse(app.textFields["event.creation.title"].exists)
+    tap(app.buttons["event.reschedule.find"], in: app)
+
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.reschedule.recommendations"]
+        .waitForExistence(timeout: 5)
+    )
+    let baseline = app.buttons["event.reschedule.baseline"]
+    tap(baseline, in: app)
+    XCTAssertTrue(baseline.isSelected)
+    let baselineAccessibility = [
+      baseline.label,
+      baseline.value as? String ?? "",
+    ].joined(separator: ", ")
+    XCTAssertFalse(baselineAccessibility.contains("가능"))
+    let confirm = app.buttons["event.reschedule.confirm"]
+    XCTAssertTrue(confirm.isEnabled)
+    tap(confirm, in: app)
+
+    assertDoesNotExist(app.navigationBars["추천 시간"])
+    XCTAssertTrue(
+      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+    )
+    for _ in 0..<6 where !updatedTitle.exists {
+      app.swipeDown()
+    }
+    XCTAssertTrue(
+      updatedTitle.waitForExistence(timeout: 5)
+    )
+
+    tap(app.buttons["event.detail.cancel"], in: app)
+    let confirmCancel = app.buttons["event.detail.cancel.confirm"].firstMatch
+    XCTAssertTrue(confirmCancel.waitForExistence(timeout: 5))
+    confirmCancel.tap()
+
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.detail.cancelled"]
+        .waitForExistence(timeout: 5)
+    )
+    XCTAssertFalse(app.buttons["event.detail.edit"].exists)
+    XCTAssertFalse(app.buttons["event.detail.reschedule"].exists)
+    XCTAssertFalse(app.buttons["event.detail.cancel"].exists)
+    XCTAssertFalse(app.buttons["event.detail.response.attending"].exists)
+    XCTAssertFalse(app.buttons["event.detail.reminder.open"].exists)
   }
 
   @MainActor

@@ -14,10 +14,15 @@ enum DomainValidationError: Error, Equatable, Sendable {
   case eventHasNoParticipants
   case duplicateEventParticipant(UUID)
   case creatorNotParticipant
+  case eventHasNoRequiredParticipants
+  case requiredParticipantNotFound(UUID)
+  case creatorNotRequired
   case eventCapacityExceeded
   case waitlistParticipantNotFound(UUID)
   case duplicateWaitlistEntry(UUID)
   case waitlistStatusMismatch(UUID)
+  case cancelledEventHasWaitlist
+  case cancelledEventHasWaitlistedParticipant(UUID)
 }
 
 struct UserProfile: Identifiable, Hashable, Sendable {
@@ -169,26 +174,35 @@ struct WaitlistEntry: Hashable, Sendable {
   let participantID: UUID
 }
 
+enum EventLifecycle: Hashable, Sendable {
+  case active
+  case cancelled
+}
+
 struct Event: Identifiable, Hashable, Sendable {
   let id: UUID
   let groupID: UUID
   let creatorID: UUID
+  let lifecycle: EventLifecycle
   let title: String
   let start: Date
   let end: Date
   let capacity: Int
   let participants: [EventParticipant]
+  let requiredParticipantIDs: Set<UUID>
   let waitlist: [WaitlistEntry]
 
   init(
     id: UUID,
     groupID: UUID,
     creatorID: UUID,
+    lifecycle: EventLifecycle = .active,
     title: String,
     start: Date,
     end: Date,
     capacity: Int,
     participants: [EventParticipant],
+    requiredParticipantIDs: Set<UUID>,
     waitlist: [WaitlistEntry] = []
   ) throws {
     guard !title.isBlank else {
@@ -221,9 +235,37 @@ struct Event: Identifiable, Hashable, Sendable {
     guard participantsByID[creatorID] != nil else {
       throw DomainValidationError.creatorNotParticipant
     }
+    guard !requiredParticipantIDs.isEmpty else {
+      throw DomainValidationError.eventHasNoRequiredParticipants
+    }
+    for requiredParticipantID in requiredParticipantIDs.sorted(
+      by: { $0.uuidString < $1.uuidString }
+    ) {
+      guard participantsByID[requiredParticipantID] != nil else {
+        throw DomainValidationError.requiredParticipantNotFound(
+          requiredParticipantID
+        )
+      }
+    }
+    guard requiredParticipantIDs.contains(creatorID) else {
+      throw DomainValidationError.creatorNotRequired
+    }
     guard participants.count(where: { $0.status == .attending }) <= capacity
     else {
       throw DomainValidationError.eventCapacityExceeded
+    }
+
+    if lifecycle == .cancelled {
+      guard waitlist.isEmpty else {
+        throw DomainValidationError.cancelledEventHasWaitlist
+      }
+      if let waitlistedParticipant = participants.first(where: {
+        $0.status == .waitlisted
+      }) {
+        throw DomainValidationError.cancelledEventHasWaitlistedParticipant(
+          waitlistedParticipant.userID
+        )
+      }
     }
 
     var waitlistParticipantIDs: Set<UUID> = []
@@ -254,11 +296,13 @@ struct Event: Identifiable, Hashable, Sendable {
     self.id = id
     self.groupID = groupID
     self.creatorID = creatorID
+    self.lifecycle = lifecycle
     self.title = title
     self.start = start
     self.end = end
     self.capacity = capacity
     self.participants = participants
+    self.requiredParticipantIDs = requiredParticipantIDs
     self.waitlist = waitlist
   }
 

@@ -52,7 +52,8 @@ final class DomainAndRuntimeTests: XCTestCase {
         capacity: 2,
         participants: [
           EventParticipant(userID: otherID, status: .pending),
-        ]
+        ],
+        requiredParticipantIDs: [creatorID]
       )
     ) {
       XCTAssertEqual($0 as? DomainValidationError, .creatorNotParticipant)
@@ -70,7 +71,8 @@ final class DomainAndRuntimeTests: XCTestCase {
         participants: [
           EventParticipant(userID: creatorID, status: .attending),
           EventParticipant(userID: otherID, status: .waitlisted),
-        ]
+        ],
+        requiredParticipantIDs: [creatorID]
       )
     ) {
       XCTAssertEqual(
@@ -93,6 +95,7 @@ final class DomainAndRuntimeTests: XCTestCase {
           EventParticipant(userID: creatorID, status: .attending),
           EventParticipant(userID: otherID, status: .pending),
         ],
+        requiredParticipantIDs: [creatorID],
         waitlist: [WaitlistEntry(participantID: missingParticipantID)]
       )
     ) {
@@ -115,6 +118,7 @@ final class DomainAndRuntimeTests: XCTestCase {
           EventParticipant(userID: creatorID, status: .attending),
           EventParticipant(userID: otherID, status: .waitlisted),
         ],
+        requiredParticipantIDs: [creatorID],
         waitlist: [
           WaitlistEntry(participantID: otherID),
           WaitlistEntry(participantID: otherID),
@@ -140,12 +144,148 @@ final class DomainAndRuntimeTests: XCTestCase {
           EventParticipant(userID: creatorID, status: .attending),
           EventParticipant(userID: otherID, status: .pending),
         ],
+        requiredParticipantIDs: [creatorID],
         waitlist: [WaitlistEntry(participantID: otherID)]
       )
     ) {
       XCTAssertEqual(
         $0 as? DomainValidationError,
         .waitlistStatusMismatch(otherID)
+      )
+    }
+  }
+
+  func testEventRequiresExactNonemptyRequiredParticipantSet() throws {
+    let creatorID = UUID()
+    let otherID = UUID()
+    let unknownID = UUID()
+    let start = MoyeobaTime.testReferenceDate
+    let end = start.addingTimeInterval(60 * 60)
+    let participants = [
+      EventParticipant(userID: creatorID, status: .attending),
+      EventParticipant(userID: otherID, status: .pending),
+    ]
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 1,
+        participants: participants,
+        requiredParticipantIDs: []
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .eventHasNoRequiredParticipants
+      )
+    }
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 1,
+        participants: participants,
+        requiredParticipantIDs: [creatorID, unknownID]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .requiredParticipantNotFound(unknownID)
+      )
+    }
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 1,
+        participants: participants,
+        requiredParticipantIDs: [otherID]
+      )
+    ) {
+      XCTAssertEqual($0 as? DomainValidationError, .creatorNotRequired)
+    }
+
+    let event = try Event(
+      id: UUID(),
+      groupID: UUID(),
+      creatorID: creatorID,
+      title: "Event",
+      start: start,
+      end: end,
+      capacity: 1,
+      participants: participants,
+      requiredParticipantIDs: [creatorID, otherID]
+    )
+
+    XCTAssertEqual(event.requiredParticipantIDs, [creatorID, otherID])
+    XCTAssertEqual(event.capacity, 1)
+  }
+
+  func testCancelledEventRejectsWaitlistState() {
+    let creatorID = UUID()
+    let otherID = UUID()
+    let start = MoyeobaTime.testReferenceDate
+    let end = start.addingTimeInterval(60 * 60)
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        lifecycle: .cancelled,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 1,
+        participants: [
+          EventParticipant(userID: creatorID, status: .attending),
+          EventParticipant(userID: otherID, status: .waitlisted),
+        ],
+        requiredParticipantIDs: [creatorID],
+        waitlist: [WaitlistEntry(participantID: otherID)]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .cancelledEventHasWaitlist
+      )
+    }
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        lifecycle: .cancelled,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 1,
+        participants: [
+          EventParticipant(userID: creatorID, status: .attending),
+          EventParticipant(userID: otherID, status: .waitlisted),
+        ],
+        requiredParticipantIDs: [creatorID]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .cancelledEventHasWaitlistedParticipant(otherID)
       )
     }
   }

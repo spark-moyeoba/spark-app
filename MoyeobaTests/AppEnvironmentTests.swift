@@ -71,6 +71,29 @@ final class AppEnvironmentTests: XCTestCase {
   }
 
   @MainActor
+  func testDemoInjectsSameClockIntoEventOperations() async throws {
+    let clock = AppClock.fixed(MoyeobaTime.testReferenceDate)
+    let environment = try AppEnvironment.demo(
+      scenario: DemoScenarios.standard,
+      clock: clock
+    )
+    let snapshot = try await environment.eventRepository.snapshot()
+    let event = try XCTUnwrap(snapshot.events.first)
+
+    let updated = try await environment.eventRepository.updateDetails(
+      for: event.id,
+      with: EventDetailsUpdateInput(
+        title: "동일 clock 검증",
+        capacity: event.capacity
+      ),
+      actingUserID: environment.catalog.currentUser.id
+    )
+
+    XCTAssertEqual(updated.title, "동일 clock 검증")
+    XCTAssertEqual(updated.requiredParticipantIDs, event.requiredParticipantIDs)
+  }
+
+  @MainActor
   func testNamedFixturesProduceExpectedRepositoryState() async throws {
     let emptyEnvironment = try AppEnvironment.demo(
       scenario: DemoScenarios.empty

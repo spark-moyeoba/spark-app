@@ -35,7 +35,8 @@ final class AppEnvironment {
     let eventRepository = try InMemoryEventRepository(
       currentUserID: currentUserID,
       events: scenario.events,
-      uuidGenerator: eventUUIDGenerator
+      uuidGenerator: eventUUIDGenerator,
+      clock: clock
     )
     return AppEnvironment(
       catalog: scenario.catalog,
