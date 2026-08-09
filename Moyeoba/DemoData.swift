@@ -69,11 +69,13 @@ enum DemoScenarios {
   static let noSchedulingCandidates =
     DemoDataFactory.makeNoSchedulingCandidatesScenario()
 
-  static let noSchedulingCandidateRange = DemoDataFactory.interval(
-    dayOffset: 1,
-    startHour: 9,
-    endHour: 18
-  )
+  static let noSchedulingCandidateRanges = (0..<3).map {
+    DemoDataFactory.interval(
+      dayOffset: $0,
+      startHour: 9,
+      endHour: 18
+    )
+  }
 
   static func standard(relativeTo referenceDate: Date) -> DemoScenario {
     DemoDataFactory.makeStandardScenario(relativeTo: referenceDate)
@@ -291,20 +293,25 @@ private enum DemoDataFactory {
 
   static func makeNoSchedulingCandidatesScenario() -> DemoScenario {
     checked {
-      let range = DemoScenarios.noSchedulingCandidateRange
+      let ranges = DemoScenarios.noSchedulingCandidateRanges
+      let scheduleIDs = [
+        scheduleID,
+        uuid("00000000-0000-4000-8000-000000000021"),
+        uuid("00000000-0000-4000-8000-000000000022"),
+      ]
       return DemoScenario(
         catalog: makeCatalog(),
-        schedules: [
+        schedules: try zip(scheduleIDs, ranges).map { id, range in
           try ScheduleBlock(
-            id: scheduleID,
+            id: id,
             ownerID: currentUserID,
             title: "종일 일정",
             start: range.start,
             end: range.end
-          ),
-        ],
+          )
+        },
         participantBusyIntervals: otherUserIDs.map {
-          ParticipantBusyIntervals(participantID: $0, intervals: [range])
+          ParticipantBusyIntervals(participantID: $0, intervals: ranges)
         },
         events: []
       )

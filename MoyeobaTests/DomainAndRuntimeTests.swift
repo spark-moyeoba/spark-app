@@ -218,8 +218,8 @@ final class DomainAndRuntimeTests: XCTestCase {
       [WaitlistEntry(participantID: DemoCatalog.standard.currentUser.id)]
     )
     XCTAssertEqual(
-      DemoScenarios.noSchedulingCandidates.schedules.first?.start,
-      DemoScenarios.noSchedulingCandidateRange.start
+      DemoScenarios.noSchedulingCandidates.schedules.map(\.start),
+      DemoScenarios.noSchedulingCandidateRanges.map(\.start)
     )
   }
 }

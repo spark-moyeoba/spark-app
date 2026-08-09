@@ -343,7 +343,7 @@ final class MoyeobaUITests: XCTestCase {
     tap(app.buttons["event.creation.show-all"], in: app)
 
     XCTAssertTrue(
-      app.navigationBars["전체 가능한 시간"]
+      app.navigationBars["전체 availability"]
         .waitForExistence(timeout: 5)
     )
     XCTAssertTrue(
@@ -390,7 +390,7 @@ final class MoyeobaUITests: XCTestCase {
 
     app.tabBars.buttons["홈"].tap()
     XCTAssertTrue(app.navigationBars["홈"].waitForExistence(timeout: 5))
-    let createdDate = app.buttons["home.date.2026-03-03"]
+    let createdDate = app.buttons["home.date.2026-03-02"]
     XCTAssertTrue(createdDate.waitForExistence(timeout: 5))
     createdDate.tap()
     XCTAssertTrue(createdDate.isSelected)

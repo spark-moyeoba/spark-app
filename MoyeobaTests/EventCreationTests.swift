@@ -1,9 +1,41 @@
 import Foundation
+import SchedulingEngine
 import XCTest
 
 @testable import Moyeoba
 
 final class EventCreationTests: XCTestCase {
+  @MainActor
+  func testNoCandidateDemoScenarioCoversDefaultThreeDayHorizon()
+    async throws
+  {
+    let clock = AppClock.fixed(MoyeobaTime.testReferenceDate)
+    let environment = try AppEnvironment.demo(
+      scenario: DemoScenarios.noSchedulingCandidates,
+      clock: clock
+    )
+    var draft = EventCreationModel.defaultDraft(
+      catalog: environment.catalog,
+      clock: clock
+    )
+    draft.title = "후보 없는 fixture"
+    let model = EventCreationModel(
+      draft: draft,
+      catalog: environment.catalog,
+      scheduleRepository: environment.scheduleRepository,
+      eventRepository: environment.eventRepository,
+      clock: clock
+    )
+
+    await model.findCandidates()
+
+    XCTAssertEqual(
+      model.phase,
+      .noCandidates([.requiredParticipantUnavailable])
+    )
+    XCTAssertFalse(model.timelineEvaluations.isEmpty)
+  }
+
   @MainActor
   func testInvalidDraftFailsBeforeAvailabilitySnapshot() async {
     var draft = validDraft()
@@ -16,7 +48,8 @@ final class EventCreationTests: XCTestCase {
       draft: draft,
       catalog: .standard,
       scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository
+      eventRepository: eventRepository,
+      clock: testClock
     )
 
     await model.findCandidates()
@@ -45,7 +78,8 @@ final class EventCreationTests: XCTestCase {
       draft: draft,
       catalog: .standard,
       scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository
+      eventRepository: eventRepository,
+      clock: testClock
     )
 
     await model.findCandidates()
@@ -81,38 +115,39 @@ final class EventCreationTests: XCTestCase {
       draft: sameDateDraft,
       catalog: .standard,
       creatorID: DemoCatalog.standard.currentUser.id,
-      scheduleSnapshot: scheduleSnapshot
+      scheduleSnapshot: scheduleSnapshot,
+      materialization: try materialization(for: sameDateDraft)
     )
 
     XCTAssertEqual(request.candidateRanges.count, 1)
     XCTAssertEqual(
       request.candidateRanges[0].interval.start,
-      sameDateDraft.candidateRanges[0].start
+      seoulDate(day: 2, hour: 9)
     )
     XCTAssertEqual(
       request.candidateRanges[0].interval.end,
-      sameDateDraft.candidateRanges[0].end
+      seoulDate(day: 2, hour: 10)
     )
 
     var crossingDraft = sameDateDraft
-    crossingDraft.candidateRanges = [
-      EventCandidateRangeDraft(
-        id: rangeID,
-        start: seoulDate(day: 2, hour: 23, minute: 30),
-        end: seoulDate(day: 3, hour: 0, minute: 30)
+    crossingDraft.schedulingScope.rangeOverrides = [
+      EventCandidateDayOverride(
+        day: seoulDate(day: 2, hour: 0),
+        ranges: [
+          EventCandidateRangeDraft(
+            id: rangeID,
+            start: seoulDate(day: 2, hour: 23, minute: 30),
+            end: seoulDate(day: 3, hour: 0, minute: 30)
+          )
+        ]
       )
     ]
     XCTAssertThrowsError(
-      try adapter.feasibilityRequest(
-        draft: crossingDraft,
-        catalog: .standard,
-        creatorID: DemoCatalog.standard.currentUser.id,
-        scheduleSnapshot: scheduleSnapshot
-      )
+      try materialization(for: crossingDraft)
     ) { error in
       XCTAssertEqual(
-        error as? EventCreationInputError,
-        .candidateRangeCrossesSeoulDate(rangeID)
+        error as? EventSchedulingScopeError,
+        .rangeOverrideCrossesSeoulDate(rangeID)
       )
     }
 
@@ -124,14 +159,17 @@ final class EventCreationTests: XCTestCase {
       draft: crossingDraft,
       catalog: .standard,
       scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository
+      eventRepository: eventRepository,
+      clock: testClock
     )
 
     await model.findCandidates()
 
     XCTAssertEqual(
       model.phase,
-      .failed(.input(.candidateRangeCrossesSeoulDate(rangeID)))
+      .failed(
+        .schedulingScope(.rangeOverrideCrossesSeoulDate(rangeID))
+      )
     )
     XCTAssertEqual(scheduleRepository.snapshotCallCount, 0)
   }
@@ -171,7 +209,10 @@ final class EventCreationTests: XCTestCase {
       var draft = weekdayDraft
       draft.avoidancePresets = [preset]
       let interval = try XCTUnwrap(
-        adapter.avoidanceIntervals(for: draft).onlyElement
+        adapter.avoidanceIntervals(
+          for: draft,
+          materialization: try materialization(for: draft)
+        ).onlyElement
       )
       XCTAssertEqual(interval.start, expectedStart, "Unexpected \(preset) start")
       XCTAssertEqual(interval.end, expectedEnd, "Unexpected \(preset) end")
@@ -182,7 +223,10 @@ final class EventCreationTests: XCTestCase {
       end: seoulDate(day: 7, hour: 20)
     )
     weekendDraft.avoidancePresets = Set(EventAvoidancePreset.allCases)
-    let weekendIntervals = adapter.avoidanceIntervals(for: weekendDraft)
+    let weekendIntervals = adapter.avoidanceIntervals(
+      for: weekendDraft,
+      materialization: try materialization(for: weekendDraft)
+    )
 
     XCTAssertEqual(
       weekendIntervals.map(\.start),
@@ -216,6 +260,302 @@ final class EventCreationTests: XCTestCase {
     XCTAssertEqual(EventSchedulingAdapter().localStartMinute(for: utcDate), 40)
   }
 
+  func testTodayIncludedPresetMaterializesExactSeoulDaysAndClipsToday()
+    throws
+  {
+    let materializer = EventSchedulingScopeMaterializer()
+    let now = seoulDate(day: 2, hour: 10, minute: 10)
+    let scope = materializer.defaultScope(capturedNow: now)
+
+    let result = try materializer.materialize(scope, evaluationNow: now)
+
+    XCTAssertEqual(scope.searchStartDay, seoulDate(day: 2, hour: 0))
+    XCTAssertEqual(
+      scope.latestCandidateEnd,
+      seoulDate(day: 4, hour: 18)
+    )
+    XCTAssertEqual(result.searchThroughDay, seoulDate(day: 4, hour: 0))
+    XCTAssertEqual(result.notBefore, seoulDate(day: 2, hour: 10, minute: 30))
+    XCTAssertEqual(result.candidateRanges.map(\.interval.start), [
+      seoulDate(day: 2, hour: 10, minute: 30),
+      seoulDate(day: 3, hour: 9),
+      seoulDate(day: 4, hour: 9),
+    ])
+    XCTAssertEqual(result.candidateRanges.map(\.interval.end), [
+      seoulDate(day: 2, hour: 18),
+      seoulDate(day: 3, hour: 18),
+      seoulDate(day: 4, hour: 18),
+    ])
+    XCTAssertEqual(
+      result.candidateRanges.map(\.id),
+      try materializer.materialize(scope, evaluationNow: now)
+        .candidateRanges.map(\.id)
+    )
+  }
+
+  func testNotBeforeHandlesExactAndJustAfterBoundariesNearDayEnd()
+    throws
+  {
+    let materializer = EventSchedulingScopeMaterializer()
+    XCTAssertEqual(
+      materializer.ceilTo30Minutes(seoulDate(day: 2, hour: 8, minute: 59)),
+      seoulDate(day: 2, hour: 9)
+    )
+    XCTAssertEqual(
+      materializer.ceilTo30Minutes(seoulDate(day: 2, hour: 17, minute: 30)),
+      seoulDate(day: 2, hour: 17, minute: 30)
+    )
+    XCTAssertEqual(
+      materializer.ceilTo30Minutes(
+        seoulDate(day: 2, hour: 17, minute: 30).addingTimeInterval(1)
+      ),
+      seoulDate(day: 2, hour: 18)
+    )
+
+    let exactNow = seoulDate(day: 2, hour: 17, minute: 30)
+    let scope = materializer.defaultScope(capturedNow: exactNow)
+    let exact = try materializer.materialize(scope, evaluationNow: exactNow)
+    XCTAssertEqual(
+      exact.candidateRanges.first?.interval,
+      SchedulingInterval(
+        start: seoulDate(day: 2, hour: 17, minute: 30),
+        end: seoulDate(day: 2, hour: 18)
+      )
+    )
+
+    let justAfter = try materializer.materialize(
+      scope,
+      evaluationNow: exactNow.addingTimeInterval(1)
+    )
+    XCTAssertFalse(
+      justAfter.candidateRanges.contains(where: {
+        MoyeobaTime.seoulCalendar().isDate(
+          $0.interval.start,
+          inSameDayAs: exactNow
+        )
+      })
+    )
+    XCTAssertEqual(justAfter.candidateRanges.count, 2)
+  }
+
+  func testPresetUsesCalendarDaysAcrossWeekendYearAndLeapBoundaries()
+    throws
+  {
+    let materializer = EventSchedulingScopeMaterializer()
+    let yearEnd = seoulDate(
+      year: 2027,
+      month: 12,
+      day: 31,
+      hour: 8
+    )
+    let yearResult = try materializer.materialize(
+      materializer.defaultScope(capturedNow: yearEnd),
+      evaluationNow: yearEnd
+    )
+    XCTAssertEqual(yearResult.candidateRanges.map(\.interval.start), [
+      seoulDate(year: 2027, month: 12, day: 31, hour: 9),
+      seoulDate(year: 2028, month: 1, day: 1, hour: 9),
+      seoulDate(year: 2028, month: 1, day: 2, hour: 9),
+    ])
+
+    let leapReference = seoulDate(
+      year: 2028,
+      month: 2,
+      day: 28,
+      hour: 8
+    )
+    let leapResult = try materializer.materialize(
+      materializer.defaultScope(capturedNow: leapReference),
+      evaluationNow: leapReference
+    )
+    XCTAssertEqual(leapResult.candidateRanges.map(\.interval.start), [
+      seoulDate(year: 2028, month: 2, day: 28, hour: 9),
+      seoulDate(year: 2028, month: 2, day: 29, hour: 9),
+      seoulDate(year: 2028, month: 3, day: 1, hour: 9),
+    ])
+  }
+
+  func testExactMidnightCapIsExclusiveDayBoundaryAndFourteenDayLimit()
+    throws
+  {
+    let materializer = EventSchedulingScopeMaterializer()
+    let startDay = seoulDate(day: 2, hour: 0)
+    var scope = EventSchedulingScope(
+      searchStartDay: startDay,
+      preset: .custom,
+      latestCandidateEnd: seoulDate(day: 4, hour: 0),
+      rangeOverrides: [],
+      availabilityOverrides: []
+    )
+
+    let result = try materializer.materialize(
+      scope,
+      evaluationNow: seoulDate(day: 2, hour: 8)
+    )
+    XCTAssertEqual(result.searchThroughDay, seoulDate(day: 3, hour: 0))
+    XCTAssertEqual(result.candidateRanges.count, 2)
+
+    scope.latestCandidateEnd = materializer.maximumCustomLatestCandidateEnd(
+      searchStartDay: startDay
+    )
+    XCTAssertEqual(
+      try materializer.materialize(
+        scope,
+        evaluationNow: seoulDate(day: 2, hour: 8)
+      ).candidateRanges.count,
+      14
+    )
+
+    scope.latestCandidateEnd = scope.latestCandidateEnd.addingTimeInterval(1)
+    XCTAssertThrowsError(
+      try materializer.materialize(
+        scope,
+        evaluationNow: seoulDate(day: 2, hour: 8)
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? EventSchedulingScopeError,
+        .searchHorizonExceedsMaximumDays
+      )
+    }
+  }
+
+  func testRangeOverridesMergeCanonicallyAndKeepDeterministicSourceID()
+    throws
+  {
+    let materializer = EventSchedulingScopeMaterializer()
+    let day = seoulDate(day: 2, hour: 0)
+    let ranges = [
+      EventCandidateRangeDraft(
+        id: uuid(890),
+        start: seoulDate(day: 2, hour: 11),
+        end: seoulDate(day: 2, hour: 12)
+      ),
+      EventCandidateRangeDraft(
+        id: uuid(891),
+        start: seoulDate(day: 2, hour: 9),
+        end: seoulDate(day: 2, hour: 10)
+      ),
+      EventCandidateRangeDraft(
+        id: uuid(892),
+        start: seoulDate(day: 2, hour: 10),
+        end: seoulDate(day: 2, hour: 11, minute: 30)
+      ),
+    ]
+    var scope = EventSchedulingScope(
+      searchStartDay: day,
+      preset: .custom,
+      latestCandidateEnd: seoulDate(day: 2, hour: 18),
+      rangeOverrides: [EventCandidateDayOverride(day: day, ranges: ranges)],
+      availabilityOverrides: []
+    )
+
+    let first = try materializer.materialize(
+      scope,
+      evaluationNow: seoulDate(day: 2, hour: 8)
+    )
+    XCTAssertEqual(first.candidateRanges.count, 1)
+    XCTAssertEqual(
+      first.candidateRanges[0].interval,
+      SchedulingInterval(
+        start: seoulDate(day: 2, hour: 9),
+        end: seoulDate(day: 2, hour: 12)
+      )
+    )
+
+    scope.rangeOverrides[0].ranges.reverse()
+    let reordered = try materializer.materialize(
+      scope,
+      evaluationNow: seoulDate(day: 2, hour: 8)
+    )
+    XCTAssertEqual(reordered.candidateRanges[0].id, first.candidateRanges[0].id)
+  }
+
+  func testRefreshingAtMidnightDoesNotExtendCustomCapAndPrunesPastState()
+    throws
+  {
+    let materializer = EventSchedulingScopeMaterializer()
+    let oldDay = seoulDate(day: 2, hour: 0)
+    let newDay = seoulDate(day: 3, hour: 0)
+    var scope = EventSchedulingScope(
+      searchStartDay: oldDay,
+      preset: .custom,
+      latestCandidateEnd: seoulDate(day: 5, hour: 17, minute: 10),
+      rangeOverrides: [
+        EventCandidateDayOverride(day: oldDay, ranges: []),
+        EventCandidateDayOverride(day: newDay, ranges: []),
+      ],
+      availabilityOverrides: [
+        EventAvailabilityOverride(
+          cellStart: seoulDate(day: 2, hour: 10),
+          status: .unavailable
+        ),
+        EventAvailabilityOverride(
+          cellStart: seoulDate(day: 3, hour: 10),
+          status: .available
+        ),
+      ]
+    )
+
+    scope = materializer.refreshingForToday(
+      scope,
+      now: seoulDate(day: 3, hour: 0, minute: 1)
+    )
+
+    XCTAssertEqual(scope.searchStartDay, newDay)
+    XCTAssertEqual(
+      scope.latestCandidateEnd,
+      seoulDate(day: 5, hour: 17, minute: 10)
+    )
+    XCTAssertEqual(scope.rangeOverrides.map(\.day), [newDay])
+    XCTAssertEqual(
+      scope.availabilityOverrides.map(\.cellStart),
+      []
+    )
+  }
+
+  func testRangeChangePrunesAvailabilityOverridesOutsideMaterializedScope() {
+    let materializer = EventSchedulingScopeMaterializer()
+    let day = seoulDate(day: 2, hour: 0)
+    let scope = EventSchedulingScope(
+      searchStartDay: day,
+      preset: .custom,
+      latestCandidateEnd: seoulDate(day: 2, hour: 18),
+      rangeOverrides: [
+        EventCandidateDayOverride(
+          day: day,
+          ranges: [
+            EventCandidateRangeDraft(
+              id: uuid(893),
+              start: seoulDate(day: 2, hour: 9),
+              end: seoulDate(day: 2, hour: 12)
+            )
+          ]
+        )
+      ],
+      availabilityOverrides: [
+        EventAvailabilityOverride(
+          cellStart: seoulDate(day: 2, hour: 10),
+          status: .available
+        ),
+        EventAvailabilityOverride(
+          cellStart: seoulDate(day: 2, hour: 13),
+          status: .unavailable
+        ),
+      ]
+    )
+
+    let pruned = materializer.pruningOutOfScopeValues(
+      scope,
+      evaluationNow: seoulDate(day: 2, hour: 8)
+    )
+
+    XCTAssertEqual(
+      pruned.availabilityOverrides.map(\.cellStart),
+      [seoulDate(day: 2, hour: 10)]
+    )
+  }
+
   @MainActor
   func testSchedulingEngineReportsDurationAndAlignmentBoundaries()
     async
@@ -230,7 +570,8 @@ final class EventCreationTests: XCTestCase {
       draft: durationDraft,
       catalog: .standard,
       scheduleRepository: durationScheduleRepository,
-      eventRepository: durationEventRepository
+      eventRepository: durationEventRepository,
+      clock: testClock
     )
 
     await durationModel.findCandidates()
@@ -255,7 +596,8 @@ final class EventCreationTests: XCTestCase {
       draft: alignmentDraft,
       catalog: .standard,
       scheduleRepository: alignmentScheduleRepository,
-      eventRepository: alignmentEventRepository
+      eventRepository: alignmentEventRepository,
+      clock: testClock
     )
 
     await alignmentModel.findCandidates()
@@ -263,12 +605,10 @@ final class EventCreationTests: XCTestCase {
     XCTAssertEqual(
       alignmentModel.phase,
       .failed(
-        .scheduling(
-          .unalignedCandidateRange(id: rangeID.uuidString.lowercased())
-        )
+        .schedulingScope(.unalignedRangeOverride(rangeID))
       )
     )
-    XCTAssertEqual(alignmentScheduleRepository.snapshotCallCount, 1)
+    XCTAssertEqual(alignmentScheduleRepository.snapshotCallCount, 0)
     XCTAssertEqual(durationEventRepository.createCallCount, 0)
     XCTAssertEqual(alignmentEventRepository.createCallCount, 0)
   }
@@ -290,7 +630,8 @@ final class EventCreationTests: XCTestCase {
       draft: draft,
       catalog: .standard,
       scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository
+      eventRepository: eventRepository,
+      clock: testClock
     )
 
     await model.findCandidates()
@@ -353,7 +694,8 @@ final class EventCreationTests: XCTestCase {
       draft: draft,
       catalog: .standard,
       scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository
+      eventRepository: eventRepository,
+      clock: testClock
     )
 
     await model.findCandidates()
@@ -368,6 +710,184 @@ final class EventCreationTests: XCTestCase {
   }
 
   @MainActor
+  func testNoSelectableCandidateStillPreservesTimelineEvaluations()
+    async throws
+  {
+    var draft = validDraft(
+      start: seoulDate(day: 2, hour: 9),
+      end: seoulDate(day: 2, hour: 11),
+      durationMinutes: 30
+    )
+    let guestID = try XCTUnwrap(
+      draft.participantIDs.first(where: {
+        $0 != DemoCatalog.standard.currentUser.id
+      })
+    )
+    draft.requiredParticipantIDs.insert(guestID)
+    let busyInterval = try BusyInterval(
+      start: seoulDate(day: 2, hour: 8),
+      end: seoulDate(day: 2, hour: 12)
+    )
+    let scheduleRepository = EventCreationScheduleRepositorySpy(
+      snapshot: snapshot(
+        for: draft.participantIDs,
+        busyIntervalsByParticipantID: [guestID: [busyInterval]]
+      )
+    )
+    let model = EventCreationModel(
+      draft: draft,
+      catalog: .standard,
+      scheduleRepository: scheduleRepository,
+      eventRepository: EventCreationEventRepositorySpy(),
+      clock: testClock
+    )
+
+    await model.findCandidates()
+
+    XCTAssertEqual(
+      model.phase,
+      .noCandidates([.requiredParticipantUnavailable])
+    )
+    XCTAssertFalse(model.timelineEvaluations.isEmpty)
+    XCTAssertTrue(model.timelineEvaluations.allSatisfy { !$0.isSelectable })
+    XCTAssertTrue(model.allCandidates.isEmpty)
+  }
+
+  @MainActor
+  func testClockBoundaryInvalidatesRecommendationAndSelection()
+    async throws
+  {
+    let now = MutableTestNow(seoulDate(day: 2, hour: 8))
+    let draft = validDraft()
+    let model = EventCreationModel(
+      draft: draft,
+      catalog: .standard,
+      scheduleRepository: EventCreationScheduleRepositorySpy(
+        snapshot: snapshot(for: draft.participantIDs)
+      ),
+      eventRepository: EventCreationEventRepositorySpy(),
+      clock: now.clock
+    )
+
+    await model.findCandidates()
+    model.selectCandidate(try XCTUnwrap(model.allCandidates.first))
+    XCTAssertNotNil(model.selectedCandidate)
+
+    now.set(seoulDate(day: 2, hour: 8).addingTimeInterval(1))
+    model.refreshClockState()
+
+    XCTAssertEqual(model.phase, .editing)
+    XCTAssertNil(model.recommendationResult)
+    XCTAssertTrue(model.timelineEvaluations.isEmpty)
+    XCTAssertNil(model.selectedCandidate)
+  }
+
+  @MainActor
+  func testActiveRecommendationClockTaskInvalidatesAtNextSlotBoundary()
+    async
+  {
+    let clock = ManualTestClock(seoulDate(day: 2, hour: 8))
+    let draft = validDraft()
+    let model = EventCreationModel(
+      draft: draft,
+      catalog: .standard,
+      scheduleRepository: EventCreationScheduleRepositorySpy(
+        snapshot: snapshot(for: draft.participantIDs)
+      ),
+      eventRepository: EventCreationEventRepositorySpy(),
+      clock: clock.clock
+    )
+    await model.findCandidates()
+    XCTAssertEqual(model.phase, .recommendations)
+
+    model.recommendationScreenDidAppear()
+    await clock.waitUntilSleeping()
+    clock.set(seoulDate(day: 2, hour: 8, minute: 30))
+    for _ in 0..<5 {
+      await Task.yield()
+    }
+
+    XCTAssertEqual(model.phase, .editing)
+    XCTAssertNil(model.recommendationResult)
+    XCTAssertTrue(model.timelineEvaluations.isEmpty)
+  }
+
+  @MainActor
+  func testConfirmGuardRejectsCandidateThatHasBecomePastWithoutSaving()
+    async throws
+  {
+    let now = MutableTestNow(seoulDate(day: 2, hour: 8))
+    let draft = validDraft(
+      start: seoulDate(day: 2, hour: 9),
+      end: seoulDate(day: 2, hour: 10),
+      durationMinutes: 30
+    )
+    let eventRepository = EventCreationEventRepositorySpy()
+    let model = EventCreationModel(
+      draft: draft,
+      catalog: .standard,
+      scheduleRepository: EventCreationScheduleRepositorySpy(
+        snapshot: snapshot(for: draft.participantIDs)
+      ),
+      eventRepository: eventRepository,
+      clock: now.clock
+    )
+
+    await model.findCandidates()
+    model.selectCandidate(try XCTUnwrap(model.allCandidates.first))
+    now.set(seoulDate(day: 2, hour: 9).addingTimeInterval(1))
+
+    let created = await model.createSelectedEvent()
+
+    XCTAssertNil(created)
+    XCTAssertEqual(eventRepository.createCallCount, 0)
+    XCTAssertEqual(model.phase, .editing)
+    XCTAssertNil(model.selectedCandidate)
+  }
+
+  @MainActor
+  func testExpiredSearchStartRequiresExplicitContinueAndPreservesOtherInput()
+    async
+  {
+    let now = MutableTestNow(seoulDate(day: 3, hour: 0, minute: 1))
+    var draft = validDraft()
+    draft.title = "자정 뒤에도 보존"
+    draft.schedulingScope.preset = .todayIncludedThreeDays
+    let originalParticipants = draft.participantIDs
+    let scheduleRepository = EventCreationScheduleRepositorySpy(
+      snapshot: snapshot(for: draft.participantIDs)
+    )
+    let model = EventCreationModel(
+      draft: draft,
+      catalog: .standard,
+      scheduleRepository: scheduleRepository,
+      eventRepository: EventCreationEventRepositorySpy(),
+      clock: now.clock
+    )
+
+    await model.findCandidates()
+
+    XCTAssertEqual(
+      model.phase,
+      .failed(.schedulingScope(.searchStartDayExpired))
+    )
+    XCTAssertEqual(scheduleRepository.snapshotCallCount, 0)
+
+    model.continueWithToday()
+
+    XCTAssertEqual(model.draft.title, "자정 뒤에도 보존")
+    XCTAssertEqual(model.draft.participantIDs, originalParticipants)
+    XCTAssertEqual(
+      model.draft.schedulingScope.searchStartDay,
+      seoulDate(day: 3, hour: 0)
+    )
+    XCTAssertEqual(
+      model.draft.schedulingScope.latestCandidateEnd,
+      seoulDate(day: 5, hour: 18)
+    )
+  }
+
+  @MainActor
   func testAbandonedRecommendationNeverCreatesEvent() async throws {
     let draft = validDraft()
     let scheduleRepository = EventCreationScheduleRepositorySpy(
@@ -378,7 +898,8 @@ final class EventCreationTests: XCTestCase {
       draft: draft,
       catalog: .standard,
       scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository
+      eventRepository: eventRepository,
+      clock: testClock
     )
 
     await model.findCandidates()
@@ -415,7 +936,8 @@ final class EventCreationTests: XCTestCase {
       draft: draft,
       catalog: catalog,
       scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository
+      eventRepository: eventRepository,
+      clock: testClock
     )
 
     await model.findCandidates()
@@ -476,7 +998,8 @@ final class EventCreationTests: XCTestCase {
       draft: draft,
       catalog: .standard,
       scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository
+      eventRepository: eventRepository,
+      clock: testClock
     )
 
     await model.findCandidates()
@@ -509,23 +1032,53 @@ final class EventCreationTests: XCTestCase {
   ) -> EventCreationDraft {
     let catalog = DemoCatalog.standard
     let participantIDs = catalog.groups[0].memberIDs
+    let rangeStart = start ?? seoulDate(day: 2, hour: 9)
+    let rangeEnd = end ?? seoulDate(day: 2, hour: 12)
+    let searchStartDay = MoyeobaTime.seoulCalendar().startOfDay(
+      for: rangeStart
+    )
     return EventCreationDraft(
       title: "  새 모임  ",
       groupID: catalog.groups[0].id,
       participantIDs: participantIDs,
       requiredParticipantIDs: [catalog.currentUser.id],
-      candidateRanges: [
-        EventCandidateRangeDraft(
-          id: rangeID ?? uuid(800),
-          start: start ?? seoulDate(day: 2, hour: 9),
-          end: end ?? seoulDate(day: 2, hour: 12)
-        )
-      ],
+      schedulingScope: EventSchedulingScope(
+        searchStartDay: searchStartDay,
+        preset: .custom,
+        latestCandidateEnd: rangeEnd,
+        rangeOverrides: [
+          EventCandidateDayOverride(
+            day: searchStartDay,
+            ranges: [
+              EventCandidateRangeDraft(
+                id: rangeID ?? uuid(800),
+                start: rangeStart,
+                end: rangeEnd
+              )
+            ]
+          )
+        ],
+        availabilityOverrides: []
+      ),
       durationMinutes: durationMinutes,
       capacity: participantIDs.count,
       minimumParticipants: 2,
       avoidancePresets: [],
       timeOrdering: .standard
+    )
+  }
+
+  private var testClock: AppClock {
+    .fixed(seoulDate(day: 2, hour: 8))
+  }
+
+  private func materialization(
+    for draft: EventCreationDraft,
+    evaluationNow: Date? = nil
+  ) throws -> EventSchedulingMaterialization {
+    try EventSchedulingScopeMaterializer().materialize(
+      draft.schedulingScope,
+      evaluationNow: evaluationNow ?? seoulDate(day: 2, hour: 8)
     )
   }
 
@@ -546,6 +1099,8 @@ final class EventCreationTests: XCTestCase {
   }
 
   private func seoulDate(
+    year: Int = 2026,
+    month: Int = 3,
     day: Int,
     hour: Int,
     minute: Int = 0
@@ -554,8 +1109,8 @@ final class EventCreationTests: XCTestCase {
     return calendar.date(
       from: DateComponents(
         timeZone: calendar.timeZone,
-        year: 2026,
-        month: 3,
+        year: year,
+        month: month,
         day: day,
         hour: hour,
         minute: minute
@@ -582,6 +1137,97 @@ extension Collection {
 private enum EventCreationTestError: Error {
   case saveFailed
   case unsupported
+}
+
+private final class MutableTestNow: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: Date
+
+  init(_ value: Date) {
+    self.value = value
+  }
+
+  var clock: AppClock {
+    AppClock.custom(
+      now: { [self] in current() },
+      sleepUntil: { _ in
+        try await Task.sleep(nanoseconds: .max)
+      }
+    )
+  }
+
+  func set(_ value: Date) {
+    lock.withLock {
+      self.value = value
+    }
+  }
+
+  private func current() -> Date {
+    lock.withLock { value }
+  }
+}
+
+private final class ManualTestClock: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: Date
+  private var sleepers: [(
+    deadline: Date,
+    continuation: CheckedContinuation<Void, Never>
+  )] = []
+  private var sleepWaiters: [CheckedContinuation<Void, Never>] = []
+
+  init(_ value: Date) {
+    self.value = value
+  }
+
+  var clock: AppClock {
+    AppClock.custom(
+      now: { [self] in current() },
+      sleepUntil: { [self] deadline in
+        await sleep(until: deadline)
+      }
+    )
+  }
+
+  func set(_ value: Date) {
+    let continuations: [CheckedContinuation<Void, Never>] = lock.withLock {
+      self.value = value
+      let ready = sleepers.filter { $0.deadline <= value }
+      sleepers.removeAll { $0.deadline <= value }
+      return ready.map(\.continuation)
+    }
+    continuations.forEach { $0.resume() }
+  }
+
+  func waitUntilSleeping() async {
+    let alreadySleeping = lock.withLock { !sleepers.isEmpty }
+    guard !alreadySleeping else { return }
+    await withCheckedContinuation { continuation in
+      lock.withLock {
+        sleepWaiters.append(continuation)
+      }
+    }
+  }
+
+  private func sleep(until deadline: Date) async {
+    await withCheckedContinuation { continuation in
+      let waiters: [CheckedContinuation<Void, Never>] = lock.withLock {
+        guard value < deadline else {
+          continuation.resume()
+          return []
+        }
+        sleepers.append((deadline, continuation))
+        let waiters = sleepWaiters
+        sleepWaiters.removeAll()
+        return waiters
+      }
+      waiters.forEach { $0.resume() }
+    }
+  }
+
+  private func current() -> Date {
+    lock.withLock { value }
+  }
 }
 
 @MainActor

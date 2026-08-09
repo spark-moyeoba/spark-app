@@ -101,11 +101,13 @@ final class FeasibilityTests: XCTestCase {
       busy: [availability("host", [interval(9, 0, 12, 0)])]
     )
 
+    let result = try engine.feasibleCandidates(for: request)
+
+    XCTAssertTrue(result.selectableCandidates.isEmpty)
+    XCTAssertEqual(result.evaluations.count, 1)
     XCTAssertEqual(
-      try engine.feasibleCandidates(for: request),
-      .noCandidates(
-        reasons: [.candidateRangeTooShort, .requiredParticipantUnavailable]
-      )
+      result.noCandidateReasons,
+      [.candidateRangeTooShort, .requiredParticipantUnavailable]
     )
   }
 
@@ -118,10 +120,11 @@ final class FeasibilityTests: XCTestCase {
       busy: [availability("host")]
     )
 
-    XCTAssertEqual(
-      try engine.feasibleCandidates(for: request),
-      .noCandidates(reasons: [.noCandidateRanges])
-    )
+    let result = try engine.feasibleCandidates(for: request)
+
+    XCTAssertTrue(result.evaluations.isEmpty)
+    XCTAssertTrue(result.selectableCandidates.isEmpty)
+    XCTAssertEqual(result.noCandidateReasons, [.noCandidateRanges])
   }
 
   func testRejectsInvalidDuration() {
@@ -259,10 +262,182 @@ final class FeasibilityTests: XCTestCase {
       )
     )
 
-    guard case .candidates(let candidates) = result else {
-      return XCTFail("Expected candidates")
-    }
+    let candidates = result.selectableCandidates
     XCTAssertFalse(candidates.isEmpty)
+  }
+
+  func testLatestCandidateEndIsAGlobalInclusiveCap() throws {
+    let request = makeRequest(
+      ranges: [
+        range("first", 9, 0, 11, 0),
+        range("second", 12, 0, 14, 0),
+      ],
+      latestCandidateEnd: date(12, 30),
+      durationMinutes: 30,
+      participants: ["host"],
+      required: ["host"],
+      busy: [availability("host")]
+    )
+
+    let result = try engine.feasibleCandidates(for: request)
+
+    XCTAssertEqual(result.evaluations.map(\.interval.end), [
+      date(9, 30), date(10, 0), date(10, 30), date(11, 0), date(12, 30),
+    ])
+    XCTAssertTrue(
+      result.evaluations.allSatisfy { $0.interval.end <= date(12, 30) }
+    )
+  }
+
+  func testUnalignedLatestCandidateEndAllowsOnlyEarlierAlignedEnd() throws {
+    let result = try engine.feasibleCandidates(
+      for: makeRequest(
+        ranges: [range("day", 9, 0, 11, 0)],
+        latestCandidateEnd: date(10, 10),
+        durationMinutes: 30,
+        participants: ["host"],
+        required: ["host"],
+        busy: [availability("host")]
+      )
+    )
+
+    XCTAssertEqual(result.evaluations.map(\.interval.end), [
+      date(9, 30), date(10, 0),
+    ])
+  }
+
+  func testDistinguishesRangeTooShortFromSearchHorizonTooShort() throws {
+    let result = try engine.feasibleCandidates(
+      for: makeRequest(
+        ranges: [
+          range("short", 8, 0, 8, 30),
+          range("capped", 9, 0, 11, 0),
+        ],
+        latestCandidateEnd: date(9, 30),
+        durationMinutes: 60,
+        participants: ["host"],
+        required: ["host"],
+        busy: [availability("host")]
+      )
+    )
+
+    XCTAssertTrue(result.evaluations.isEmpty)
+    XCTAssertEqual(
+      result.noCandidateReasons,
+      [.candidateRangeTooShort, .searchHorizonTooShort]
+    )
+  }
+
+  func testPreservesRequiredUnavailableEvaluationsForTimeline() throws {
+    let result = try engine.feasibleCandidates(
+      for: makeRequest(
+        ranges: [range("day", 9, 0, 10, 0)],
+        latestCandidateEnd: date(10, 0),
+        durationMinutes: 30,
+        participants: ["host", "guest"],
+        required: ["host", "guest"],
+        busy: [
+          availability("host"),
+          availability("guest", [interval(8, 0, 11, 0)]),
+        ]
+      )
+    )
+
+    XCTAssertEqual(result.evaluations.count, 2)
+    XCTAssertTrue(result.selectableCandidates.isEmpty)
+    XCTAssertTrue(result.evaluations.allSatisfy { !$0.isSelectable })
+    XCTAssertEqual(
+      result.evaluations.map(\.unavailableRequiredParticipantIDs),
+      [["guest"], ["guest"]]
+    )
+    XCTAssertEqual(
+      result.noCandidateReasons,
+      [.requiredParticipantUnavailable]
+    )
+  }
+
+  func testCurrentUserCellOverridesApplyAfterAutomaticBuffer() throws {
+    let request = makeRequest(
+      ranges: [range("day", 9, 0, 11, 0)],
+      latestCandidateEnd: date(11, 0),
+      durationMinutes: 30,
+      participants: ["host"],
+      required: ["host"],
+      busy: [availability("host", [interval(10, 0, 10, 30)])],
+      overrides: ParticipantAvailabilityOverrides(
+        participantID: "host",
+        cells: [
+          AvailabilityOverrideCell(start: date(9, 30), status: .available),
+          AvailabilityOverrideCell(start: date(10, 0), status: .available),
+          AvailabilityOverrideCell(start: date(10, 30), status: .unavailable),
+        ]
+      )
+    )
+
+    let result = try engine.feasibleCandidates(for: request)
+
+    XCTAssertEqual(result.selectableCandidates.map(\.interval.start), [
+      date(9, 0), date(9, 30), date(10, 0),
+    ])
+    XCTAssertFalse(
+      result.evaluations.first(where: { $0.interval.start == date(10, 30) })!
+        .isSelectable
+    )
+  }
+
+  func testAvailableOverrideMasksOnlyItsOwnCellForLongCandidate() throws {
+    let result = try engine.feasibleCandidates(
+      for: makeRequest(
+        ranges: [range("day", 9, 30, 10, 30)],
+        latestCandidateEnd: date(10, 30),
+        durationMinutes: 60,
+        participants: ["host"],
+        required: ["host"],
+        busy: [availability("host", [interval(10, 0, 10, 30)])],
+        overrides: ParticipantAvailabilityOverrides(
+          participantID: "host",
+          cells: [
+            AvailabilityOverrideCell(start: date(9, 30), status: .available)
+          ]
+        )
+      )
+    )
+
+    XCTAssertTrue(result.selectableCandidates.isEmpty)
+  }
+
+  func testRejectsInvalidLatestCandidateEndAndOverrideCells() {
+    var request = makeRequest(
+      ranges: [range("day", 9, 0, 10, 0)],
+      latestCandidateEnd: Date(timeIntervalSinceReferenceDate: .infinity),
+      durationMinutes: 30,
+      participants: ["host"],
+      required: [],
+      busy: [availability("host")]
+    )
+    XCTAssertThrowsError(try engine.feasibleCandidates(for: request)) {
+      XCTAssertEqual($0 as? SchedulingInputError, .invalidLatestCandidateEnd)
+    }
+
+    request = makeRequest(
+      ranges: [range("day", 9, 0, 10, 0)],
+      durationMinutes: 30,
+      participants: ["host"],
+      required: [],
+      busy: [availability("host")],
+      overrides: ParticipantAvailabilityOverrides(
+        participantID: "host",
+        cells: [
+          AvailabilityOverrideCell(start: date(9, 10), status: .available)
+        ]
+      )
+    )
+    XCTAssertThrowsError(try engine.feasibleCandidates(for: request)) {
+      XCTAssertEqual(
+        $0 as? SchedulingInputError,
+        .unalignedAvailabilityOverrideCell(index: 0)
+      )
+    }
   }
 
   func testRejectsInvalidBusyInterval() {
@@ -361,17 +536,21 @@ final class FeasibilityTests: XCTestCase {
 
   private func makeRequest(
     ranges: [CandidateRange],
+    latestCandidateEnd: Date = .distantFuture,
     durationMinutes: Int,
     participants: [String],
     required: Set<String>,
-    busy: [ParticipantAvailability]
+    busy: [ParticipantAvailability],
+    overrides: ParticipantAvailabilityOverrides? = nil
   ) -> FeasibilityRequest {
     FeasibilityRequest(
       candidateRanges: ranges,
+      latestCandidateEnd: latestCandidateEnd,
       durationMinutes: durationMinutes,
       participantIDs: participants,
       requiredParticipantIDs: required,
-      availabilities: busy
+      availabilities: busy,
+      currentUserAvailabilityOverrides: overrides
     )
   }
 
@@ -421,9 +600,6 @@ final class FeasibilityTests: XCTestCase {
 
 private extension FeasibilityResult {
   var candidates: [FeasibleCandidate]? {
-    guard case let .candidates(candidates) = self else {
-      return nil
-    }
-    return candidates
+    selectableCandidates.isEmpty ? nil : selectableCandidates
   }
 }

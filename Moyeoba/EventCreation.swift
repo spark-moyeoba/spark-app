@@ -2,12 +2,6 @@ import Foundation
 import Observation
 import SchedulingEngine
 
-struct EventCandidateRangeDraft: Identifiable, Hashable, Sendable {
-  let id: UUID
-  var start: Date
-  var end: Date
-}
-
 enum EventAvoidancePreset: String, CaseIterable, Hashable, Sendable {
   case lunch
   case dinner
@@ -37,7 +31,7 @@ struct EventCreationDraft: Hashable, Sendable {
   var groupID: UUID
   var participantIDs: [UUID]
   var requiredParticipantIDs: Set<UUID>
-  var candidateRanges: [EventCandidateRangeDraft]
+  var schedulingScope: EventSchedulingScope
   var durationMinutes: Int
   var capacity: Int
   var minimumParticipants: Int
@@ -66,6 +60,7 @@ enum EventCreationInputError: Error, Equatable, Sendable {
 
 enum EventCreationFailure: Error, Equatable, Sendable {
   case input(EventCreationInputError)
+  case schedulingScope(EventSchedulingScopeError)
   case scheduling(SchedulingInputError)
   case availabilityUnavailable
   case creationUnavailable
@@ -92,7 +87,8 @@ struct EventSchedulingAdapter: Sendable {
     draft: EventCreationDraft,
     catalog: DemoCatalog,
     creatorID: UUID,
-    scheduleSnapshot: ScheduleSnapshot
+    scheduleSnapshot: ScheduleSnapshot,
+    materialization: EventSchedulingMaterialization
   ) throws -> FeasibilityRequest {
     try validateDraft(draft, catalog: catalog, creatorID: creatorID)
     let participantIDs = orderedParticipantIDs(
@@ -100,19 +96,6 @@ struct EventSchedulingAdapter: Sendable {
       catalog: catalog,
       creatorID: creatorID
     )
-
-    let candidateRanges = try draft.candidateRanges.map { range in
-      try validateSeoulInterval(
-        start: range.start,
-        end: range.end,
-        invalidError: .invalidCandidateRange(range.id),
-        crossingError: .candidateRangeCrossesSeoulDate(range.id)
-      )
-      return CandidateRange(
-        id: range.id.uuidString.lowercased(),
-        interval: SchedulingInterval(start: range.start, end: range.end)
-      )
-    }
 
     let availabilities = scheduleSnapshot.participantBusyIntervals.map {
       participantAvailability in
@@ -125,13 +108,18 @@ struct EventSchedulingAdapter: Sendable {
     }
 
     return FeasibilityRequest(
-      candidateRanges: candidateRanges,
+      candidateRanges: materialization.candidateRanges,
+      latestCandidateEnd: draft.schedulingScope.latestCandidateEnd,
       durationMinutes: draft.durationMinutes,
       participantIDs: participantIDs.map(Self.identifier),
       requiredParticipantIDs: Set(
         draft.requiredParticipantIDs.map(Self.identifier)
       ),
-      availabilities: availabilities
+      availabilities: availabilities,
+      currentUserAvailabilityOverrides: ParticipantAvailabilityOverrides(
+        participantID: Self.identifier(creatorID),
+        cells: materialization.availabilityOverrides
+      )
     )
   }
 
@@ -145,7 +133,8 @@ struct EventSchedulingAdapter: Sendable {
 
   func recommendationRequest(
     candidates: [FeasibleCandidate],
-    draft: EventCreationDraft
+    draft: EventCreationDraft,
+    materialization: EventSchedulingMaterialization
   ) -> RecommendationRequest {
     let rankingInputs = candidates.map { candidate in
       CandidateRankingInput(
@@ -155,7 +144,10 @@ struct EventSchedulingAdapter: Sendable {
     }
     return RecommendationRequest(
       candidates: rankingInputs,
-      avoidanceIntervals: avoidanceIntervals(for: draft),
+      avoidanceIntervals: avoidanceIntervals(
+        for: draft,
+        materialization: materialization
+      ),
       timeOrdering: draft.timeOrdering.schedulingValue
     )
   }
@@ -201,10 +193,13 @@ struct EventSchedulingAdapter: Sendable {
   }
 
   func avoidanceIntervals(
-    for draft: EventCreationDraft
+    for draft: EventCreationDraft,
+    materialization: EventSchedulingMaterialization
   ) -> [SchedulingInterval] {
     let days = Set(
-      draft.candidateRanges.map { calendar.startOfDay(for: $0.start) }
+      materialization.candidateRanges.map {
+        calendar.startOfDay(for: $0.interval.start)
+      }
     ).sorted()
 
     return days.flatMap { day in
@@ -294,14 +289,6 @@ struct EventSchedulingAdapter: Sendable {
     guard draft.minimumParticipants <= draft.capacity else {
       throw EventCreationInputError.minimumParticipantsExceedsCapacity
     }
-    for range in draft.candidateRanges {
-      try validateSeoulInterval(
-        start: range.start,
-        end: range.end,
-        invalidError: .invalidCandidateRange(range.id),
-        crossingError: .candidateRangeCrossesSeoulDate(range.id)
-      )
-    }
   }
 
   private func validateSeoulInterval(
@@ -389,7 +376,13 @@ final class EventCreationModel {
   @ObservationIgnored
   private let adapter: EventSchedulingAdapter
   @ObservationIgnored
+  private let scopeMaterializer: EventSchedulingScopeMaterializer
+  @ObservationIgnored
+  private let clock: AppClock
+  @ObservationIgnored
   private var draftRevision = 0
+  @ObservationIgnored
+  private var recommendationClockTask: Task<Void, Never>?
 
   private var storedDraft: EventCreationDraft
 
@@ -401,6 +394,8 @@ final class EventCreationModel {
       storedDraft = newValue
       draftRevision += 1
       recommendationResult = nil
+      timelineEvaluations = []
+      evaluationMaterialization = nil
       selectedCandidate = nil
       phase = .editing
     }
@@ -408,6 +403,8 @@ final class EventCreationModel {
 
   private(set) var phase: EventCreationPhase = .editing
   private(set) var recommendationResult: RecommendationResult?
+  private(set) var timelineEvaluations: [CandidateEvaluation] = []
+  private(set) var evaluationMaterialization: EventSchedulingMaterialization?
   private(set) var selectedCandidate: RankedCandidate?
 
   init(
@@ -416,7 +413,10 @@ final class EventCreationModel {
     scheduleRepository: any ScheduleRepository,
     eventRepository: any EventRepository,
     engine: SchedulingEngine = SchedulingEngine(),
-    adapter: EventSchedulingAdapter = EventSchedulingAdapter()
+    adapter: EventSchedulingAdapter = EventSchedulingAdapter(),
+    scopeMaterializer: EventSchedulingScopeMaterializer =
+      EventSchedulingScopeMaterializer(),
+    clock: AppClock = .system()
   ) {
     storedDraft = draft
     self.catalog = catalog
@@ -424,6 +424,8 @@ final class EventCreationModel {
     self.eventRepository = eventRepository
     self.engine = engine
     self.adapter = adapter
+    self.scopeMaterializer = scopeMaterializer
+    self.clock = clock
   }
 
   var topCandidates: [RankedCandidate] {
@@ -439,12 +441,144 @@ final class EventCreationModel {
     return false
   }
 
+  var isSearchStartDayStale: Bool {
+    let today = scopeMaterializer.calendar.startOfDay(for: clock.now())
+    return draft.schedulingScope.searchStartDay != today
+  }
+
+  var availabilityOverrideCellStarts: [Date] {
+    let materialization = try? scopeMaterializer.materialize(
+      draft.schedulingScope,
+      evaluationNow: clock.now()
+    )
+    return materialization?.candidateRanges.flatMap { range in
+      var starts: [Date] = []
+      var start = range.interval.start
+      while start < range.interval.end,
+        start < draft.schedulingScope.latestCandidateEnd
+      {
+        starts.append(start)
+        start = start.addingTimeInterval(
+          TimeInterval(SchedulingEngine.slotMinutes * 60)
+        )
+      }
+      return starts
+    } ?? []
+  }
+
+  var searchHorizonDays: [Date] {
+    scopeMaterializer.horizonDays(for: draft.schedulingScope)
+  }
+
+  var maximumCustomLatestCandidateEnd: Date {
+    scopeMaterializer.maximumCustomLatestCandidateEnd(
+      searchStartDay: draft.schedulingScope.searchStartDay
+    )
+  }
+
+  func applySearchPreset(_ preset: EventSearchHorizonPreset) {
+    guard phase != .saving, !isCreated else { return }
+    var updatedDraft = draft
+    updatedDraft.schedulingScope = scopeMaterializer.applying(
+      preset: preset,
+      to: updatedDraft.schedulingScope
+    )
+    updatedDraft.schedulingScope = scopeMaterializer.pruningOutOfScopeValues(
+      updatedDraft.schedulingScope,
+      evaluationNow: clock.now()
+    )
+    draft = updatedDraft
+  }
+
+  func setCustomLatestCandidateEnd(_ latestCandidateEnd: Date) {
+    guard phase != .saving, !isCreated else { return }
+    var updatedDraft = draft
+    updatedDraft.schedulingScope.preset = .custom
+    updatedDraft.schedulingScope.latestCandidateEnd = min(
+      max(latestCandidateEnd, updatedDraft.schedulingScope.searchStartDay),
+      maximumCustomLatestCandidateEnd
+    )
+    updatedDraft.schedulingScope = scopeMaterializer.applying(
+      preset: .custom,
+      to: updatedDraft.schedulingScope
+    )
+    updatedDraft.schedulingScope = scopeMaterializer.pruningOutOfScopeValues(
+      updatedDraft.schedulingScope,
+      evaluationNow: clock.now()
+    )
+    draft = updatedDraft
+  }
+
+  func rangeOverride(on day: Date) -> EventCandidateDayOverride? {
+    draft.schedulingScope.rangeOverrides.first(where: { $0.day == day })
+  }
+
+  func setRangeOverride(
+    _ ranges: [EventCandidateRangeDraft]?,
+    on day: Date
+  ) {
+    guard phase != .saving, !isCreated else { return }
+    var updatedDraft = draft
+    updatedDraft.schedulingScope.rangeOverrides.removeAll { $0.day == day }
+    if let ranges {
+      updatedDraft.schedulingScope.rangeOverrides.append(
+        EventCandidateDayOverride(day: day, ranges: ranges)
+      )
+      updatedDraft.schedulingScope.rangeOverrides.sort { $0.day < $1.day }
+    }
+    updatedDraft.schedulingScope = scopeMaterializer.pruningOutOfScopeValues(
+      updatedDraft.schedulingScope,
+      evaluationNow: clock.now()
+    )
+    draft = updatedDraft
+  }
+
+  func continueWithToday() {
+    guard phase != .saving, !isCreated else { return }
+    var updatedDraft = draft
+    updatedDraft.schedulingScope = scopeMaterializer.refreshingForToday(
+      updatedDraft.schedulingScope,
+      now: clock.now()
+    )
+    draft = updatedDraft
+  }
+
+  func availabilityOverrideStatus(
+    at cellStart: Date
+  ) -> EventAvailabilityOverrideStatus {
+    draft.schedulingScope.availabilityOverrides.first(where: {
+      $0.cellStart == cellStart
+    })?.status ?? .automatic
+  }
+
+  func setAvailabilityOverride(
+    _ status: EventAvailabilityOverrideStatus,
+    at cellStart: Date
+  ) {
+    guard phase != .saving, !isCreated else { return }
+    var updatedDraft = draft
+    updatedDraft.schedulingScope.availabilityOverrides.removeAll {
+      $0.cellStart == cellStart
+    }
+    if status != .automatic {
+      updatedDraft.schedulingScope.availabilityOverrides.append(
+        EventAvailabilityOverride(cellStart: cellStart, status: status)
+      )
+      updatedDraft.schedulingScope.availabilityOverrides.sort {
+        $0.cellStart < $1.cellStart
+      }
+    }
+    draft = updatedDraft
+  }
+
   func findCandidates() async {
     guard phase != .calculating, phase != .saving, !isCreated else { return }
 
     let requestedDraft = draft
     let requestedRevision = draftRevision
     recommendationResult = nil
+    timelineEvaluations = []
+    evaluationMaterialization = nil
     selectedCandidate = nil
     phase = .calculating
 
@@ -454,6 +588,16 @@ final class EventCreationModel {
         catalog: catalog,
         creatorID: catalog.currentUser.id
       )
+      let evaluationNow = clock.now()
+      guard scopeMaterializer.calendar.startOfDay(for: evaluationNow)
+        == requestedDraft.schedulingScope.searchStartDay
+      else {
+        throw EventSchedulingScopeError.searchStartDayExpired
+      }
+      let materialization = try scopeMaterializer.materialize(
+        requestedDraft.schedulingScope,
+        evaluationNow: evaluationNow
+      )
       let snapshot = try await scheduleRepository.snapshot(
         includingBusyIntervalsFor: Set(requestedDraft.participantIDs)
       )
@@ -462,20 +606,28 @@ final class EventCreationModel {
         draft: requestedDraft,
         catalog: catalog,
         creatorID: catalog.currentUser.id,
-        scheduleSnapshot: snapshot
+        scheduleSnapshot: snapshot,
+        materialization: materialization
       )
       let feasibilityResult = try engine.feasibleCandidates(
         for: feasibilityRequest
       )
       guard requestedRevision == draftRevision else { return }
 
-      switch feasibilityResult {
-      case .noCandidates(let reasons):
-        phase = .noCandidates(reasons)
-      case .candidates(let candidates):
+      guard isCurrent(materialization) else {
+        invalidateRecommendationsForClockChange()
+        return
+      }
+      timelineEvaluations = feasibilityResult.evaluations
+      evaluationMaterialization = materialization
+
+      if feasibilityResult.selectableCandidates.isEmpty {
+        phase = .noCandidates(feasibilityResult.noCandidateReasons)
+      } else {
         let request = adapter.recommendationRequest(
-          candidates: candidates,
-          draft: requestedDraft
+          candidates: feasibilityResult.selectableCandidates,
+          draft: requestedDraft,
+          materialization: materialization
         )
         recommendationResult = try engine.recommendations(for: request)
         phase = .recommendations
@@ -483,6 +635,9 @@ final class EventCreationModel {
     } catch let error as EventCreationInputError {
       guard requestedRevision == draftRevision else { return }
       phase = .failed(.input(error))
+    } catch let error as EventSchedulingScopeError {
+      guard requestedRevision == draftRevision else { return }
+      phase = .failed(.schedulingScope(error))
     } catch let error as SchedulingInputError {
       guard requestedRevision == draftRevision else { return }
       phase = .failed(.scheduling(error))
@@ -504,10 +659,22 @@ final class EventCreationModel {
     selectedCandidate = candidate
   }
 
+  func selectEvaluation(_ evaluation: CandidateEvaluation) {
+    guard evaluation.isSelectable,
+      let candidate = allCandidates.first(where: {
+        $0.candidate.interval == evaluation.interval
+          && $0.candidate.sourceRangeID == evaluation.sourceRangeID
+      })
+    else { return }
+    selectCandidate(candidate)
+  }
+
   func returnToEditing() {
     guard phase != .saving, !isCreated else { return }
     draftRevision += 1
     recommendationResult = nil
+    timelineEvaluations = []
+    evaluationMaterialization = nil
     selectedCandidate = nil
     phase = .editing
   }
@@ -521,6 +688,14 @@ final class EventCreationModel {
       return nil
     }
     guard !Task.isCancelled else { return nil }
+    guard let evaluationMaterialization,
+      isCurrent(evaluationMaterialization),
+      selectedCandidate.candidate.interval.start
+        >= scopeMaterializer.ceilTo30Minutes(clock.now())
+    else {
+      invalidateRecommendationsForClockChange()
+      return nil
+    }
 
     let input: EventCreationInput
     do {
@@ -564,30 +739,89 @@ final class EventCreationModel {
     }
   }
 
+  func recommendationScreenDidAppear() {
+    refreshClockState()
+    scheduleRecommendationClockCheck()
+  }
+
+  func recommendationScreenDidDisappear() {
+    recommendationClockTask?.cancel()
+    recommendationClockTask = nil
+  }
+
+  func refreshClockState() {
+    guard let evaluationMaterialization else { return }
+    guard isCurrent(evaluationMaterialization) else {
+      invalidateRecommendationsForClockChange()
+      return
+    }
+  }
+
+  private func isCurrent(
+    _ materialization: EventSchedulingMaterialization
+  ) -> Bool {
+    let now = clock.now()
+    return scopeMaterializer.calendar.startOfDay(for: now)
+        == scopeMaterializer.calendar.startOfDay(
+          for: materialization.evaluationNow
+        )
+      && scopeMaterializer.ceilTo30Minutes(now) == materialization.notBefore
+  }
+
+  private func invalidateRecommendationsForClockChange() {
+    recommendationClockTask?.cancel()
+    recommendationClockTask = nil
+    draftRevision += 1
+    recommendationResult = nil
+    timelineEvaluations = []
+    evaluationMaterialization = nil
+    selectedCandidate = nil
+    phase = .editing
+  }
+
+  private func scheduleRecommendationClockCheck() {
+    recommendationClockTask?.cancel()
+    guard evaluationMaterialization != nil else { return }
+    let now = clock.now()
+    let currentBoundary = scopeMaterializer.ceilTo30Minutes(now)
+    let nextSlotBoundary: Date
+    if currentBoundary > now {
+      nextSlotBoundary = currentBoundary
+    } else {
+      nextSlotBoundary = currentBoundary.addingTimeInterval(
+        TimeInterval(SchedulingEngine.slotMinutes * 60)
+      )
+    }
+    let today = scopeMaterializer.calendar.startOfDay(for: now)
+    guard let nextMidnight = scopeMaterializer.calendar.date(
+      byAdding: .day,
+      value: 1,
+      to: today
+    ) else { return }
+    let wakeDate = min(nextSlotBoundary, nextMidnight)
+    let clock = clock
+    recommendationClockTask = Task { [weak self] in
+      do {
+        try await clock.sleep(until: wakeDate)
+      } catch {
+        return
+      }
+      guard !Task.isCancelled else { return }
+      self?.refreshClockState()
+    }
+  }
+
   static func defaultDraft(
     catalog: DemoCatalog,
     clock: AppClock = .system(),
-    rangeID: UUID = UUID()
+    rangeID _: UUID = UUID()
   ) -> EventCreationDraft {
-    let calendar = MoyeobaTime.seoulCalendar()
-    let today = calendar.startOfDay(for: clock.now())
-    guard let nextDay = calendar.date(byAdding: .day, value: 1, to: today),
-      let start = calendar.date(
-        bySettingHour: 9,
-        minute: 0,
-        second: 0,
-        of: nextDay
-      ),
-      let end = calendar.date(
-        bySettingHour: 18,
-        minute: 0,
-        second: 0,
-        of: nextDay
-      ),
-      let group = catalog.groups.first
-    else {
+    guard let group = catalog.groups.first else {
       preconditionFailure("The demo catalog must provide an initial event range")
     }
+    let schedulingScope = EventSchedulingScopeMaterializer().defaultScope(
+      capturedNow: clock.now()
+    )
     let participantIDs = group.memberIDs
     let capacity = max(1, participantIDs.count)
     return EventCreationDraft(
@@ -595,9 +829,7 @@ final class EventCreationModel {
       groupID: group.id,
       participantIDs: participantIDs,
       requiredParticipantIDs: [catalog.currentUser.id],
-      candidateRanges: [
-        EventCandidateRangeDraft(id: rangeID, start: start, end: end),
-      ],
+      schedulingScope: schedulingScope,
       durationMinutes: 60,
       capacity: capacity,
       minimumParticipants: min(2, capacity),

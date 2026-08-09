@@ -119,7 +119,7 @@ final class AppEnvironmentTests: XCTestCase {
       )
     XCTAssertTrue(
       noCandidatesSchedule.participantBusyIntervals.allSatisfy {
-        $0.intervals == [DemoScenarios.noSchedulingCandidateRange]
+        $0.intervals == DemoScenarios.noSchedulingCandidateRanges
       }
     )
   }

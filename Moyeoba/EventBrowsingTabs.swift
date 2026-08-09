@@ -573,7 +573,8 @@ struct EventsTabRoot: View {
       ),
       catalog: environment.catalog,
       scheduleRepository: environment.scheduleRepository,
-      eventRepository: environment.eventRepository
+      eventRepository: environment.eventRepository,
+      clock: environment.clock
     )
     creationPresentation = EventCreationPresentation(model: creationModel)
   }
@@ -593,6 +594,7 @@ private struct EventCreationFlowView: View {
   let onCreated: (Event) -> Void
 
   @State private var showsForm = true
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     NavigationStack {
@@ -614,6 +616,11 @@ private struct EventCreationFlowView: View {
           .padding()
           .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
           .accessibilityIdentifier("event.creation.progress")
+        }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active {
+        model.refreshClockState()
       }
     }
   }
@@ -629,10 +636,14 @@ private struct EventCreationFlowView: View {
     } else {
       switch model.phase {
       case .noCandidates(let reasons):
-        EventCreationNoCandidatesView(reasons: reasons) {
-          model.returnToEditing()
-          showsForm = true
-        }
+        EventCreationNoCandidatesView(
+          model: model,
+          reasons: reasons,
+          onModify: {
+            model.returnToEditing()
+            showsForm = true
+          }
+        )
       case .recommendations, .saving, .failed, .created:
         EventCreationRecommendationsView(
           model: model,
@@ -730,45 +741,62 @@ private struct EventCreationFormView: View {
         Text("주최자는 항상 필수 참석자에 포함돼요.")
       }
 
-      ForEach(
-        Array(model.draft.candidateRanges.enumerated()),
-        id: \.element.id
-      ) { index, range in
-        Section {
-          DatePicker(
-            "시작",
-            selection: rangeDateBinding(id: range.id, keyPath: \.start),
-            displayedComponents: [.date, .hourAndMinute]
-          )
-          .accessibilityIdentifier("event.creation.range.\(index).start")
-
-          DatePicker(
-            "종료",
-            selection: rangeDateBinding(id: range.id, keyPath: \.end),
-            displayedComponents: [.date, .hourAndMinute]
-          )
-          .accessibilityIdentifier("event.creation.range.\(index).end")
-
-          if model.draft.candidateRanges.count > 1 {
-            Button("이 시간 범위 삭제", role: .destructive) {
-              removeRange(id: range.id)
-            }
-            .accessibilityIdentifier("event.creation.range.\(index).delete")
-          }
-        } header: {
-          Text("가능한 시간 \(index + 1)")
-        } footer: {
-          Text("하나의 날짜 안에서 30분 단위로 선택해 주세요.")
-        }
-      }
-
       Section {
-        Button {
-          addRange()
-        } label: {
-          Label("가능한 시간 추가", systemImage: "plus")
+        Picker("검색 종료", selection: searchPresetBinding) {
+          ForEach(EventSearchHorizonPreset.allCases, id: \.self) { preset in
+            Text(EventCreationCopy.title(for: preset)).tag(preset)
+          }
         }
-        .accessibilityIdentifier("event.creation.range.add")
+        .pickerStyle(.navigationLink)
+        .accessibilityIdentifier("event.creation.search-preset")
+
+        if model.draft.schedulingScope.preset == .custom {
+          DatePicker(
+            "마지막 날짜와 종료 시각",
+            selection: customLatestCandidateEndBinding,
+            in: model.draft.schedulingScope.searchStartDay...model.maximumCustomLatestCandidateEnd,
+            displayedComponents: [.date, .hourAndMinute]
+          )
+          .accessibilityIdentifier("event.creation.search-custom-end")
+        }
+
+        LabeledContent(
+          "검색 시작",
+          value: model.draft.schedulingScope.searchStartDay.formatted(
+            .dateTime.year().month().day()
+          )
+        )
+
+        NavigationLink {
+          EventCreationRangeOverridesView(model: model)
+        } label: {
+          LabeledContent(
+            "날짜별 시간 조정",
+            value: "\(model.draft.schedulingScope.rangeOverrides.count)일"
+          )
+        }
+        .accessibilityIdentifier("event.creation.range-overrides")
+
+        NavigationLink {
+          EventCreationAvailabilityOverridesView(model: model)
+        } label: {
+          LabeledContent(
+            "내 가능 여부 조정",
+            value: "\(model.draft.schedulingScope.availabilityOverrides.count)칸"
+          )
+        }
+        .accessibilityIdentifier("event.creation.availability-overrides")
+
+        if model.isSearchStartDayStale {
+          Button("오늘 기준으로 계속") {
+            model.continueWithToday()
+          }
+          .accessibilityIdentifier("event.creation.search-continue")
+        }
+      } header: {
+        Text("검색 범위")
+      } footer: {
+        Text("오늘을 첫날로 계산하고 지난 30분 구간은 추천하지 않아요.")
       }
 
       Section {
@@ -954,54 +982,18 @@ private struct EventCreationFormView: View {
     )
   }
 
-  private func rangeDateBinding(
-    id: UUID,
-    keyPath: WritableKeyPath<EventCandidateRangeDraft, Date>
-  ) -> Binding<Date> {
+  private var searchPresetBinding: Binding<EventSearchHorizonPreset> {
     Binding(
-      get: {
-        model.draft.candidateRanges.first(where: { $0.id == id })?[keyPath: keyPath]
-          ?? model.draft.candidateRanges[0][keyPath: keyPath]
-      },
-      set: { date in
-        var draft = model.draft
-        guard let index = draft.candidateRanges.firstIndex(where: {
-          $0.id == id
-        }) else {
-          return
-        }
-        draft.candidateRanges[index][keyPath: keyPath] = date
-        model.draft = draft
-      }
+      get: { model.draft.schedulingScope.preset },
+      set: { model.applySearchPreset($0) }
     )
   }
 
-  private func addRange() {
-    guard let lastRange = model.draft.candidateRanges.last else { return }
-    let calendar = MoyeobaTime.seoulCalendar()
-    guard let start = calendar.date(
-      byAdding: .day,
-      value: 1,
-      to: lastRange.start
-    ), let end = calendar.date(
-      byAdding: .day,
-      value: 1,
-      to: lastRange.end
-    ) else {
-      return
-    }
-    var draft = model.draft
-    draft.candidateRanges.append(
-      EventCandidateRangeDraft(id: UUID(), start: start, end: end)
+  private var customLatestCandidateEndBinding: Binding<Date> {
+    Binding(
+      get: { model.draft.schedulingScope.latestCandidateEnd },
+      set: { model.setCustomLatestCandidateEnd($0) }
     )
-    model.draft = draft
-  }
-
-  private func removeRange(id: UUID) {
-    guard model.draft.candidateRanges.count > 1 else { return }
-    var draft = model.draft
-    draft.candidateRanges.removeAll(where: { $0.id == id })
-    model.draft = draft
   }
 
   private func avoidanceBinding(
@@ -1068,6 +1060,236 @@ private struct EventCreationFormView: View {
 }
 
 @MainActor
+private struct EventCreationRangeOverridesView: View {
+  @Bindable var model: EventCreationModel
+
+  var body: some View {
+    List(model.searchHorizonDays, id: \.self) { day in
+      NavigationLink {
+        EventCreationDayRangeOverrideView(model: model, day: day)
+      } label: {
+        LabeledContent {
+          Text(rangeSummary(for: day))
+            .foregroundStyle(.secondary)
+        } label: {
+          Text(day, format: .dateTime.month().day().weekday())
+        }
+      }
+      .accessibilityIdentifier(
+        "event.creation.range-day.\(Int(day.timeIntervalSince1970))"
+      )
+    }
+    .navigationTitle("날짜별 시간 조정")
+    .navigationBarTitleDisplayMode(.inline)
+    .overlay {
+      if model.searchHorizonDays.isEmpty {
+        ContentUnavailableView(
+          "조정할 날짜가 없어요",
+          systemImage: "calendar.badge.exclamationmark"
+        )
+      }
+    }
+  }
+
+  private func rangeSummary(for day: Date) -> String {
+    guard let override = model.rangeOverride(on: day) else {
+      return "기본 09:00–18:00"
+    }
+    guard !override.ranges.isEmpty else { return "제외" }
+    return "직접 설정 \(override.ranges.count)개"
+  }
+}
+
+@MainActor
+private struct EventCreationDayRangeOverrideView: View {
+  @Bindable var model: EventCreationModel
+  let day: Date
+
+  var body: some View {
+    Form {
+      Section {
+        Toggle("이 날짜 제외", isOn: excludedBinding)
+          .accessibilityIdentifier("event.creation.range-day.excluded")
+      }
+
+      if !isExcluded {
+        Section {
+          if let override = model.rangeOverride(on: day) {
+            ForEach(Array(override.ranges.enumerated()), id: \.element.id) {
+              index,
+              range in
+              DatePicker(
+                "시작 \(index + 1)",
+                selection: rangeBinding(id: range.id, keyPath: \.start),
+                in: day...endOfDay,
+                displayedComponents: .hourAndMinute
+              )
+              DatePicker(
+                "종료 \(index + 1)",
+                selection: rangeBinding(id: range.id, keyPath: \.end),
+                in: day...endOfDay,
+                displayedComponents: .hourAndMinute
+              )
+              Button("시간 범위 \(index + 1) 삭제", role: .destructive) {
+                removeRange(id: range.id)
+              }
+            }
+
+            Button {
+              addRange()
+            } label: {
+              Label("나뉜 시간 범위 추가", systemImage: "plus")
+            }
+          } else {
+            LabeledContent("현재 범위", value: "09:00–18:00")
+            Button("시간 직접 조정") {
+              model.setRangeOverride([defaultRange], on: day)
+            }
+          }
+        } header: {
+          Text("시간 범위")
+        } footer: {
+          Text("30분 경계에 맞추세요. 겹치거나 맞닿은 범위는 자동으로 합쳐져요.")
+        }
+      }
+
+      if model.rangeOverride(on: day) != nil {
+        Section {
+          Button("기본 09:00–18:00으로 되돌리기") {
+            model.setRangeOverride(nil, on: day)
+          }
+        }
+      }
+    }
+    .navigationTitle(day.formatted(.dateTime.month().day().weekday()))
+    .navigationBarTitleDisplayMode(.inline)
+  }
+
+  private var isExcluded: Bool {
+    model.rangeOverride(on: day)?.ranges.isEmpty == true
+  }
+
+  private var excludedBinding: Binding<Bool> {
+    Binding(
+      get: { isExcluded },
+      set: { excluded in
+        model.setRangeOverride(excluded ? [] : nil, on: day)
+      }
+    )
+  }
+
+  private var defaultRange: EventCandidateRangeDraft {
+    let calendar = MoyeobaTime.seoulCalendar()
+    return EventCandidateRangeDraft(
+      id: UUID(),
+      start: calendar.date(
+        bySettingHour: 9,
+        minute: 0,
+        second: 0,
+        of: day
+      )!,
+      end: calendar.date(
+        bySettingHour: 18,
+        minute: 0,
+        second: 0,
+        of: day
+      )!
+    )
+  }
+
+  private var endOfDay: Date {
+    let calendar = MoyeobaTime.seoulCalendar()
+    return calendar.date(byAdding: .day, value: 1, to: day)!
+      .addingTimeInterval(-1)
+  }
+
+  private func rangeBinding(
+    id: UUID,
+    keyPath: WritableKeyPath<EventCandidateRangeDraft, Date>
+  ) -> Binding<Date> {
+    Binding(
+      get: {
+        model.rangeOverride(on: day)?.ranges.first(where: { $0.id == id })?[
+          keyPath: keyPath
+        ] ?? day
+      },
+      set: { date in
+        guard var ranges = model.rangeOverride(on: day)?.ranges,
+          let index = ranges.firstIndex(where: { $0.id == id })
+        else { return }
+        ranges[index][keyPath: keyPath] = date
+        model.setRangeOverride(ranges, on: day)
+      }
+    )
+  }
+
+  private func addRange() {
+    let calendar = MoyeobaTime.seoulCalendar()
+    guard let start = calendar.date(
+      bySettingHour: 18,
+      minute: 30,
+      second: 0,
+      of: day
+    ), let end = calendar.date(
+      bySettingHour: 19,
+      minute: 30,
+      second: 0,
+      of: day
+    ) else { return }
+    var ranges = model.rangeOverride(on: day)?.ranges ?? []
+    ranges.append(EventCandidateRangeDraft(id: UUID(), start: start, end: end))
+    model.setRangeOverride(ranges, on: day)
+  }
+
+  private func removeRange(id: UUID) {
+    guard var ranges = model.rangeOverride(on: day)?.ranges else { return }
+    ranges.removeAll { $0.id == id }
+    model.setRangeOverride(ranges, on: day)
+  }
+}
+
+@MainActor
+private struct EventCreationAvailabilityOverridesView: View {
+  @Bindable var model: EventCreationModel
+
+  var body: some View {
+    List(model.availabilityOverrideCellStarts, id: \.self) { cellStart in
+      Picker(
+        cellStart.formatted(.dateTime.month().day().weekday().hour().minute()),
+        selection: statusBinding(at: cellStart)
+      ) {
+        ForEach(EventAvailabilityOverrideStatus.allCases, id: \.self) {
+          status in
+          Text(EventCreationCopy.title(for: status)).tag(status)
+        }
+      }
+      .pickerStyle(.menu)
+      .accessibilityIdentifier(
+        "event.creation.availability.\(Int(cellStart.timeIntervalSince1970))"
+      )
+    }
+    .navigationTitle("내 가능 여부")
+    .navigationBarTitleDisplayMode(.inline)
+    .safeAreaInset(edge: .bottom) {
+      Text("가능은 내 자동 busy와 30분 buffer보다 우선하고, 불가능에는 buffer를 더하지 않아요.")
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding()
+        .background(.bar)
+    }
+  }
+
+  private func statusBinding(
+    at cellStart: Date
+  ) -> Binding<EventAvailabilityOverrideStatus> {
+    Binding(
+      get: { model.availabilityOverrideStatus(at: cellStart) },
+      set: { model.setAvailabilityOverride($0, at: cellStart) }
+    )
+  }
+}
+
+@MainActor
 private struct EventCreationRecommendationsView: View {
   @Bindable var model: EventCreationModel
   let onModify: () -> Void
@@ -1086,12 +1308,12 @@ private struct EventCreationRecommendationsView: View {
           EventCreationAllCandidatesView(model: model)
         } label: {
           LabeledContent(
-            "전체 가능한 시간 보기",
-            value: "\(model.allCandidates.count)개"
+            "전체 availability timeline",
+            value: "\(model.timelineEvaluations.count)개"
           )
         }
         .disabled(
-          model.allCandidates.isEmpty || model.phase != .recommendations
+          model.timelineEvaluations.isEmpty || model.phase != .recommendations
         )
         .accessibilityIdentifier("event.creation.show-all")
       }
@@ -1127,6 +1349,8 @@ private struct EventCreationRecommendationsView: View {
     .navigationTitle("추천 시간")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier("event.creation.recommendations")
+    .onAppear { model.recommendationScreenDidAppear() }
+    .onDisappear { model.recommendationScreenDidDisappear() }
   }
 
   private var failure: EventCreationFailure? {
@@ -1181,16 +1405,16 @@ private struct EventCreationAllCandidatesView: View {
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
-    List(model.allCandidates, id: \.candidate.interval) { candidate in
-      EventCandidateChoiceRow(
-        candidate: candidate,
-        isSelected: model.selectedCandidate == candidate,
+    List(model.timelineEvaluations, id: \.self) { evaluation in
+      EventCandidateEvaluationRow(
+        evaluation: evaluation,
+        selectedCandidate: model.selectedCandidate,
         isEnabled: model.phase == .recommendations
       ) {
-        model.selectCandidate(candidate)
+        model.selectEvaluation(evaluation)
       }
     }
-    .navigationTitle("전체 가능한 시간")
+    .navigationTitle("전체 availability")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier("event.creation.all")
     .toolbar {
@@ -1199,6 +1423,74 @@ private struct EventCreationAllCandidatesView: View {
           .accessibilityIdentifier("event.creation.all.done")
       }
     }
+    .onAppear { model.recommendationScreenDidAppear() }
+    .onDisappear { model.recommendationScreenDidDisappear() }
+  }
+}
+
+private struct EventCandidateEvaluationRow: View {
+  let evaluation: CandidateEvaluation
+  let selectedCandidate: RankedCandidate?
+  let isEnabled: Bool
+  let select: () -> Void
+
+  var body: some View {
+    Button(action: select) {
+      HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(
+            MoyeobaDateText.interval(
+              start: evaluation.interval.start,
+              end: evaluation.interval.end
+            )
+          )
+          .font(.headline)
+          .foregroundStyle(.primary)
+
+          Text(
+            "가능 \(evaluation.availableParticipantCount) / 전체 \(evaluation.totalParticipantCount)"
+          )
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
+
+          Label(
+            evaluation.isSelectable
+              ? "필수 참석자 모두 가능"
+              : "필수 참석자 \(evaluation.unavailableRequiredParticipantIDs.count)명 불가",
+            systemImage: evaluation.isSelectable
+              ? "checkmark.circle" : "xmark.circle"
+          )
+          .font(.subheadline)
+          .foregroundStyle(
+            evaluation.isSelectable ? Color.secondary : Color.orange
+          )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+
+        if isSelected {
+          Image(systemName: "checkmark.circle.fill")
+            .foregroundStyle(.tint)
+        }
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(!isEnabled || !evaluation.isSelectable)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .accessibilityIdentifier(
+      "event.creation.candidate.\(identifier)"
+    )
+  }
+
+  private var isSelected: Bool {
+    selectedCandidate?.candidate.interval == evaluation.interval
+      && selectedCandidate?.candidate.sourceRangeID == evaluation.sourceRangeID
+  }
+
+  private var identifier: String {
+    let start = Int(evaluation.interval.start.timeIntervalSince1970)
+    let end = Int(evaluation.interval.end.timeIntervalSince1970)
+    return "\(start).\(end)"
   }
 }
 
@@ -1261,6 +1553,7 @@ private struct EventCandidateChoiceRow: View {
 }
 
 private struct EventCreationNoCandidatesView: View {
+  @Bindable var model: EventCreationModel
   let reasons: Set<NoCandidateReason>
   let onModify: () -> Void
 
@@ -1280,6 +1573,19 @@ private struct EventCreationNoCandidatesView: View {
         }
       }
 
+      if !model.timelineEvaluations.isEmpty {
+        Section {
+          NavigationLink {
+            EventCreationAllCandidatesView(model: model)
+          } label: {
+            LabeledContent(
+              "전체 availability timeline",
+              value: "\(model.timelineEvaluations.count)개"
+            )
+          }
+        }
+      }
+
       Section {
         Button("조건 수정", action: onModify)
           .frame(maxWidth: .infinity)
@@ -1290,6 +1596,8 @@ private struct EventCreationNoCandidatesView: View {
     .navigationTitle("가능한 시간")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier("event.creation.no-candidates")
+    .onAppear { model.recommendationScreenDidAppear() }
+    .onDisappear { model.recommendationScreenDidDisappear() }
   }
 
   private var reasonTexts: [String] {
@@ -1298,6 +1606,30 @@ private struct EventCreationNoCandidatesView: View {
 }
 
 private enum EventCreationCopy {
+  static func title(for preset: EventSearchHorizonPreset) -> String {
+    switch preset {
+    case .todayIncludedThreeDays:
+      "오늘 포함 3일"
+    case .todayIncludedOneWeek:
+      "오늘 포함 1주"
+    case .todayIncludedTwoWeeks:
+      "오늘 포함 2주"
+    case .custom:
+      "직접 선택"
+    }
+  }
+
+  static func title(for status: EventAvailabilityOverrideStatus) -> String {
+    switch status {
+    case .automatic:
+      "자동"
+    case .available:
+      "가능"
+    case .unavailable:
+      "불가능"
+    }
+  }
+
   static func title(for preset: EventAvoidancePreset) -> String {
     switch preset {
     case .lunch:
@@ -1316,9 +1648,9 @@ private enum EventCreationCopy {
     case .standard:
       "기본"
     case .earlier:
-      "이른 시간"
+      "하루 중 이른 시간 우선"
     case .later:
-      "늦은 시간"
+      "하루 중 늦은 시간 우선"
     }
   }
 
@@ -1347,6 +1679,8 @@ private enum EventCreationCopy {
       "가능한 날짜와 시간 범위를 추가해 주세요."
     case .candidateRangeTooShort:
       "선택한 시간 범위가 모임 길이보다 짧아요."
+    case .searchHorizonTooShort:
+      "검색 종료 시각 전에는 모임 길이만큼 남은 시간이 없어요."
     case .requiredParticipantUnavailable:
       "필수 참석자가 모두 가능한 시간이 없어요."
     @unknown default:
@@ -1358,6 +1692,8 @@ private enum EventCreationCopy {
     switch failure {
     case .input(let error):
       inputMessage(error)
+    case .schedulingScope(let error):
+      schedulingScopeMessage(error)
     case .scheduling(let error):
       schedulingMessage(error)
     case .availabilityUnavailable:
@@ -1418,6 +1754,23 @@ private enum EventCreationCopy {
       "가능한 시간의 경계를 30분 단위로 맞춰 주세요."
     default:
       "입력한 날짜, 시간과 참가자 조건을 확인해 주세요."
+    }
+  }
+
+  private static func schedulingScopeMessage(
+    _ error: EventSchedulingScopeError
+  ) -> String {
+    switch error {
+    case .searchStartDayExpired:
+      "날짜가 바뀌었어요. 오늘 기준으로 검색 범위를 다시 적용해 주세요."
+    case .searchHorizonExceedsMaximumDays:
+      "검색 범위는 오늘 포함 최대 14일까지 선택할 수 있어요."
+    case .unalignedRangeOverride, .unalignedAvailabilityOverrideCell:
+      "시간 범위를 30분 경계에 맞춰 주세요."
+    case .rangeOverrideCrossesSeoulDate:
+      "날짜별 시간 범위는 같은 날짜 안에 있어야 해요."
+    default:
+      "검색 날짜와 시간 범위를 확인해 주세요."
     }
   }
 }

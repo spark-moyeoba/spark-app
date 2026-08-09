@@ -33,25 +33,104 @@ public struct ParticipantAvailability: Hashable, Sendable {
   }
 }
 
+public enum AvailabilityOverrideStatus: Hashable, Sendable {
+  case automatic
+  case available
+  case unavailable
+}
+
+public struct AvailabilityOverrideCell: Hashable, Sendable {
+  public let start: Date
+  public let status: AvailabilityOverrideStatus
+
+  public init(start: Date, status: AvailabilityOverrideStatus) {
+    self.start = start
+    self.status = status
+  }
+}
+
+public struct ParticipantAvailabilityOverrides: Hashable, Sendable {
+  public let participantID: String
+  public let cells: [AvailabilityOverrideCell]
+
+  public init(
+    participantID: String,
+    cells: [AvailabilityOverrideCell]
+  ) {
+    self.participantID = participantID
+    self.cells = cells
+  }
+}
+
 public struct FeasibilityRequest: Hashable, Sendable {
   public let candidateRanges: [CandidateRange]
+  public let latestCandidateEnd: Date
   public let durationMinutes: Int
   public let participantIDs: [String]
   public let requiredParticipantIDs: Set<String>
   public let availabilities: [ParticipantAvailability]
+  public let currentUserAvailabilityOverrides: ParticipantAvailabilityOverrides?
 
   public init(
     candidateRanges: [CandidateRange],
+    latestCandidateEnd: Date = .distantFuture,
     durationMinutes: Int,
     participantIDs: [String],
     requiredParticipantIDs: Set<String>,
-    availabilities: [ParticipantAvailability]
+    availabilities: [ParticipantAvailability],
+    currentUserAvailabilityOverrides: ParticipantAvailabilityOverrides? = nil
   ) {
     self.candidateRanges = candidateRanges
+    self.latestCandidateEnd = latestCandidateEnd
     self.durationMinutes = durationMinutes
     self.participantIDs = participantIDs
     self.requiredParticipantIDs = requiredParticipantIDs
     self.availabilities = availabilities
+    self.currentUserAvailabilityOverrides = currentUserAvailabilityOverrides
+  }
+}
+
+public struct CandidateEvaluation: Hashable, Sendable {
+  public let interval: SchedulingInterval
+  public let sourceRangeID: String
+  public let availableParticipantIDs: [String]
+  public let unavailableRequiredParticipantIDs: [String]
+  public let totalParticipantCount: Int
+  public let requiredParticipantCount: Int
+
+  public var availableParticipantCount: Int {
+    availableParticipantIDs.count
+  }
+
+  public var isSelectable: Bool {
+    unavailableRequiredParticipantIDs.isEmpty
+  }
+
+  public init(
+    interval: SchedulingInterval,
+    sourceRangeID: String,
+    availableParticipantIDs: [String],
+    unavailableRequiredParticipantIDs: [String],
+    totalParticipantCount: Int,
+    requiredParticipantCount: Int
+  ) {
+    self.interval = interval
+    self.sourceRangeID = sourceRangeID
+    self.availableParticipantIDs = availableParticipantIDs
+    self.unavailableRequiredParticipantIDs = unavailableRequiredParticipantIDs
+    self.totalParticipantCount = totalParticipantCount
+    self.requiredParticipantCount = requiredParticipantCount
+  }
+
+  public var feasibleCandidate: FeasibleCandidate? {
+    guard isSelectable else { return nil }
+    return FeasibleCandidate(
+      interval: interval,
+      sourceRangeID: sourceRangeID,
+      availableParticipantIDs: availableParticipantIDs,
+      totalParticipantCount: totalParticipantCount,
+      requiredParticipantCount: requiredParticipantCount
+    )
   }
 }
 
@@ -84,12 +163,24 @@ public struct FeasibleCandidate: Hashable, Sendable {
 public enum NoCandidateReason: Hashable, Sendable {
   case noCandidateRanges
   case candidateRangeTooShort
+  case searchHorizonTooShort
   case requiredParticipantUnavailable
 }
 
-public enum FeasibilityResult: Equatable, Sendable {
-  case candidates([FeasibleCandidate])
-  case noCandidates(reasons: Set<NoCandidateReason>)
+public struct FeasibilityResult: Equatable, Sendable {
+  public let evaluations: [CandidateEvaluation]
+  public let selectableCandidates: [FeasibleCandidate]
+  public let noCandidateReasons: Set<NoCandidateReason>
+
+  public init(
+    evaluations: [CandidateEvaluation],
+    selectableCandidates: [FeasibleCandidate],
+    noCandidateReasons: Set<NoCandidateReason> = []
+  ) {
+    self.evaluations = evaluations
+    self.selectableCandidates = selectableCandidates
+    self.noCandidateReasons = noCandidateReasons
+  }
 }
 
 public enum TimeOrdering: Hashable, Sendable {
@@ -169,6 +260,7 @@ public struct RecommendationResult: Equatable, Sendable {
 
 public enum SchedulingInputError: Error, Equatable, Sendable {
   case invalidDuration(minutes: Int)
+  case invalidLatestCandidateEnd
   case invalidCandidateRange(id: String)
   case unalignedCandidateRange(id: String)
   case duplicateCandidateRangeID(String)
@@ -177,6 +269,10 @@ public enum SchedulingInputError: Error, Equatable, Sendable {
   case missingAvailability(participantID: String)
   case requiredParticipantNotSelected(participantID: String)
   case invalidBusyInterval(participantID: String, index: Int)
+  case availabilityOverrideParticipantNotSelected(String)
+  case invalidAvailabilityOverrideCell(index: Int)
+  case unalignedAvailabilityOverrideCell(index: Int)
+  case duplicateAvailabilityOverrideCell(Date)
   case invalidAvoidanceInterval(index: Int)
   case invalidRecommendationCandidate(index: Int)
   case invalidLocalStartMinute(candidateIndex: Int, minute: Int)
