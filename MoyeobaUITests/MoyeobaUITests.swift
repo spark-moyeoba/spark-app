@@ -1,3 +1,4 @@
+import CoreImage
 import XCTest
 
 final class MoyeobaUITests: XCTestCase {
@@ -132,6 +133,43 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertTrue(
       app.descendants(matching: .any)["profile.verified"]
         .waitForExistence(timeout: 5)
+    )
+  }
+
+  @MainActor
+  func testEmptyStatesRenderInLightAndDarkAppearances() throws {
+    var luminanceByAppearance: [String: Double] = [:]
+
+    for appearance in ["Light", "Dark"] {
+      let app = launch(scenario: "empty", appearance: appearance)
+
+      XCTAssertTrue(
+        app.descendants(matching: .any)["home.empty"]
+          .waitForExistence(timeout: 5)
+      )
+      app.tabBars.buttons["일정"].tap()
+      XCTAssertTrue(
+        app.descendants(matching: .any)["schedule.empty"]
+          .waitForExistence(timeout: 5)
+      )
+
+      let screenshot = app.screenshot()
+      luminanceByAppearance[appearance] = try averageLuminance(
+        of: screenshot
+      )
+      let attachment = XCTAttachment(screenshot: screenshot)
+      attachment.name = "Empty states - \(appearance)"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+      app.terminate()
+    }
+
+    let lightLuminance = try XCTUnwrap(luminanceByAppearance["Light"])
+    let darkLuminance = try XCTUnwrap(luminanceByAppearance["Dark"])
+    XCTAssertGreaterThan(
+      lightLuminance,
+      darkLuminance + 0.2,
+      "Light and Dark launches should render visibly different appearances"
     )
   }
 
@@ -495,9 +533,15 @@ final class MoyeobaUITests: XCTestCase {
   }
 
   @MainActor
-  private func launch(scenario: String) -> XCUIApplication {
+  private func launch(
+    scenario: String,
+    appearance: String? = nil
+  ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing"]
+    if let appearance {
+      app.launchEnvironment["MOYEOBA_APPEARANCE"] = appearance.lowercased()
+    }
     app.launchEnvironment["MOYEOBA_SCENARIO"] = scenario
     app.launch()
 
@@ -583,6 +627,35 @@ final class MoyeobaUITests: XCTestCase {
       file: file,
       line: line
     )
+  }
+
+  @MainActor
+  private func averageLuminance(of screenshot: XCUIScreenshot) throws
+    -> Double
+  {
+    let image = try XCTUnwrap(CIImage(image: screenshot.image))
+    let filter = try XCTUnwrap(CIFilter(name: "CIAreaAverage"))
+    filter.setValue(image, forKey: kCIInputImageKey)
+    filter.setValue(
+      CIVector(cgRect: image.extent),
+      forKey: kCIInputExtentKey
+    )
+    let outputImage = try XCTUnwrap(filter.outputImage)
+    var pixel = [UInt8](repeating: 0, count: 4)
+    CIContext().render(
+      outputImage,
+      toBitmap: &pixel,
+      rowBytes: 4,
+      bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+      format: .RGBA8,
+      colorSpace: CGColorSpaceCreateDeviceRGB()
+    )
+
+    return (
+      (0.2126 * Double(pixel[0]))
+        + (0.7152 * Double(pixel[1]))
+        + (0.0722 * Double(pixel[2]))
+    ) / 255
   }
 
   @MainActor

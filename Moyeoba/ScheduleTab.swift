@@ -353,7 +353,7 @@ struct ScheduleTabRoot: View {
 
   var body: some View {
     NavigationStack {
-      content
+      ScheduleTabContent(model: model)
         .navigationTitle("일정")
         .toolbar {
           ToolbarItem(placement: .primaryAction) {
@@ -386,9 +386,14 @@ struct ScheduleTabRoot: View {
       }
     )
   }
+}
+
+@MainActor
+struct ScheduleTabContent: View {
+  let model: ScheduleTabModel
 
   @ViewBuilder
-  private var content: some View {
+  var body: some View {
     switch model.phase {
     case .idle, .loading:
       SnapshotLoadingView()
@@ -402,6 +407,7 @@ struct ScheduleTabRoot: View {
           Task { await model.reload() }
         }
         .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("schedule.failure.retry")
       }
       .accessibilityIdentifier("schedule.failure")
     case .loaded(let schedules):

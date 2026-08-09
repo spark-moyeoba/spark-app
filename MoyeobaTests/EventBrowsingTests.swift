@@ -310,8 +310,10 @@ final class EventBrowsingTests: XCTestCase {
 
     let staleReload = Task { @MainActor in await model.reload() }
     await repository.waitUntilPendingCount(1)
+    XCTAssertEqual(model.phase, .loading)
     let latestReload = Task { @MainActor in await model.reload() }
     await repository.waitUntilPendingCount(2)
+    XCTAssertEqual(model.phase, .loading)
 
     repository.resumePending(
       at: 1,

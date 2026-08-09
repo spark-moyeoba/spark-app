@@ -101,6 +101,16 @@ final class RecommendationTests: XCTestCase {
         result.rankedCandidates.first?.candidate.interval.start,
         date(9, 0)
       )
+      XCTAssertFalse(
+        result.rankedCandidates.flatMap(\.facts).contains(
+          .earlierAmongEquivalentCandidates
+        )
+      )
+      XCTAssertFalse(
+        result.rankedCandidates.flatMap(\.facts).contains(
+          .laterAmongEquivalentCandidates
+        )
+      )
     }
   }
 
@@ -219,6 +229,54 @@ final class RecommendationTests: XCTestCase {
       XCTAssertEqual(
         $0 as? SchedulingInputError,
         .invalidAvoidanceInterval(index: 0)
+      )
+    }
+
+    let unsafeInterval = SchedulingInterval(
+      start: Date(timeIntervalSinceReferenceDate: 0),
+      end: Date(timeIntervalSinceReferenceDate: .greatestFiniteMagnitude)
+    )
+    let unsafeCandidate = CandidateRankingInput(
+      candidate: FeasibleCandidate(
+        interval: unsafeInterval,
+        sourceRangeID: "unsafe-span",
+        availableParticipantIDs: [],
+        totalParticipantCount: 0,
+        requiredParticipantCount: 0
+      ),
+      localStartMinute: 0
+    )
+    let unsafeCandidateRequest = request(
+      [unsafeCandidate],
+      avoidance: [unsafeInterval]
+    )
+    XCTAssertThrowsError(
+      try engine.recommendations(for: unsafeCandidateRequest)
+    ) {
+      XCTAssertEqual(
+        $0 as? SchedulingInputError,
+        .invalidRecommendationCandidate(index: 0)
+      )
+    }
+
+    let duplicateAvailabilityCandidate = CandidateRankingInput(
+      candidate: FeasibleCandidate(
+        interval: interval(9, 0, 9, 30),
+        sourceRangeID: "invalid-counts",
+        availableParticipantIDs: ["participant", "participant"],
+        totalParticipantCount: 1,
+        requiredParticipantCount: 0
+      ),
+      localStartMinute: 9 * 60
+    )
+    XCTAssertThrowsError(
+      try engine.recommendations(
+        for: request([duplicateAvailabilityCandidate])
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? SchedulingInputError,
+        .invalidRecommendationCandidate(index: 0)
       )
     }
   }

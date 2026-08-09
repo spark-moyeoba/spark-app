@@ -74,6 +74,7 @@ struct SnapshotLoadingView: View {
   var body: some View {
     ProgressView("불러오는 중")
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .accessibilityIdentifier("snapshot.loading")
   }
 }
 

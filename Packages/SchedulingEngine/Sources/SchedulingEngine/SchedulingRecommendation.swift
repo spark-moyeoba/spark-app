@@ -49,6 +49,11 @@ extension SchedulingEngine {
 
   private func validate(_ request: RecommendationRequest) throws {
     for (index, input) in request.candidates.enumerated() {
+      guard Self.isValidRecommendationCandidate(input.candidate) else {
+        throw SchedulingInputError.invalidRecommendationCandidate(
+          index: index
+        )
+      }
       guard (0..<24 * 60).contains(input.localStartMinute) else {
         throw SchedulingInputError.invalidLocalStartMinute(
           candidateIndex: index,
@@ -58,10 +63,7 @@ extension SchedulingEngine {
     }
 
     for (index, interval) in request.avoidanceIntervals.enumerated() {
-      guard interval.start.timeIntervalSinceReferenceDate.isFinite,
-        interval.end.timeIntervalSinceReferenceDate.isFinite,
-        interval.start < interval.end
-      else {
+      guard Self.isValidDayScopedInterval(interval) else {
         throw SchedulingInputError.invalidAvoidanceInterval(index: index)
       }
     }
@@ -215,20 +217,39 @@ extension SchedulingEngine {
     _ lhs: CandidateRankingInput,
     than rhs: CandidateRankingInput
   ) -> Bool {
-    if lhs.localStartMinute != rhs.localStartMinute {
-      return lhs.localStartMinute < rhs.localStartMinute
-    }
-    return lhs.candidate.interval.start < rhs.candidate.interval.start
+    lhs.localStartMinute < rhs.localStartMinute
   }
 
   private static func isLater(
     _ lhs: CandidateRankingInput,
     than rhs: CandidateRankingInput
   ) -> Bool {
-    if lhs.localStartMinute != rhs.localStartMinute {
-      return lhs.localStartMinute > rhs.localStartMinute
-    }
-    return lhs.candidate.interval.start < rhs.candidate.interval.start
+    lhs.localStartMinute > rhs.localStartMinute
+  }
+
+  private static func isValidRecommendationCandidate(
+    _ candidate: FeasibleCandidate
+  ) -> Bool {
+    let availableParticipantIDs = Set(candidate.availableParticipantIDs)
+    return isValidDayScopedInterval(candidate.interval)
+      && isSlotAligned(candidate.interval.start)
+      && isSlotAligned(candidate.interval.end)
+      && candidate.interval.end.timeIntervalSince(candidate.interval.start)
+        >= TimeInterval(SchedulingEngine.slotMinutes * 60)
+      && availableParticipantIDs.count
+        == candidate.availableParticipantIDs.count
+      && candidate.totalParticipantCount >= 0
+      && candidate.requiredParticipantCount >= 0
+      && candidate.availableParticipantCount
+        <= candidate.totalParticipantCount
+      && candidate.requiredParticipantCount
+        <= candidate.availableParticipantCount
+  }
+
+  private static func isValidDayScopedInterval(
+    _ interval: SchedulingInterval
+  ) -> Bool {
+    isValid(interval) && hasDayScopedSpan(interval)
   }
 
   private static func diverseTopCandidates(
