@@ -1,4 +1,6 @@
 import Foundation
+import SwiftUI
+import UIKit
 import XCTest
 
 @testable import Moyeoba
@@ -134,7 +136,7 @@ final class ScheduleTabTests: XCTestCase {
   }
 
   @MainActor
-  func testReloadFailureCanRecoverToEmptyState() async {
+  func testReloadFailureCanRecoverToEmptyState() async throws {
     let currentUserID = DemoCatalog.standard.currentUser.id
     let repository = RecordingScheduleRepository(
       snapshots: [
@@ -147,13 +149,44 @@ final class ScheduleTabTests: XCTestCase {
       scheduleRepository: repository,
       clock: .fixed(MoyeobaTime.testReferenceDate)
     )
+    let loadingImage = renderedContent(for: model)
+    let loadingData = try XCTUnwrap(loadingImage.pngData())
 
     await model.reload()
     XCTAssertEqual(model.phase, .failed)
+    let failureImage = renderedContent(for: model)
+    let failureData = try XCTUnwrap(failureImage.pngData())
+    XCTAssertNotEqual(loadingData, failureData)
+
+    let loadingAttachment = XCTAttachment(image: loadingImage)
+    loadingAttachment.name = "Schedule loading state"
+    loadingAttachment.lifetime = .keepAlways
+    add(loadingAttachment)
+    let failureAttachment = XCTAttachment(image: failureImage)
+    failureAttachment.name = "Schedule repository error state"
+    failureAttachment.lifetime = .keepAlways
+    add(failureAttachment)
 
     await model.reload()
     XCTAssertEqual(model.phase, .loaded([]))
     XCTAssertEqual(repository.calls, [.snapshot([]), .snapshot([])])
+  }
+
+  @MainActor
+  private func renderedContent(for model: ScheduleTabModel) -> UIImage {
+    let bounds = CGRect(x: 0, y: 0, width: 390, height: 844)
+    let controller = UIHostingController(
+      rootView: ScheduleTabContent(model: model)
+        .environment(\.colorScheme, .light)
+    )
+    controller.view.bounds = bounds
+    controller.view.backgroundColor = .systemBackground
+    controller.view.setNeedsLayout()
+    controller.view.layoutIfNeeded()
+
+    return UIGraphicsImageRenderer(bounds: bounds).image { _ in
+      controller.view.drawHierarchy(in: bounds, afterScreenUpdates: true)
+    }
   }
 
   @MainActor
