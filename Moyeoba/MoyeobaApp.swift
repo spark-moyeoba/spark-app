@@ -38,6 +38,12 @@ struct MoyeobaApp: App {
           return DemoScenarios.capacityFull
         case "waitlisted":
           return DemoScenarios.currentUserWaitlisted
+        case "waitlist-management":
+          return DemoScenarios.waitlistManagement
+        case "offered":
+          return DemoScenarios.currentUserOffered
+        case "offer-expired":
+          return DemoScenarios.currentUserOfferExpired
         case "no-candidates":
           return DemoScenarios.noSchedulingCandidates
         default:

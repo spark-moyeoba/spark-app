@@ -175,7 +175,8 @@ final class EventRepositoryTests: XCTestCase {
     )
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
-      events: [event]
+      events: [event],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
 
     let maybeResult = try await repository.respond(
@@ -270,7 +271,8 @@ final class EventRepositoryTests: XCTestCase {
     let event = try fullEvent(id: uuid(450), currentUserStatus: .pending)
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
-      events: [event]
+      events: [event],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
 
     try await repository.joinWaitlist(
@@ -286,7 +288,12 @@ final class EventRepositoryTests: XCTestCase {
     )
     XCTAssertEqual(
       updatedEvent.waitlist,
-      [WaitlistEntry(participantID: currentUserID)]
+      [
+        WaitlistEntry(
+          participantID: currentUserID,
+          requestedAt: MoyeobaTime.testReferenceDate
+        ),
+      ]
     )
     XCTAssertEqual(updatedEvent.attendingCount, event.attendingCount)
   }
@@ -304,7 +311,8 @@ final class EventRepositoryTests: XCTestCase {
       )
       let repository = try InMemoryEventRepository(
         currentUserID: currentUserID,
-        events: [event]
+        events: [event],
+        clock: .fixed(MoyeobaTime.testReferenceDate)
       )
 
       try await repository.joinWaitlist(
@@ -320,7 +328,12 @@ final class EventRepositoryTests: XCTestCase {
       )
       XCTAssertEqual(
         updatedEvent.waitlist,
-        [WaitlistEntry(participantID: currentUserID)]
+        [
+          WaitlistEntry(
+            participantID: currentUserID,
+            requestedAt: MoyeobaTime.testReferenceDate
+          ),
+        ]
       )
     }
   }
@@ -520,7 +533,12 @@ final class EventRepositoryTests: XCTestCase {
       otherUserStatus: .waitlisted,
       capacity: 1,
       requiredParticipantIDs: [currentUserID, otherUserID],
-      waitlist: [WaitlistEntry(participantID: otherUserID)]
+      waitlist: [
+        WaitlistEntry(
+          participantID: otherUserID,
+          requestedAt: MoyeobaTime.testReferenceDate
+        ),
+      ]
     )
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
@@ -615,7 +633,12 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: waitlistedID, status: .waitlisted),
       ],
       requiredParticipantIDs: [currentUserID, participantIDs[2]],
-      waitlist: [WaitlistEntry(participantID: waitlistedID)]
+      waitlist: [
+        WaitlistEntry(
+          participantID: waitlistedID,
+          requestedAt: MoyeobaTime.testReferenceDate
+        ),
+      ]
     )
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
@@ -695,7 +718,12 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: waitlistedID, status: .waitlisted),
       ],
       requiredParticipantIDs: [currentUserID, declinedID],
-      waitlist: [WaitlistEntry(participantID: waitlistedID)]
+      waitlist: [
+        WaitlistEntry(
+          participantID: waitlistedID,
+          requestedAt: MoyeobaTime.testReferenceDate
+        ),
+      ]
     )
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
@@ -896,6 +924,25 @@ final class EventRepositoryTests: XCTestCase {
     ) {
       XCTAssertEqual($0 as? EventRepositoryError, .eventCancelled(event.id))
     }
+    await XCTAssertThrowsErrorAsync(
+      try await repository.reviewWaitlist(
+        for: event.id,
+        participantID: otherUserID(),
+        decision: .approve,
+        actingUserID: currentUserID
+      )
+    ) {
+      XCTAssertEqual($0 as? EventRepositoryError, .eventCancelled(event.id))
+    }
+    await XCTAssertThrowsErrorAsync(
+      try await repository.respondToWaitlistOffer(
+        for: event.id,
+        with: .accept,
+        actingUserID: currentUserID
+      )
+    ) {
+      XCTAssertEqual($0 as? EventRepositoryError, .eventCancelled(event.id))
+    }
 
     let repeated = try await repository.cancel(
       eventID: event.id,
@@ -904,6 +951,484 @@ final class EventRepositoryTests: XCTestCase {
     XCTAssertEqual(repeated, event)
     let afterTerminalCommands = try await repository.snapshot()
     XCTAssertEqual(afterTerminalCommands.events, [event])
+  }
+
+  @MainActor
+  func testWaitlistRequestsUseTimestampThenUUIDQueueOrder() async throws {
+    let users = DemoCatalog.standard.users
+    let creatorID = users[0].id
+    let firstID = users[1].id
+    let secondID = users[2].id
+    let now = MoyeobaTime.testReferenceDate
+    let event = try lifecycleEvent(
+      id: uuid(600),
+      creatorID: creatorID,
+      capacity: 1,
+      participants: [
+        EventParticipant(userID: creatorID, status: .attending),
+        EventParticipant(userID: firstID, status: .pending),
+        EventParticipant(userID: secondID, status: .pending),
+      ],
+      requiredParticipantIDs: [creatorID]
+    )
+
+    let secondRepository = try InMemoryEventRepository(
+      currentUserID: secondID,
+      events: [event],
+      clock: .fixed(now)
+    )
+    let secondJoined = try await secondRepository.joinWaitlist(
+      for: event.id,
+      actingUserID: secondID
+    )
+    let firstRepository = try InMemoryEventRepository(
+      currentUserID: firstID,
+      events: [secondJoined],
+      clock: .fixed(now)
+    )
+    let bothJoined = try await firstRepository.joinWaitlist(
+      for: event.id,
+      actingUserID: firstID
+    )
+
+    XCTAssertEqual(
+      bothJoined.waitlist.map(\.participantID),
+      [firstID, secondID]
+    )
+    XCTAssertEqual(bothJoined.waitlist.map(\.requestedAt), [now, now])
+    XCTAssertTrue(
+      bothJoined.waitlist.allSatisfy { $0.status == .requested }
+    )
+    XCTAssertEqual(bothJoined.requiredParticipantIDs, event.requiredParticipantIDs)
+  }
+
+  @MainActor
+  func testReloadOffersOnlyQueueOrderedApprovedEntriesForOpenSeats()
+    async throws
+  {
+    let users = DemoCatalog.standard.users
+    let creatorID = users[0].id
+    let waitingIDs = Array(users.dropFirst(1).map(\.id))
+    let now = MoyeobaTime.testReferenceDate
+    let requestDates = [
+      now.addingTimeInterval(-10_800),
+      now.addingTimeInterval(-7_200),
+      now.addingTimeInterval(-3_600),
+    ]
+    let event = try lifecycleEvent(
+      id: uuid(601),
+      creatorID: creatorID,
+      capacity: 3,
+      participants: [
+        EventParticipant(userID: creatorID, status: .attending),
+      ] + waitingIDs.map {
+        EventParticipant(userID: $0, status: .waitlisted)
+      },
+      requiredParticipantIDs: [creatorID, waitingIDs[2]],
+      waitlist: zip(waitingIDs, requestDates).map { participantID, date in
+        WaitlistEntry(
+          participantID: participantID,
+          requestedAt: date,
+          status: .approved
+        )
+      }
+    )
+    let repository = try InMemoryEventRepository(
+      currentUserID: creatorID,
+      events: [event],
+      clock: .fixed(now)
+    )
+
+    let firstSnapshot = try await repository.snapshot()
+    let reconciled = try XCTUnwrap(firstSnapshot.events.first)
+    let expectedExpiry = now.addingTimeInterval(24 * 60 * 60)
+
+    XCTAssertEqual(
+      reconciled.waitlist.map(\.status),
+      [
+        .offered(expiresAt: expectedExpiry),
+        .offered(expiresAt: expectedExpiry),
+        .approved,
+      ]
+    )
+    XCTAssertEqual(reconciled.activeOfferCount, 2)
+    XCTAssertEqual(reconciled.reservedSeatCount, reconciled.capacity)
+    XCTAssertEqual(reconciled.requiredParticipantIDs, event.requiredParticipantIDs)
+    let repeatedSnapshot = try await repository.snapshot()
+    XCTAssertEqual(repeatedSnapshot, firstSnapshot)
+  }
+
+  @MainActor
+  func testApprovalAndCapacityIncreaseAtomicallyCreateOffer() async throws {
+    let users = DemoCatalog.standard.users
+    let creatorID = users[0].id
+    let firstID = users[1].id
+    let secondID = users[2].id
+    let now = MoyeobaTime.testReferenceDate
+    let event = try lifecycleEvent(
+      id: uuid(602),
+      creatorID: creatorID,
+      capacity: 1,
+      participants: [
+        EventParticipant(userID: creatorID, status: .attending),
+        EventParticipant(userID: firstID, status: .waitlisted),
+        EventParticipant(userID: secondID, status: .waitlisted),
+      ],
+      requiredParticipantIDs: [creatorID, secondID],
+      waitlist: [
+        WaitlistEntry(
+          participantID: firstID,
+          requestedAt: now.addingTimeInterval(-7_200)
+        ),
+        WaitlistEntry(
+          participantID: secondID,
+          requestedAt: now.addingTimeInterval(-3_600)
+        ),
+      ]
+    )
+    let repository = try InMemoryEventRepository(
+      currentUserID: creatorID,
+      events: [event],
+      clock: .fixed(now)
+    )
+
+    let approved = try await repository.reviewWaitlist(
+      for: event.id,
+      participantID: firstID,
+      decision: .approve,
+      actingUserID: creatorID
+    )
+    XCTAssertEqual(approved.waitlist[0].status, .approved)
+    XCTAssertEqual(approved.activeOfferCount, 0)
+
+    let expanded = try await repository.updateDetails(
+      for: event.id,
+      with: EventDetailsUpdateInput(title: event.title, capacity: 2),
+      actingUserID: creatorID
+    )
+    XCTAssertEqual(
+      expanded.waitlist[0].status,
+      .offered(expiresAt: now.addingTimeInterval(24 * 60 * 60))
+    )
+    XCTAssertEqual(expanded.activeOfferCount, 1)
+    XCTAssertEqual(expanded.requiredParticipantIDs, event.requiredParticipantIDs)
+
+    let beforeFailedDecrease = try await repository.snapshot()
+    await XCTAssertThrowsErrorAsync(
+      try await repository.updateDetails(
+        for: event.id,
+        with: EventDetailsUpdateInput(title: event.title, capacity: 1),
+        actingUserID: creatorID
+      )
+    ) {
+      XCTAssertEqual($0 as? EventRepositoryError, .eventCapacityExceeded)
+    }
+    let afterFailedDecrease = try await repository.snapshot()
+    XCTAssertEqual(afterFailedDecrease, beforeFailedDecrease)
+  }
+
+  @MainActor
+  func testActiveOfferReservesSeatFromDirectAttendance() async throws {
+    let users = DemoCatalog.standard.users
+    let creatorID = users[0].id
+    let currentUserID = users[1].id
+    let offeredID = users[2].id
+    let now = MoyeobaTime.testReferenceDate
+    let event = try lifecycleEvent(
+      id: uuid(607),
+      creatorID: creatorID,
+      capacity: 2,
+      participants: [
+        EventParticipant(userID: creatorID, status: .attending),
+        EventParticipant(userID: currentUserID, status: .pending),
+        EventParticipant(userID: offeredID, status: .waitlisted),
+      ],
+      requiredParticipantIDs: [creatorID],
+      waitlist: [
+        WaitlistEntry(
+          participantID: offeredID,
+          requestedAt: now.addingTimeInterval(-3_600),
+          status: .offered(
+            expiresAt: now.addingTimeInterval(24 * 60 * 60)
+          )
+        ),
+      ]
+    )
+    let repository = try InMemoryEventRepository(
+      currentUserID: currentUserID,
+      events: [event],
+      clock: .fixed(now)
+    )
+
+    let result = try await repository.respond(
+      to: event.id,
+      with: .attending,
+      actingUserID: currentUserID
+    )
+
+    XCTAssertEqual(result, .capacityFull)
+    let snapshot = try await repository.snapshot()
+    XCTAssertEqual(snapshot.events, [event])
+  }
+
+  @MainActor
+  func testOfferAcceptDeclineAndExpiryEqualityReconcileNextEntry()
+    async throws
+  {
+    let users = DemoCatalog.standard.users
+    let creatorID = users[0].id
+    let offeredID = users[1].id
+    let nextID = users[2].id
+    let now = MoyeobaTime.testReferenceDate
+    let expiry = now.addingTimeInterval(3_600)
+    let event = try lifecycleEvent(
+      id: uuid(603),
+      creatorID: creatorID,
+      capacity: 2,
+      participants: [
+        EventParticipant(userID: creatorID, status: .attending),
+        EventParticipant(userID: offeredID, status: .waitlisted),
+        EventParticipant(userID: nextID, status: .waitlisted),
+      ],
+      requiredParticipantIDs: [creatorID, nextID],
+      waitlist: [
+        WaitlistEntry(
+          participantID: offeredID,
+          requestedAt: now.addingTimeInterval(-7_200),
+          status: .offered(expiresAt: expiry)
+        ),
+        WaitlistEntry(
+          participantID: nextID,
+          requestedAt: now.addingTimeInterval(-3_600),
+          status: .approved
+        ),
+      ]
+    )
+
+    let acceptingRepository = try InMemoryEventRepository(
+      currentUserID: offeredID,
+      events: [event],
+      clock: .fixed(now)
+    )
+    let accepted = try await acceptingRepository.respondToWaitlistOffer(
+      for: event.id,
+      with: .accept,
+      actingUserID: offeredID
+    )
+    XCTAssertEqual(accepted.resolution, .accepted)
+    XCTAssertEqual(
+      accepted.event.participant(withID: offeredID)?.status,
+      .attending
+    )
+    XCTAssertEqual(accepted.event.waitlist.map(\.participantID), [nextID])
+    XCTAssertEqual(accepted.event.waitlist[0].status, .approved)
+
+    let decliningRepository = try InMemoryEventRepository(
+      currentUserID: offeredID,
+      events: [event],
+      clock: .fixed(now)
+    )
+    let declined = try await decliningRepository.respondToWaitlistOffer(
+      for: event.id,
+      with: .decline,
+      actingUserID: offeredID
+    )
+    XCTAssertEqual(declined.resolution, .declined)
+    XCTAssertEqual(
+      declined.event.participant(withID: offeredID)?.status,
+      .declined
+    )
+    XCTAssertEqual(
+      declined.event.waitlist[0].status,
+      .offered(expiresAt: now.addingTimeInterval(24 * 60 * 60))
+    )
+
+    let expiringRepository = try InMemoryEventRepository(
+      currentUserID: offeredID,
+      events: [event],
+      clock: .fixed(expiry)
+    )
+    let expired = try await expiringRepository.respondToWaitlistOffer(
+      for: event.id,
+      with: .accept,
+      actingUserID: offeredID
+    )
+    XCTAssertEqual(expired.resolution, .expired)
+    XCTAssertEqual(
+      expired.event.participant(withID: offeredID)?.status,
+      .pending
+    )
+    XCTAssertEqual(expired.event.waitlist.map(\.participantID), [nextID])
+    XCTAssertEqual(
+      expired.event.waitlist[0].status,
+      .offered(expiresAt: expiry.addingTimeInterval(24 * 60 * 60))
+    )
+    let caughtUp = try await expiringRepository.snapshot()
+    let repeatedCatchUp = try await expiringRepository.snapshot()
+    XCTAssertEqual(repeatedCatchUp, caughtUp)
+  }
+
+  @MainActor
+  func testSeatReleaseAndOfferedLeaveAdvanceApprovedQueue() async throws {
+    let users = DemoCatalog.standard.users
+    let currentUserID = users[0].id
+    let creatorID = users[1].id
+    let waitingID = users[2].id
+    let now = MoyeobaTime.testReferenceDate
+    let fullEvent = try lifecycleEvent(
+      id: uuid(604),
+      creatorID: creatorID,
+      capacity: 2,
+      participants: [
+        EventParticipant(userID: currentUserID, status: .attending),
+        EventParticipant(userID: creatorID, status: .attending),
+        EventParticipant(userID: waitingID, status: .waitlisted),
+      ],
+      requiredParticipantIDs: [creatorID],
+      waitlist: [
+        WaitlistEntry(
+          participantID: waitingID,
+          requestedAt: now.addingTimeInterval(-3_600),
+          status: .approved
+        ),
+      ]
+    )
+    let responseRepository = try InMemoryEventRepository(
+      currentUserID: currentUserID,
+      events: [fullEvent],
+      clock: .fixed(now)
+    )
+
+    let responseResult = try await responseRepository.respond(
+      to: fullEvent.id,
+      with: .declined,
+      actingUserID: currentUserID
+    )
+    XCTAssertEqual(responseResult, .updated)
+    let releasedSnapshot = try await responseRepository.snapshot()
+    let released = try XCTUnwrap(releasedSnapshot.events.first)
+    XCTAssertEqual(
+      released.waitlist[0].status,
+      .offered(expiresAt: now.addingTimeInterval(24 * 60 * 60))
+    )
+
+    let offeredID = currentUserID
+    let nextID = waitingID
+    let offeredEvent = try lifecycleEvent(
+      id: uuid(605),
+      creatorID: creatorID,
+      capacity: 2,
+      participants: [
+        EventParticipant(userID: creatorID, status: .attending),
+        EventParticipant(userID: offeredID, status: .waitlisted),
+        EventParticipant(userID: nextID, status: .waitlisted),
+      ],
+      requiredParticipantIDs: [creatorID],
+      waitlist: [
+        WaitlistEntry(
+          participantID: offeredID,
+          requestedAt: now.addingTimeInterval(-7_200),
+          status: .offered(expiresAt: now.addingTimeInterval(3_600))
+        ),
+        WaitlistEntry(
+          participantID: nextID,
+          requestedAt: now.addingTimeInterval(-3_600),
+          status: .approved
+        ),
+      ]
+    )
+    let leaveRepository = try InMemoryEventRepository(
+      currentUserID: offeredID,
+      events: [offeredEvent],
+      clock: .fixed(now)
+    )
+    let left = try await leaveRepository.leaveWaitlist(
+      for: offeredEvent.id,
+      actingUserID: offeredID
+    )
+    XCTAssertEqual(left.participant(withID: offeredID)?.status, .pending)
+    XCTAssertEqual(left.waitlist.map(\.participantID), [nextID])
+    XCTAssertEqual(
+      left.waitlist[0].status,
+      .offered(expiresAt: now.addingTimeInterval(24 * 60 * 60))
+    )
+  }
+
+  @MainActor
+  func testMixedWaitlistCancelAndRescheduleResetWithoutAdvancing()
+    async throws
+  {
+    let users = DemoCatalog.standard.users
+    let creatorID = users[0].id
+    let waitingIDs = Array(users.dropFirst(1).map(\.id))
+    let now = MoyeobaTime.testReferenceDate
+    let event = try lifecycleEvent(
+      id: uuid(606),
+      creatorID: creatorID,
+      capacity: 2,
+      participants: [
+        EventParticipant(userID: creatorID, status: .attending),
+      ] + waitingIDs.map {
+        EventParticipant(userID: $0, status: .waitlisted)
+      },
+      requiredParticipantIDs: [creatorID, waitingIDs[1]],
+      waitlist: [
+        WaitlistEntry(
+          participantID: waitingIDs[0],
+          requestedAt: now.addingTimeInterval(-10_800),
+          status: .offered(expiresAt: now.addingTimeInterval(3_600))
+        ),
+        WaitlistEntry(
+          participantID: waitingIDs[1],
+          requestedAt: now.addingTimeInterval(-7_200),
+          status: .approved
+        ),
+        WaitlistEntry(
+          participantID: waitingIDs[2],
+          requestedAt: now.addingTimeInterval(-3_600)
+        ),
+      ]
+    )
+
+    let cancelRepository = try InMemoryEventRepository(
+      currentUserID: creatorID,
+      events: [event],
+      clock: .fixed(now)
+    )
+    let cancelled = try await cancelRepository.cancel(
+      eventID: event.id,
+      actingUserID: creatorID
+    )
+    XCTAssertEqual(cancelled.lifecycle, .cancelled)
+    XCTAssertTrue(cancelled.waitlist.isEmpty)
+    XCTAssertTrue(
+      waitingIDs.allSatisfy {
+        cancelled.participant(withID: $0)?.status == .pending
+      }
+    )
+    XCTAssertEqual(cancelled.requiredParticipantIDs, event.requiredParticipantIDs)
+
+    let rescheduleRepository = try InMemoryEventRepository(
+      currentUserID: creatorID,
+      events: [event],
+      clock: .fixed(now)
+    )
+    let rescheduled = try await rescheduleRepository.reschedule(
+      eventID: event.id,
+      to: EventRescheduleInput(
+        start: date(dayOffset: 2, hour: 18),
+        end: date(dayOffset: 2, hour: 19)
+      ),
+      actingUserID: creatorID
+    )
+    XCTAssertTrue(rescheduled.waitlist.isEmpty)
+    XCTAssertEqual(rescheduled.attendingCount, 1)
+    XCTAssertTrue(
+      waitingIDs.allSatisfy {
+        rescheduled.participant(withID: $0)?.status == .pending
+      }
+    )
+    XCTAssertEqual(rescheduled.requiredParticipantIDs, event.requiredParticipantIDs)
   }
 
   @MainActor
@@ -952,7 +1477,12 @@ final class EventRepositoryTests: XCTestCase {
       otherUserStatus: .attending,
       capacity: 1,
       waitlist: currentUserStatus == .waitlisted
-        ? [WaitlistEntry(participantID: DemoCatalog.standard.currentUser.id)]
+        ? [
+          WaitlistEntry(
+            participantID: DemoCatalog.standard.currentUser.id,
+            requestedAt: MoyeobaTime.testReferenceDate
+          ),
+        ]
         : []
     )
   }
@@ -987,6 +1517,28 @@ final class EventRepositoryTests: XCTestCase {
         ),
       ],
       requiredParticipantIDs: requiredParticipantIDs ?? [creatorID],
+      waitlist: waitlist
+    )
+  }
+
+  private func lifecycleEvent(
+    id: UUID,
+    creatorID: UUID,
+    capacity: Int,
+    participants: [EventParticipant],
+    requiredParticipantIDs: Set<UUID>,
+    waitlist: [WaitlistEntry] = []
+  ) throws -> Event {
+    try Event(
+      id: id,
+      groupID: DemoCatalog.standard.groups[0].id,
+      creatorID: creatorID,
+      title: "대기 운영 모임",
+      start: date(dayOffset: 1, hour: 18),
+      end: date(dayOffset: 1, hour: 19),
+      capacity: capacity,
+      participants: participants,
+      requiredParticipantIDs: requiredParticipantIDs,
       waitlist: waitlist
     )
   }

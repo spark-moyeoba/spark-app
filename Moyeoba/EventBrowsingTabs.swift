@@ -50,6 +50,42 @@ enum EventPresentation {
     }
   }
 
+  static func waitlistStateText(
+    for event: Event,
+    participantID: UUID
+  ) -> String? {
+    guard let entry = event.waitlistEntry(for: participantID) else {
+      return nil
+    }
+    return waitlistStateText(entry.status)
+  }
+
+  static func waitlistStateText(_ status: WaitlistEntryStatus) -> String {
+    switch status {
+    case .requested:
+      "승인 대기"
+    case .approved:
+      "승인됨 · 좌석 대기"
+    case .offered(let expiresAt):
+      "참석 제안 중, 응답 기한 \(MoyeobaDateText.dateAndTime(expiresAt))"
+    }
+  }
+
+  static func waitlistStateSymbolName(_ status: WaitlistEntryStatus) -> String {
+    switch status {
+    case .requested:
+      "clock"
+    case .approved:
+      "checkmark.seal"
+    case .offered:
+      "envelope"
+    }
+  }
+
+  static func capacityText(for event: Event) -> String {
+    "참석 \(event.attendingCount)명, 제안 예약 \(event.activeOfferCount)명, 정원 \(event.capacity)명"
+  }
+
   static func creatorName(
     for event: Event,
     catalog: DemoCatalog
@@ -83,7 +119,7 @@ enum EventPresentation {
   ) -> String {
     var facts = [
       MoyeobaDateText.interval(start: event.start, end: event.end),
-      "참석 \(event.attendingCount)명, 정원 \(event.capacity)명",
+      capacityText(for: event),
       "내 상태 \(attendanceText(for: event, currentUserID: currentUserID))",
       creatorText(
         for: event,
@@ -91,6 +127,12 @@ enum EventPresentation {
         currentUserID: currentUserID
       ),
     ]
+    if let waitlistState = waitlistStateText(
+      for: event,
+      participantID: currentUserID
+    ) {
+      facts.insert("대기 상태 \(waitlistState)", at: 3)
+    }
     if event.lifecycle == .cancelled {
       facts.insert("취소된 모임", at: 0)
     }
@@ -2054,7 +2096,7 @@ private struct EventSummaryRow: View {
         systemImage: "clock"
       )
       Label(
-        "참석 \(event.attendingCount)명 · 정원 \(event.capacity)명",
+        EventPresentation.capacityText(for: event),
         systemImage: "person.2"
       )
       Label(
@@ -2063,6 +2105,12 @@ private struct EventSummaryRow: View {
           event.participant(withID: currentUserID)?.status
         )
       )
+      if let entry = event.waitlistEntry(for: currentUserID) {
+        Label(
+          "대기 상태 · \(EventPresentation.waitlistStateText(entry.status))",
+          systemImage: EventPresentation.waitlistStateSymbolName(entry.status)
+        )
+      }
       Label(
         EventPresentation.creatorText(
           for: event,

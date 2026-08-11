@@ -7,6 +7,8 @@ enum EventDetailMutationState: Equatable {
   case responding(AttendanceResponse)
   case joiningWaitlist
   case leavingWaitlist
+  case reviewingWaitlist(UUID, WaitlistReviewDecision)
+  case respondingToWaitlistOffer(WaitlistOfferResponse)
   case updatingDetails
   case cancelling
 }
@@ -15,6 +17,7 @@ enum EventDetailActionNotice: Equatable {
   case capacityFull
   case cancelWaitlistFirst
   case capacityAvailable
+  case offerExpired
   case actionFailed
 }
 
@@ -95,6 +98,10 @@ final class EventDetailModel {
 
   var currentAttendanceStatus: AttendanceStatus? {
     currentEvent?.participant(withID: currentUserID)?.status
+  }
+
+  var currentWaitlistEntry: WaitlistEntry? {
+    currentEvent?.waitlistEntry(for: currentUserID)
   }
 
   var isMutating: Bool {
@@ -232,11 +239,11 @@ final class EventDetailModel {
 
     do {
       try Task.checkCancellation()
-      try await eventRepository.joinWaitlist(
+      let event = try await eventRepository.joinWaitlist(
         for: eventID,
         actingUserID: currentUserID
       )
-      await reload()
+      apply(event)
     } catch is CancellationError {
       return
     } catch {
@@ -275,11 +282,11 @@ final class EventDetailModel {
 
     do {
       try Task.checkCancellation()
-      try await eventRepository.leaveWaitlist(
+      let event = try await eventRepository.leaveWaitlist(
         for: eventID,
         actingUserID: currentUserID
       )
-      await reload()
+      apply(event)
     } catch is CancellationError {
       return
     } catch {
@@ -294,6 +301,78 @@ final class EventDetailModel {
       } else {
         actionNotice = .actionFailed
       }
+    }
+  }
+
+  func reviewWaitlist(
+    participantID: UUID,
+    decision: WaitlistReviewDecision
+  ) async {
+    guard mutationState == .idle,
+      let event = currentEvent,
+      event.lifecycle == .active,
+      event.creatorID == currentUserID,
+      let entry = event.waitlistEntry(for: participantID)
+    else {
+      return
+    }
+    if decision == .approve, entry.status != .requested {
+      return
+    }
+
+    mutationState = .reviewingWaitlist(participantID, decision)
+    actionNotice = nil
+    reminderFlow = nil
+    defer { mutationState = .idle }
+
+    do {
+      try Task.checkCancellation()
+      let updatedEvent = try await eventRepository.reviewWaitlist(
+        for: eventID,
+        participantID: participantID,
+        decision: decision,
+        actingUserID: currentUserID
+      )
+      apply(updatedEvent)
+      onEventChanged()
+    } catch is CancellationError {
+      return
+    } catch {
+      guard !Task.isCancelled else { return }
+      actionNotice = .actionFailed
+    }
+  }
+
+  func respondToWaitlistOffer(with response: WaitlistOfferResponse) async {
+    guard mutationState == .idle,
+      currentEvent?.lifecycle == .active,
+      currentWaitlistEntry?.status.isOffered == true
+    else {
+      return
+    }
+
+    mutationState = .respondingToWaitlistOffer(response)
+    actionNotice = nil
+    reminderFlow = nil
+    defer { mutationState = .idle }
+
+    do {
+      try Task.checkCancellation()
+      let result = try await eventRepository.respondToWaitlistOffer(
+        for: eventID,
+        with: response,
+        actingUserID: currentUserID
+      )
+      apply(result.event)
+      if result.resolution == .expired {
+        actionNotice = .offerExpired
+      }
+      onEventChanged()
+    } catch is CancellationError {
+      return
+    } catch {
+      guard !Task.isCancelled else { return }
+      actionNotice = .actionFailed
     }
   }
 
@@ -690,13 +769,28 @@ private struct EventDetailContent: View {
         )
         .accessibilityIdentifier("event.detail.attendance")
 
-        LabeledContent("참석 인원") {
-          Text("\(event.attendingCount) / \(event.capacity)명")
+        if let entry = event.waitlistEntry(for: currentUserID) {
+          LabeledContent("대기 상태") {
+            Label(
+              EventPresentation.waitlistStateText(entry.status),
+              systemImage: EventPresentation.waitlistStateSymbolName(entry.status)
+            )
+          }
+          .accessibilityElement(children: .combine)
+          .accessibilityLabel("대기 상태")
+          .accessibilityValue(
+            Text(EventPresentation.waitlistStateText(entry.status))
+          )
+          .accessibilityIdentifier("event.detail.waitlist.state")
+        }
+
+        LabeledContent("좌석 현황") {
+          Text(EventPresentation.capacityText(for: event))
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("참석 인원")
+        .accessibilityLabel("좌석 현황")
         .accessibilityValue(
-          Text("\(event.attendingCount) / \(event.capacity)명")
+          Text(EventPresentation.capacityText(for: event))
         )
         .accessibilityIdentifier("event.detail.capacity")
 
@@ -707,11 +801,19 @@ private struct EventDetailContent: View {
           .accessibilityElement(children: .combine)
           .accessibilityLabel("대기 인원")
           .accessibilityValue(Text("\(event.waitlist.count)명"))
+          .accessibilityIdentifier("event.detail.waitlist.count")
         }
       }
 
       if event.lifecycle == .active {
         attendanceActions
+      }
+
+      if event.creatorID == currentUserID,
+        event.lifecycle == .active,
+        !event.waitlist.isEmpty
+      {
+        waitlistManagementSection
       }
 
       Section("만든 사람") {
@@ -774,19 +876,85 @@ private struct EventDetailContent: View {
     }
   }
 
+  private var waitlistManagementSection: some View {
+    Section {
+      ForEach(event.waitlist, id: \.participantID) { entry in
+        waitlistManagementEntry(entry)
+      }
+    } header: {
+      Text("대기 명단 관리")
+        .accessibilityIdentifier("event.detail.waitlist.management")
+    } footer: {
+      Text("승인된 참가자는 빈 좌석이 생기면 신청 순서대로 참석 제안을 받아요.")
+    }
+  }
+
+  private func waitlistManagementEntry(_ entry: WaitlistEntry) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      let participantName = participantName(for: entry.participantID)
+      let participantIdentifier = entry.participantID.uuidString.lowercased()
+
+      LabeledContent(participantName) {
+        Label(
+          EventPresentation.waitlistStateText(entry.status),
+          systemImage: EventPresentation.waitlistStateSymbolName(entry.status)
+        )
+      }
+      .accessibilityElement(children: .combine)
+      .accessibilityLabel(participantName)
+      .accessibilityValue(
+        Text(EventPresentation.waitlistStateText(entry.status))
+      )
+      .accessibilityIdentifier(
+        "event.detail.waitlist.entry.\(participantIdentifier)"
+      )
+
+      HStack {
+        if entry.status == .requested {
+          Button("승인") {
+            Task { @MainActor [model] in
+              await model.reviewWaitlist(
+                participantID: entry.participantID,
+                decision: .approve
+              )
+            }
+          }
+          .buttonStyle(.borderless)
+          .disabled(model.isMutating)
+          .accessibilityLabel("\(participantName) 대기 승인")
+          .accessibilityIdentifier(
+            "event.detail.waitlist.approve.\(participantIdentifier)"
+          )
+        }
+
+        Button("거절", role: .destructive) {
+          Task { @MainActor [model] in
+            await model.reviewWaitlist(
+              participantID: entry.participantID,
+              decision: .reject
+            )
+          }
+        }
+        .buttonStyle(.borderless)
+        .disabled(model.isMutating)
+        .accessibilityLabel("\(participantName) 대기 거절")
+        .accessibilityIdentifier(
+          "event.detail.waitlist.reject.\(participantIdentifier)"
+        )
+      }
+    }
+  }
+
+  private func participantName(for participantID: UUID) -> String {
+    catalog.user(withID: participantID)?.displayName ?? "알 수 없는 참가자"
+  }
+
   @ViewBuilder
   private var attendanceActions: some View {
     Section("참석 응답") {
       if let participant = event.participant(withID: currentUserID) {
-        if participant.status == .waitlisted {
-          Text("대기를 취소한 뒤 참석 여부를 다시 선택할 수 있어요.")
-            .foregroundStyle(.secondary)
-
-          Button("대기 취소", role: .destructive) {
-            Task { @MainActor [model] in await model.leaveWaitlist() }
-          }
-          .disabled(model.isMutating)
-          .accessibilityIdentifier("event.detail.waitlist.leave")
+        if let entry = event.waitlistEntry(for: currentUserID) {
+          waitlistActions(for: entry)
         } else {
           attendanceButton(
             title: "참석",
@@ -833,6 +1001,60 @@ private struct EventDetailContent: View {
     }
   }
 
+  @ViewBuilder
+  private func waitlistActions(for entry: WaitlistEntry) -> some View {
+    switch entry.status {
+    case .requested:
+      Label("주최자 승인을 기다리고 있어요.", systemImage: "clock")
+        .foregroundStyle(.secondary)
+      leaveWaitlistButton
+    case .approved:
+      Label(
+        "승인됐어요. 빈 좌석이 생기면 참석 제안을 보내 드려요.",
+        systemImage: "checkmark.seal"
+      )
+      .foregroundStyle(.secondary)
+      leaveWaitlistButton
+    case .offered(let expiresAt):
+      Label("참석 제안을 받았어요.", systemImage: "envelope")
+        .font(.headline)
+
+      LabeledContent("응답 기한") {
+        Text(MoyeobaDateText.dateAndTime(expiresAt))
+      }
+      .accessibilityElement(children: .combine)
+      .accessibilityLabel("응답 기한")
+      .accessibilityValue(Text(MoyeobaDateText.dateAndTime(expiresAt)))
+      .accessibilityIdentifier("event.detail.offer.deadline")
+
+      Button {
+        Task { @MainActor [model] in
+          await model.respondToWaitlistOffer(with: .accept)
+        }
+      } label: {
+        Label("참석하기", systemImage: "checkmark.circle")
+      }
+      .disabled(model.isMutating)
+      .accessibilityIdentifier("event.detail.offer.accept")
+
+      Button("제안 거절", role: .destructive) {
+        Task { @MainActor [model] in
+          await model.respondToWaitlistOffer(with: .decline)
+        }
+      }
+      .disabled(model.isMutating)
+      .accessibilityIdentifier("event.detail.offer.decline")
+    }
+  }
+
+  private var leaveWaitlistButton: some View {
+    Button("대기 취소", role: .destructive) {
+      Task { @MainActor [model] in await model.leaveWaitlist() }
+    }
+    .disabled(model.isMutating)
+    .accessibilityIdentifier("event.detail.waitlist.leave")
+  }
+
   private func attendanceButton(
     title: String,
     systemImage: String,
@@ -874,6 +1096,13 @@ private struct EventDetailContent: View {
       )
       .foregroundStyle(.secondary)
       .accessibilityIdentifier("event.detail.action.notice")
+    case .offerExpired:
+      Label(
+        "참석 제안 응답 기한이 지나 대기에서 제외됐어요.",
+        systemImage: "clock.badge.exclamationmark"
+      )
+      .foregroundStyle(.orange)
+      .accessibilityIdentifier("event.detail.offer.expired")
     case .actionFailed:
       Label(
         "변경하지 못했어요. 다시 시도해 주세요.",
@@ -939,22 +1168,16 @@ private struct EventDetailsEditorView: View {
           TextField("모임 이름", text: $title)
             .accessibilityIdentifier("event.edit.title")
 
-          Stepper(
-            onIncrement: {
-              guard capacity < Int.max else { return }
-              capacity += 1
-            },
-            onDecrement: {
-              capacity = max(1, max(event.attendingCount, capacity - 1))
-            }
-          ) {
+          Stepper(value: $capacity, in: minimumCapacity...Int.max) {
             LabeledContent("정원", value: "\(capacity)명")
           }
           .accessibilityIdentifier("event.edit.capacity")
         } header: {
           Text("기본 정보")
         } footer: {
-          Text("현재 참석 인원보다 정원을 작게 줄일 수 없어요.")
+          Text(
+            "현재 참석 인원과 제안 예약을 합친 \(minimumCapacity)명보다 정원을 작게 줄일 수 없어요."
+          )
         }
 
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1000,6 +1223,10 @@ private struct EventDetailsEditorView: View {
 
   private var isSaving: Bool {
     model.mutationState == .updatingDetails
+  }
+
+  private var minimumCapacity: Int {
+    max(1, event.reservedSeatCount)
   }
 
   private var canSave: Bool {

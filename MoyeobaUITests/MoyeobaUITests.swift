@@ -236,6 +236,149 @@ final class MoyeobaUITests: XCTestCase {
   }
 
   @MainActor
+  func testOrganizerReviewsWaitlistAndCapacityIncreaseCreatesOffer() {
+    let app = launch(scenario: "waitlist-management")
+    openDemoEventDetail(in: app)
+
+    let waitlistCount = app.descendants(matching: .any)[
+      "event.detail.waitlist.count"
+    ]
+    assertValue("2명", for: waitlistCount)
+
+    let firstParticipantID = "00000000-0000-4000-8000-000000000002"
+    let secondParticipantID = "00000000-0000-4000-8000-000000000003"
+    let firstEntry = app.descendants(matching: .any)[
+      "event.detail.waitlist.entry.\(firstParticipantID)"
+    ]
+    let secondEntry = app.descendants(matching: .any)[
+      "event.detail.waitlist.entry.\(secondParticipantID)"
+    ]
+    assertValue("승인 대기", for: firstEntry)
+    assertValue("승인 대기", for: secondEntry)
+
+    tap(
+      app.buttons["event.detail.waitlist.approve.\(firstParticipantID)"],
+      in: app
+    )
+    assertValue("승인됨 · 좌석 대기", for: firstEntry)
+
+    tap(
+      app.buttons["event.detail.waitlist.reject.\(secondParticipantID)"],
+      in: app
+    )
+    assertDoesNotExist(secondEntry)
+    for _ in 0..<6 where !waitlistCount.exists {
+      app.swipeDown()
+    }
+    assertValue("1명", for: waitlistCount)
+
+    tap(app.buttons["event.detail.edit"], in: app)
+    XCTAssertTrue(
+      app.navigationBars["모임 정보 수정"].waitForExistence(timeout: 5)
+    )
+    let capacityStepper = app.steppers["event.edit.capacity"]
+    XCTAssertTrue(capacityStepper.waitForExistence(timeout: 5))
+    capacityStepper.coordinate(
+      withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)
+    ).tap()
+    tap(app.buttons["event.edit.save"], in: app)
+
+    assertDoesNotExist(app.navigationBars["모임 정보 수정"])
+    let capacity = app.descendants(matching: .any)["event.detail.capacity"]
+    for _ in 0..<6 where !capacity.exists {
+      app.swipeDown()
+    }
+    assertValue(
+      "참석 1명, 제안 예약 1명, 정원 2명",
+      for: capacity
+    )
+    for _ in 0..<6 where !firstEntry.exists {
+      app.swipeUp()
+    }
+    assertValueContains("참석 제안 중", for: firstEntry)
+  }
+
+  @MainActor
+  func testOfferedParticipantAcceptsSeat() {
+    let app = launch(scenario: "offered")
+    openDemoEventDetail(in: app)
+
+    let waitlistState = app.descendants(matching: .any)[
+      "event.detail.waitlist.state"
+    ]
+    assertValueContains("참석 제안 중", for: waitlistState)
+    let deadline = app.descendants(matching: .any)[
+      "event.detail.offer.deadline"
+    ]
+    for _ in 0..<6 where !deadline.exists {
+      app.swipeUp()
+    }
+    assertValue("3월 3일 (화) 09:00", for: deadline)
+
+    let accept = app.buttons["event.detail.offer.accept"]
+    let decline = app.buttons["event.detail.offer.decline"]
+    tap(accept, in: app)
+
+    let attendance = app.descendants(matching: .any)[
+      "event.detail.attendance"
+    ]
+    assertValue("참석", for: attendance)
+    assertValue(
+      "참석 2명, 제안 예약 0명, 정원 2명",
+      for: app.descendants(matching: .any)["event.detail.capacity"]
+    )
+    assertDoesNotExist(waitlistState)
+    assertDoesNotExist(accept)
+    assertDoesNotExist(decline)
+  }
+
+  @MainActor
+  func testOfferedParticipantDeclinesAndAdvancesReservation() {
+    let app = launch(scenario: "offered")
+    openDemoEventDetail(in: app)
+
+    let decline = app.buttons["event.detail.offer.decline"]
+    tap(decline, in: app)
+
+    assertValue(
+      "불참",
+      for: app.descendants(matching: .any)["event.detail.attendance"]
+    )
+    assertValue(
+      "참석 1명, 제안 예약 1명, 정원 2명",
+      for: app.descendants(matching: .any)["event.detail.capacity"]
+    )
+    assertDoesNotExist(
+      app.descendants(matching: .any)["event.detail.waitlist.state"]
+    )
+    assertDoesNotExist(app.buttons["event.detail.offer.accept"])
+    assertDoesNotExist(decline)
+  }
+
+  @MainActor
+  func testOfferExpiryEqualityCatchesUpOnReload() {
+    let app = launch(scenario: "offer-expired")
+    openDemoEventDetail(in: app)
+
+    assertValue(
+      "응답 대기",
+      for: app.descendants(matching: .any)["event.detail.attendance"]
+    )
+    assertValue(
+      "참석 1명, 제안 예약 1명, 정원 2명",
+      for: app.descendants(matching: .any)["event.detail.capacity"]
+    )
+    assertDoesNotExist(
+      app.descendants(matching: .any)["event.detail.waitlist.state"]
+    )
+    assertDoesNotExist(
+      app.descendants(matching: .any)["event.detail.offer.deadline"]
+    )
+    assertDoesNotExist(app.buttons["event.detail.offer.accept"])
+    assertDoesNotExist(app.buttons["event.detail.offer.decline"])
+  }
+
+  @MainActor
   func testCreatorReminderPreviewSuccessAndReset() {
     let app = launch(scenario: "standard")
     openDemoEventDetail(in: app)

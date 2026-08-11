@@ -419,7 +419,10 @@ final class EventBrowsingTests: XCTestCase {
     let catalog = scenario.catalog
     let currentUserID = catalog.currentUser.id
     let event = try XCTUnwrap(scenario.events.first)
-    let environment = try AppEnvironment.demo(scenario: scenario)
+    let environment = try AppEnvironment.demo(
+      scenario: scenario,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
     var eventChangeNotificationCount = 0
     let model = EventDetailModel(
       eventID: event.id,
@@ -445,7 +448,12 @@ final class EventBrowsingTests: XCTestCase {
     XCTAssertEqual(model.currentAttendanceStatus, .waitlisted)
     XCTAssertEqual(
       model.currentEvent?.waitlist,
-      [WaitlistEntry(participantID: currentUserID)]
+      [
+        WaitlistEntry(
+          participantID: currentUserID,
+          requestedAt: MoyeobaTime.testReferenceDate
+        ),
+      ]
     )
     XCTAssertNil(model.actionNotice)
     XCTAssertEqual(eventChangeNotificationCount, 2)
@@ -493,6 +501,140 @@ final class EventBrowsingTests: XCTestCase {
     XCTAssertEqual(model.mutationState, .idle)
     XCTAssertEqual(repository.snapshotCallCount, 1)
     XCTAssertTrue(repository.respondCalls.isEmpty)
+  }
+
+  @MainActor
+  func testCreatorReviewsWaitlistAndAppliesReturnedEvent() async throws {
+    let scenario = DemoScenarios.waitlistManagement
+    let catalog = scenario.catalog
+    let currentUserID = catalog.currentUser.id
+    let event = try XCTUnwrap(scenario.events.first)
+    let entry = try XCTUnwrap(event.waitlist.first)
+    let approved = try Event(
+      id: event.id,
+      groupID: event.groupID,
+      creatorID: event.creatorID,
+      lifecycle: event.lifecycle,
+      title: event.title,
+      start: event.start,
+      end: event.end,
+      capacity: event.capacity,
+      participants: event.participants,
+      requiredParticipantIDs: event.requiredParticipantIDs,
+      waitlist: event.waitlist.map { candidate in
+        guard candidate.participantID == entry.participantID else {
+          return candidate
+        }
+        return WaitlistEntry(
+          participantID: candidate.participantID,
+          requestedAt: candidate.requestedAt,
+          status: .approved
+        )
+      }
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [event]))],
+      reviewWaitlistResults: [.success(approved)]
+    )
+    var changeCount = 0
+    let model = EventDetailModel(
+      eventID: event.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate),
+      onEventChanged: { changeCount += 1 }
+    )
+
+    await model.reload()
+    await model.reviewWaitlist(
+      participantID: entry.participantID,
+      decision: .approve
+    )
+
+    XCTAssertEqual(model.currentEvent, approved)
+    XCTAssertEqual(model.mutationState, .idle)
+    XCTAssertNil(model.actionNotice)
+    XCTAssertEqual(changeCount, 1)
+    XCTAssertEqual(
+      repository.reviewWaitlistCalls,
+      [
+        DetailWaitlistReviewCall(
+          eventID: event.id,
+          participantID: entry.participantID,
+          decision: .approve,
+          actingUserID: currentUserID
+        ),
+      ]
+    )
+  }
+
+  @MainActor
+  func testParticipantRespondsToOfferAndAppliesTypedOutcome() async throws {
+    let scenario = DemoScenarios.currentUserOffered
+    let catalog = scenario.catalog
+    let currentUserID = catalog.currentUser.id
+    let event = try XCTUnwrap(scenario.events.first)
+    let acceptedEvent = try Event(
+      id: event.id,
+      groupID: event.groupID,
+      creatorID: event.creatorID,
+      lifecycle: event.lifecycle,
+      title: event.title,
+      start: event.start,
+      end: event.end,
+      capacity: event.capacity,
+      participants: event.participants.map { participant in
+        guard participant.userID == currentUserID else { return participant }
+        return EventParticipant(
+          userID: participant.userID,
+          status: .attending
+        )
+      },
+      requiredParticipantIDs: event.requiredParticipantIDs,
+      waitlist: event.waitlist.filter {
+        $0.participantID != currentUserID
+      }
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [event]))],
+      waitlistOfferResults: [
+        .success(
+          WaitlistOfferResponseResult(
+            resolution: .accepted,
+            event: acceptedEvent
+          )
+        ),
+      ]
+    )
+    var changeCount = 0
+    let model = EventDetailModel(
+      eventID: event.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository,
+      onEventChanged: { changeCount += 1 }
+    )
+
+    await model.reload()
+    await model.respondToWaitlistOffer(with: .accept)
+
+    XCTAssertEqual(model.currentEvent, acceptedEvent)
+    XCTAssertEqual(model.currentAttendanceStatus, .attending)
+    XCTAssertNil(model.currentWaitlistEntry)
+    XCTAssertEqual(model.mutationState, .idle)
+    XCTAssertNil(model.actionNotice)
+    XCTAssertEqual(changeCount, 1)
+    XCTAssertEqual(
+      repository.waitlistOfferCalls,
+      [
+        DetailWaitlistOfferCall(
+          eventID: event.id,
+          response: .accept,
+          actingUserID: currentUserID
+        ),
+      ]
+    )
   }
 
   @MainActor
@@ -685,6 +827,11 @@ final class EventBrowsingTests: XCTestCase {
       participants: active.participants,
       requiredParticipantIDs: active.requiredParticipantIDs
     )
+    let otherParticipantID = try XCTUnwrap(
+      cancelled.participants.first(where: {
+        $0.userID != currentUserID
+      })?.userID
+    )
     let repository = BrowsingEventRepositorySpy(
       responses: [.success(EventSnapshot(events: [cancelled]))]
     )
@@ -700,6 +847,11 @@ final class EventBrowsingTests: XCTestCase {
     await model.respond(with: .declined)
     await model.joinWaitlist()
     await model.leaveWaitlist()
+    await model.reviewWaitlist(
+      participantID: otherParticipantID,
+      decision: .approve
+    )
+    await model.respondToWaitlistOffer(with: .accept)
     model.beginReminder()
     let didUpdate = await model.updateDetails(title: "변경", capacity: 5)
     let didCancel = await model.cancelEvent()
@@ -824,6 +976,20 @@ final class EventBrowsingTests: XCTestCase {
       (.maybe, "미정"),
       (.waitlisted, "대기 중"),
     ]
+    XCTAssertEqual(
+      EventPresentation.waitlistStateText(.requested),
+      "승인 대기"
+    )
+    XCTAssertEqual(
+      EventPresentation.waitlistStateText(.approved),
+      "승인됨 · 좌석 대기"
+    )
+    XCTAssertEqual(
+      EventPresentation.waitlistStateText(
+        .offered(expiresAt: MoyeobaTime.testReferenceDate)
+      ),
+      "참석 제안 중, 응답 기한 3월 2일 (월) 09:00"
+    )
 
     for (offset, statusCase) in statusCases.enumerated() {
       let event = try event(
@@ -901,6 +1067,21 @@ final class EventBrowsingTests: XCTestCase {
     XCTAssertEqual(
       EventPresentation.groupName(for: unknownEvent, catalog: catalog),
       "알 수 없는 그룹"
+    )
+
+    let offeredEvent = try XCTUnwrap(
+      DemoScenarios.currentUserOffered.events.first
+    )
+    XCTAssertEqual(
+      EventPresentation.capacityText(for: offeredEvent),
+      "참석 1명, 제안 예약 1명, 정원 2명"
+    )
+    XCTAssertTrue(
+      EventPresentation.accessibilitySummary(
+        for: offeredEvent,
+        catalog: catalog,
+        currentUserID: currentUserID
+      ).contains("대기 상태 참석 제안 중")
     )
   }
 
@@ -1027,7 +1208,12 @@ final class EventBrowsingTests: XCTestCase {
       )
     }
     let waitlist = currentUserStatus == .waitlisted
-      ? [WaitlistEntry(participantID: currentUserID)]
+      ? [
+        WaitlistEntry(
+          participantID: currentUserID,
+          requestedAt: start.addingTimeInterval(-3_600)
+        ),
+      ]
       : []
 
     return try Event(
@@ -1091,6 +1277,19 @@ private struct DetailActorCall: Equatable {
   let actingUserID: UUID
 }
 
+private struct DetailWaitlistReviewCall: Equatable {
+  let eventID: UUID
+  let participantID: UUID
+  let decision: WaitlistReviewDecision
+  let actingUserID: UUID
+}
+
+private struct DetailWaitlistOfferCall: Equatable {
+  let eventID: UUID
+  let response: WaitlistOfferResponse
+  let actingUserID: UUID
+}
+
 private struct DetailUpdateCall: Equatable {
   let eventID: UUID
   let input: EventDetailsUpdateInput
@@ -1107,8 +1306,12 @@ private struct DetailRescheduleCall: Equatable {
 private final class BrowsingEventRepositorySpy: EventRepository {
   private var responses: [Result<EventSnapshot, Error>]
   private var respondResults: [Result<AttendanceChangeResult, Error>]
-  private var joinWaitlistResults: [Result<Void, Error>]
-  private var leaveWaitlistResults: [Result<Void, Error>]
+  private var joinWaitlistResults: [Result<Event, Error>]
+  private var leaveWaitlistResults: [Result<Event, Error>]
+  private var reviewWaitlistResults: [Result<Event, Error>]
+  private var waitlistOfferResults: [
+    Result<WaitlistOfferResponseResult, Error>
+  ]
   private var updateDetailsResults: [Result<Event, Error>]
   private var rescheduleResults: [Result<Event, Error>]
   private var cancelResults: [Result<Event, Error>]
@@ -1117,6 +1320,8 @@ private final class BrowsingEventRepositorySpy: EventRepository {
   private(set) var respondCalls: [DetailRespondCall] = []
   private(set) var joinWaitlistCalls: [DetailActorCall] = []
   private(set) var leaveWaitlistCalls: [DetailActorCall] = []
+  private(set) var reviewWaitlistCalls: [DetailWaitlistReviewCall] = []
+  private(set) var waitlistOfferCalls: [DetailWaitlistOfferCall] = []
   private(set) var updateDetailsCalls: [DetailUpdateCall] = []
   private(set) var rescheduleCalls: [DetailRescheduleCall] = []
   private(set) var cancelCalls: [DetailActorCall] = []
@@ -1126,6 +1331,8 @@ private final class BrowsingEventRepositorySpy: EventRepository {
       + respondCalls.count
       + joinWaitlistCalls.count
       + leaveWaitlistCalls.count
+      + reviewWaitlistCalls.count
+      + waitlistOfferCalls.count
       + updateDetailsCalls.count
       + rescheduleCalls.count
       + cancelCalls.count
@@ -1134,8 +1341,12 @@ private final class BrowsingEventRepositorySpy: EventRepository {
   init(
     responses: [Result<EventSnapshot, Error>],
     respondResults: [Result<AttendanceChangeResult, Error>] = [],
-    joinWaitlistResults: [Result<Void, Error>] = [],
-    leaveWaitlistResults: [Result<Void, Error>] = [],
+    joinWaitlistResults: [Result<Event, Error>] = [],
+    leaveWaitlistResults: [Result<Event, Error>] = [],
+    reviewWaitlistResults: [Result<Event, Error>] = [],
+    waitlistOfferResults: [
+      Result<WaitlistOfferResponseResult, Error>
+    ] = [],
     updateDetailsResults: [Result<Event, Error>] = [],
     rescheduleResults: [Result<Event, Error>] = [],
     cancelResults: [Result<Event, Error>] = []
@@ -1144,6 +1355,8 @@ private final class BrowsingEventRepositorySpy: EventRepository {
     self.respondResults = respondResults
     self.joinWaitlistResults = joinWaitlistResults
     self.leaveWaitlistResults = leaveWaitlistResults
+    self.reviewWaitlistResults = reviewWaitlistResults
+    self.waitlistOfferResults = waitlistOfferResults
     self.updateDetailsResults = updateDetailsResults
     self.rescheduleResults = rescheduleResults
     self.cancelResults = cancelResults
@@ -1235,27 +1448,65 @@ private final class BrowsingEventRepositorySpy: EventRepository {
   func joinWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
     joinWaitlistCalls.append(
       DetailActorCall(eventID: eventID, actingUserID: actingUserID)
     )
     guard !joinWaitlistResults.isEmpty else {
       throw EventBrowsingTestError.unsupportedMutation
     }
-    try joinWaitlistResults.removeFirst().get()
+    return try joinWaitlistResults.removeFirst().get()
   }
 
   func leaveWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
     leaveWaitlistCalls.append(
       DetailActorCall(eventID: eventID, actingUserID: actingUserID)
     )
     guard !leaveWaitlistResults.isEmpty else {
       throw EventBrowsingTestError.unsupportedMutation
     }
-    try leaveWaitlistResults.removeFirst().get()
+    return try leaveWaitlistResults.removeFirst().get()
+  }
+
+  func reviewWaitlist(
+    for eventID: UUID,
+    participantID: UUID,
+    decision: WaitlistReviewDecision,
+    actingUserID: UUID
+  ) async throws -> Event {
+    reviewWaitlistCalls.append(
+      DetailWaitlistReviewCall(
+        eventID: eventID,
+        participantID: participantID,
+        decision: decision,
+        actingUserID: actingUserID
+      )
+    )
+    guard !reviewWaitlistResults.isEmpty else {
+      throw EventBrowsingTestError.unsupportedMutation
+    }
+    return try reviewWaitlistResults.removeFirst().get()
+  }
+
+  func respondToWaitlistOffer(
+    for eventID: UUID,
+    with response: WaitlistOfferResponse,
+    actingUserID: UUID
+  ) async throws -> WaitlistOfferResponseResult {
+    waitlistOfferCalls.append(
+      DetailWaitlistOfferCall(
+        eventID: eventID,
+        response: response,
+        actingUserID: actingUserID
+      )
+    )
+    guard !waitlistOfferResults.isEmpty else {
+      throw EventBrowsingTestError.unsupportedMutation
+    }
+    return try waitlistOfferResults.removeFirst().get()
   }
 }
 
@@ -1349,14 +1600,31 @@ private final class ControlledBrowsingEventRepository: EventRepository {
   func joinWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
     throw EventBrowsingTestError.unsupportedMutation
   }
 
   func leaveWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
+    throw EventBrowsingTestError.unsupportedMutation
+  }
+
+  func reviewWaitlist(
+    for eventID: UUID,
+    participantID: UUID,
+    decision: WaitlistReviewDecision,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw EventBrowsingTestError.unsupportedMutation
+  }
+
+  func respondToWaitlistOffer(
+    for eventID: UUID,
+    with response: WaitlistOfferResponse,
+    actingUserID: UUID
+  ) async throws -> WaitlistOfferResponseResult {
     throw EventBrowsingTestError.unsupportedMutation
   }
 }

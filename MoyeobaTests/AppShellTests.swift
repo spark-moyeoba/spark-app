@@ -118,14 +118,31 @@ private final class ShellEventRepositorySpy: EventRepository {
   func joinWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
     throw ShellRepositorySpyError.unsupportedMutation
   }
 
   func leaveWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
+    throw ShellRepositorySpyError.unsupportedMutation
+  }
+
+  func reviewWaitlist(
+    for eventID: UUID,
+    participantID: UUID,
+    decision: WaitlistReviewDecision,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw ShellRepositorySpyError.unsupportedMutation
+  }
+
+  func respondToWaitlistOffer(
+    for eventID: UUID,
+    with response: WaitlistOfferResponse,
+    actingUserID: UUID
+  ) async throws -> WaitlistOfferResponseResult {
     throw ShellRepositorySpyError.unsupportedMutation
   }
 }

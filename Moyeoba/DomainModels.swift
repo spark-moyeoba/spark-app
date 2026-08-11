@@ -21,6 +21,10 @@ enum DomainValidationError: Error, Equatable, Sendable {
   case waitlistParticipantNotFound(UUID)
   case duplicateWaitlistEntry(UUID)
   case waitlistStatusMismatch(UUID)
+  case invalidWaitlistRequestedAt(UUID)
+  case invalidWaitlistOfferExpiration(UUID)
+  case waitlistEntriesOutOfOrder
+  case eventCapacityReservationsExceeded
   case cancelledEventHasWaitlist
   case cancelledEventHasWaitlistedParticipant(UUID)
 }
@@ -170,8 +174,36 @@ struct EventParticipant: Identifiable, Hashable, Sendable {
   var id: UUID { userID }
 }
 
+enum WaitlistEntryStatus: Hashable, Sendable {
+  case requested
+  case approved
+  case offered(expiresAt: Date)
+
+  var offerExpiresAt: Date? {
+    guard case .offered(let expiresAt) = self else { return nil }
+    return expiresAt
+  }
+
+  var isOffered: Bool {
+    if case .offered = self { return true }
+    return false
+  }
+}
+
 struct WaitlistEntry: Hashable, Sendable {
   let participantID: UUID
+  let requestedAt: Date
+  let status: WaitlistEntryStatus
+
+  init(
+    participantID: UUID,
+    requestedAt: Date,
+    status: WaitlistEntryStatus = .requested
+  ) {
+    self.participantID = participantID
+    self.requestedAt = requestedAt
+    self.status = status
+  }
 }
 
 enum EventLifecycle: Hashable, Sendable {
@@ -280,6 +312,25 @@ struct Event: Identifiable, Hashable, Sendable {
           entry.participantID
         )
       }
+      guard entry.requestedAt.timeIntervalSinceReferenceDate.isFinite else {
+        throw DomainValidationError.invalidWaitlistRequestedAt(
+          entry.participantID
+        )
+      }
+      if case .offered(let expiresAt) = entry.status {
+        guard expiresAt.timeIntervalSinceReferenceDate.isFinite,
+          expiresAt > entry.requestedAt
+        else {
+          throw DomainValidationError.invalidWaitlistOfferExpiration(
+            entry.participantID
+          )
+        }
+      }
+    }
+
+    let orderedWaitlist = waitlist.sorted(by: Self.waitlistOrder)
+    guard orderedWaitlist == waitlist else {
+      throw DomainValidationError.waitlistEntriesOutOfOrder
     }
 
     for participant in participants {
@@ -291,6 +342,13 @@ struct Event: Identifiable, Hashable, Sendable {
           participant.userID
         )
       }
+    }
+
+    let activeOfferCount = waitlist.count(where: { $0.status.isOffered })
+    guard participants.count(where: { $0.status == .attending })
+      + activeOfferCount <= capacity
+    else {
+      throw DomainValidationError.eventCapacityReservationsExceeded
     }
 
     self.id = id
@@ -310,12 +368,38 @@ struct Event: Identifiable, Hashable, Sendable {
     participants.count(where: { $0.status == .attending })
   }
 
+  var activeOfferCount: Int {
+    waitlist.count(where: { $0.status.isOffered })
+  }
+
+  var reservedSeatCount: Int {
+    attendingCount + activeOfferCount
+  }
+
+  var availableSeatCount: Int {
+    max(0, capacity - reservedSeatCount)
+  }
+
   var isAtCapacity: Bool {
-    attendingCount >= capacity
+    reservedSeatCount >= capacity
   }
 
   func participant(withID userID: UUID) -> EventParticipant? {
     participants.first(where: { $0.userID == userID })
+  }
+
+  func waitlistEntry(for participantID: UUID) -> WaitlistEntry? {
+    waitlist.first(where: { $0.participantID == participantID })
+  }
+
+  static func waitlistOrder(
+    _ lhs: WaitlistEntry,
+    _ rhs: WaitlistEntry
+  ) -> Bool {
+    if lhs.requestedAt != rhs.requestedAt {
+      return lhs.requestedAt < rhs.requestedAt
+    }
+    return lhs.participantID.uuidString < rhs.participantID.uuidString
   }
 }
 

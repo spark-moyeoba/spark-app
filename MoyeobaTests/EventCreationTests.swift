@@ -1752,14 +1752,31 @@ private final class EventCreationEventRepositorySpy: EventRepository {
   func joinWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
     throw EventCreationTestError.unsupported
   }
 
   func leaveWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
+    throw EventCreationTestError.unsupported
+  }
+
+  func reviewWaitlist(
+    for eventID: UUID,
+    participantID: UUID,
+    decision: WaitlistReviewDecision,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw EventCreationTestError.unsupported
+  }
+
+  func respondToWaitlistOffer(
+    for eventID: UUID,
+    with response: WaitlistOfferResponse,
+    actingUserID: UUID
+  ) async throws -> WaitlistOfferResponseResult {
     throw EventCreationTestError.unsupported
   }
 

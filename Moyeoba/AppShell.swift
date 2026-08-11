@@ -87,6 +87,10 @@ enum MoyeobaDateText {
     return "\(dateAndTime(start))–\(dateAndTime(end))"
   }
 
+  static func dateAndTime(_ date: Date) -> String {
+    formatter("M월 d일 (E) HH:mm").string(from: date)
+  }
+
   static func monthYear(_ date: Date) -> String {
     formatter("yyyy년 M월").string(from: date)
   }
@@ -115,10 +119,6 @@ enum MoyeobaDateText {
       preconditionFailure("A valid Seoul date must have date components")
     }
     return String(format: "%04d-%02d-%02d", year, month, day)
-  }
-
-  private static func dateAndTime(_ date: Date) -> String {
-    formatter("M월 d일 (E) HH:mm").string(from: date)
   }
 
   private static func time(_ date: Date) -> String {

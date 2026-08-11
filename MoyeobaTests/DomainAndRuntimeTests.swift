@@ -96,7 +96,12 @@ final class DomainAndRuntimeTests: XCTestCase {
           EventParticipant(userID: otherID, status: .pending),
         ],
         requiredParticipantIDs: [creatorID],
-        waitlist: [WaitlistEntry(participantID: missingParticipantID)]
+        waitlist: [
+          WaitlistEntry(
+            participantID: missingParticipantID,
+            requestedAt: start
+          ),
+        ]
       )
     ) {
       XCTAssertEqual(
@@ -120,8 +125,8 @@ final class DomainAndRuntimeTests: XCTestCase {
         ],
         requiredParticipantIDs: [creatorID],
         waitlist: [
-          WaitlistEntry(participantID: otherID),
-          WaitlistEntry(participantID: otherID),
+          WaitlistEntry(participantID: otherID, requestedAt: start),
+          WaitlistEntry(participantID: otherID, requestedAt: start),
         ]
       )
     ) {
@@ -145,12 +150,137 @@ final class DomainAndRuntimeTests: XCTestCase {
           EventParticipant(userID: otherID, status: .pending),
         ],
         requiredParticipantIDs: [creatorID],
-        waitlist: [WaitlistEntry(participantID: otherID)]
+        waitlist: [
+          WaitlistEntry(participantID: otherID, requestedAt: start),
+        ]
       )
     ) {
       XCTAssertEqual(
         $0 as? DomainValidationError,
         .waitlistStatusMismatch(otherID)
+      )
+    }
+  }
+
+  func testRejectsInvalidWaitlistLifecycleAndOfferReservations() throws {
+    let creatorID = UUID(
+      uuidString: "00000000-0000-4000-8000-000000000001"
+    )!
+    let firstID = UUID(
+      uuidString: "00000000-0000-4000-8000-000000000002"
+    )!
+    let secondID = UUID(
+      uuidString: "00000000-0000-4000-8000-000000000003"
+    )!
+    let start = MoyeobaTime.testReferenceDate
+    let end = start.addingTimeInterval(3_600)
+    let requestedAt = start.addingTimeInterval(-3_600)
+    let participants = [
+      EventParticipant(userID: creatorID, status: .attending),
+      EventParticipant(userID: firstID, status: .waitlisted),
+      EventParticipant(userID: secondID, status: .waitlisted),
+    ]
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 3,
+        participants: participants,
+        requiredParticipantIDs: [creatorID],
+        waitlist: [
+          WaitlistEntry(
+            participantID: firstID,
+            requestedAt: Date(timeIntervalSinceReferenceDate: .nan)
+          ),
+          WaitlistEntry(participantID: secondID, requestedAt: requestedAt),
+        ]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .invalidWaitlistRequestedAt(firstID)
+      )
+    }
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 3,
+        participants: participants,
+        requiredParticipantIDs: [creatorID],
+        waitlist: [
+          WaitlistEntry(
+            participantID: firstID,
+            requestedAt: requestedAt,
+            status: .offered(expiresAt: requestedAt)
+          ),
+          WaitlistEntry(participantID: secondID, requestedAt: requestedAt),
+        ]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .invalidWaitlistOfferExpiration(firstID)
+      )
+    }
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 3,
+        participants: participants,
+        requiredParticipantIDs: [creatorID],
+        waitlist: [
+          WaitlistEntry(participantID: secondID, requestedAt: requestedAt),
+          WaitlistEntry(participantID: firstID, requestedAt: requestedAt),
+        ]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .waitlistEntriesOutOfOrder
+      )
+    }
+
+    XCTAssertThrowsError(
+      try Event(
+        id: UUID(),
+        groupID: UUID(),
+        creatorID: creatorID,
+        title: "Event",
+        start: start,
+        end: end,
+        capacity: 1,
+        participants: participants,
+        requiredParticipantIDs: [creatorID],
+        waitlist: [
+          WaitlistEntry(
+            participantID: firstID,
+            requestedAt: requestedAt,
+            status: .offered(expiresAt: start.addingTimeInterval(86_400))
+          ),
+          WaitlistEntry(participantID: secondID, requestedAt: requestedAt),
+        ]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .eventCapacityReservationsExceeded
       )
     }
   }
@@ -257,7 +387,9 @@ final class DomainAndRuntimeTests: XCTestCase {
           EventParticipant(userID: otherID, status: .waitlisted),
         ],
         requiredParticipantIDs: [creatorID],
-        waitlist: [WaitlistEntry(participantID: otherID)]
+        waitlist: [
+          WaitlistEntry(participantID: otherID, requestedAt: start),
+        ]
       )
     ) {
       XCTAssertEqual(
@@ -355,7 +487,12 @@ final class DomainAndRuntimeTests: XCTestCase {
     )
     XCTAssertEqual(
       DemoScenarios.currentUserWaitlisted.events.first?.waitlist,
-      [WaitlistEntry(participantID: DemoCatalog.standard.currentUser.id)]
+      [
+        WaitlistEntry(
+          participantID: DemoCatalog.standard.currentUser.id,
+          requestedAt: MoyeobaTime.testReferenceDate.addingTimeInterval(-3_600)
+        ),
+      ]
     )
     XCTAssertEqual(
       DemoScenarios.noSchedulingCandidates.schedules.map(\.start),

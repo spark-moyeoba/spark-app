@@ -66,6 +66,12 @@ enum DemoScenarios {
   static let capacityFull = DemoDataFactory.makeCapacityFullScenario()
   static let currentUserWaitlisted =
     DemoDataFactory.makeCurrentUserWaitlistedScenario()
+  static let waitlistManagement =
+    DemoDataFactory.makeWaitlistManagementScenario()
+  static let currentUserOffered =
+    DemoDataFactory.makeCurrentUserOfferedScenario(offerExpiresAtNow: false)
+  static let currentUserOfferExpired =
+    DemoDataFactory.makeCurrentUserOfferedScenario(offerExpiresAtNow: true)
   static let noSchedulingCandidates =
     DemoDataFactory.makeNoSchedulingCandidatesScenario()
 
@@ -285,7 +291,92 @@ private enum DemoDataFactory {
           EventParticipant(userID: userTwoID, status: .attending),
         ],
         requiredParticipantIDs: [userTwoID],
-        waitlist: [WaitlistEntry(participantID: currentUserID)]
+        waitlist: [
+          WaitlistEntry(
+            participantID: currentUserID,
+            requestedAt: date(dayOffset: 0, hour: 8)
+          ),
+        ]
+      )
+      return DemoScenario(
+        catalog: makeCatalog(),
+        schedules: [try currentUserSchedule()],
+        participantBusyIntervals: standardBusyIntervals(),
+        events: [event]
+      )
+    }
+  }
+
+  static func makeWaitlistManagementScenario() -> DemoScenario {
+    checked {
+      let event = try Event(
+        id: eventID,
+        groupID: groupID,
+        creatorID: currentUserID,
+        title: "대기 운영 모임",
+        start: date(dayOffset: 1, hour: 18),
+        end: date(dayOffset: 1, hour: 19),
+        capacity: 1,
+        participants: [
+          EventParticipant(userID: currentUserID, status: .attending),
+          EventParticipant(userID: userTwoID, status: .waitlisted),
+          EventParticipant(userID: userThreeID, status: .waitlisted),
+          EventParticipant(userID: userFourID, status: .pending),
+        ],
+        requiredParticipantIDs: [currentUserID],
+        waitlist: [
+          WaitlistEntry(
+            participantID: userTwoID,
+            requestedAt: date(dayOffset: 0, hour: 7)
+          ),
+          WaitlistEntry(
+            participantID: userThreeID,
+            requestedAt: date(dayOffset: 0, hour: 8)
+          ),
+        ]
+      )
+      return DemoScenario(
+        catalog: makeCatalog(),
+        schedules: [try currentUserSchedule()],
+        participantBusyIntervals: standardBusyIntervals(),
+        events: [event]
+      )
+    }
+  }
+
+  static func makeCurrentUserOfferedScenario(
+    offerExpiresAtNow: Bool
+  ) -> DemoScenario {
+    checked {
+      let offerExpiresAt = offerExpiresAtNow
+        ? MoyeobaTime.testReferenceDate
+        : date(dayOffset: 1, hour: 9)
+      let event = try Event(
+        id: eventID,
+        groupID: groupID,
+        creatorID: userTwoID,
+        title: offerExpiresAtNow ? "만료 경계 모임" : "참석 제안 모임",
+        start: date(dayOffset: 1, hour: 18),
+        end: date(dayOffset: 1, hour: 19),
+        capacity: 2,
+        participants: [
+          EventParticipant(userID: currentUserID, status: .waitlisted),
+          EventParticipant(userID: userTwoID, status: .attending),
+          EventParticipant(userID: userThreeID, status: .waitlisted),
+        ],
+        requiredParticipantIDs: [userTwoID],
+        waitlist: [
+          WaitlistEntry(
+            participantID: currentUserID,
+            requestedAt: date(dayOffset: 0, hour: 7),
+            status: .offered(expiresAt: offerExpiresAt)
+          ),
+          WaitlistEntry(
+            participantID: userThreeID,
+            requestedAt: date(dayOffset: 0, hour: 8),
+            status: .approved
+          ),
+        ]
       )
       return DemoScenario(
         catalog: makeCatalog(),
