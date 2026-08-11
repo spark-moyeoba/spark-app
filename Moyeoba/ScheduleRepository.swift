@@ -25,6 +25,11 @@ enum ScheduleRepositoryError: Error, Equatable, Sendable {
   case generatedScheduleIDCollision(UUID)
 }
 
+struct InMemoryScheduleRepositoryState: Sendable {
+  let schedules: [ScheduleBlock]
+  let uuidGenerator: UUIDGenerator
+}
+
 @MainActor
 protocol ScheduleRepository: AnyObject {
   func snapshot(
@@ -96,6 +101,14 @@ final class InMemoryScheduleRepository: ScheduleRepository {
   func snapshot(
     includingBusyIntervalsFor participantIDs: Set<UUID> = []
   ) async throws -> ScheduleSnapshot {
+    try snapshotSynchronously(
+      includingBusyIntervalsFor: participantIDs
+    )
+  }
+
+  func snapshotSynchronously(
+    includingBusyIntervalsFor participantIDs: Set<UUID> = []
+  ) throws -> ScheduleSnapshot {
     let requestedParticipantIDs = participantIDs.sorted {
       $0.uuidString < $1.uuidString
     }
@@ -135,6 +148,13 @@ final class InMemoryScheduleRepository: ScheduleRepository {
     _ input: ScheduleBlockInput,
     actingUserID: UUID
   ) async throws -> ScheduleBlock {
+    try createSynchronously(input, actingUserID: actingUserID)
+  }
+
+  func createSynchronously(
+    _ input: ScheduleBlockInput,
+    actingUserID: UUID
+  ) throws -> ScheduleBlock {
     try authorize(actingUserID)
     try Self.validate(input)
 
@@ -159,6 +179,18 @@ final class InMemoryScheduleRepository: ScheduleRepository {
     input: ScheduleBlockInput,
     actingUserID: UUID
   ) async throws -> ScheduleBlock {
+    try updateSynchronously(
+      id: id,
+      input: input,
+      actingUserID: actingUserID
+    )
+  }
+
+  func updateSynchronously(
+    id: UUID,
+    input: ScheduleBlockInput,
+    actingUserID: UUID
+  ) throws -> ScheduleBlock {
     try authorize(actingUserID)
     guard let index = schedules.firstIndex(where: { $0.id == id }) else {
       throw ScheduleRepositoryError.scheduleNotFound(id)
@@ -178,11 +210,22 @@ final class InMemoryScheduleRepository: ScheduleRepository {
   }
 
   func delete(id: UUID, actingUserID: UUID) async throws {
+    try deleteSynchronously(id: id, actingUserID: actingUserID)
+  }
+
+  func deleteSynchronously(id: UUID, actingUserID: UUID) throws {
     try authorize(actingUserID)
     guard let index = schedules.firstIndex(where: { $0.id == id }) else {
       throw ScheduleRepositoryError.scheduleNotFound(id)
     }
     schedules.remove(at: index)
+  }
+
+  func persistentState() -> InMemoryScheduleRepositoryState {
+    InMemoryScheduleRepositoryState(
+      schedules: schedules,
+      uuidGenerator: uuidGenerator
+    )
   }
 
   private func authorize(_ actingUserID: UUID) throws {

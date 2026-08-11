@@ -1,0 +1,775 @@
+import Foundation
+import XCTest
+
+@testable import Moyeoba
+
+final class AppPersistenceTests: XCTestCase {
+  func testV1GoldenPayloadIsCanonicalAndDeterministic() throws {
+    let snapshot = try minimalSnapshot()
+    let codec = AppSnapshotV1Codec()
+
+    let first = try codec.encode(snapshot)
+    let second = try codec.encode(snapshot)
+
+    XCTAssertEqual(first, second)
+    XCTAssertEqual(
+      String(decoding: first, as: UTF8.self),
+      """
+      {"currentUserID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","events":[],"groups":[{"id":"cccccccc-cccc-4ccc-8ccc-ccccccccccc1","memberIDs":["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"],"name":"그룹"}],"participantBusyIntervals":[],"schedules":[],"schemaVersion":1,"users":[{"displayName":"민서","emailAddress":"민서@example.invalid","id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","isVerified":true}]}
+
+      """
+    )
+    XCTAssertEqual(codec.decode(first), .loaded(snapshot))
+  }
+
+  func testV1RoundTripPreservesEveryDurableDateBitPatternAndOrdering()
+    throws
+  {
+    let snapshot = try lifecycleSnapshot()
+    let codec = AppSnapshotV1Codec()
+
+    let data = try codec.encode(snapshot)
+    let decoded = try loadedSnapshot(from: codec.decode(data))
+
+    XCTAssertEqual(decoded, snapshot)
+    let originalSchedule = try XCTUnwrap(snapshot.schedules.first)
+    let decodedSchedule = try XCTUnwrap(decoded.schedules.first)
+    assertSameBits(originalSchedule.start, decodedSchedule.start)
+    assertSameBits(originalSchedule.end, decodedSchedule.end)
+
+    let originalEvent = try XCTUnwrap(snapshot.events.first)
+    let decodedEvent = try XCTUnwrap(decoded.events.first)
+    assertSameBits(originalEvent.start, decodedEvent.start)
+    assertSameBits(originalEvent.end, decodedEvent.end)
+    XCTAssertEqual(
+      decodedEvent.waitlist.map(\.participantID),
+      originalEvent.waitlist.map(\.participantID)
+    )
+    for (original, roundTripped) in zip(
+      originalEvent.waitlist,
+      decodedEvent.waitlist
+    ) {
+      assertSameBits(original.requestedAt, roundTripped.requestedAt)
+      if case .offered(let originalExpiration) = original.status,
+        case .offered(let decodedExpiration) = roundTripped.status
+      {
+        assertSameBits(originalExpiration, decodedExpiration)
+      }
+    }
+    let originalBusy = try XCTUnwrap(
+      snapshot.participantBusyIntervals.first?.intervals.first
+    )
+    let decodedBusy = try XCTUnwrap(
+      decoded.participantBusyIntervals.first?.intervals.first
+    )
+    assertSameBits(originalBusy.start, decodedBusy.start)
+    assertSameBits(originalBusy.end, decodedBusy.end)
+
+    let payload = String(decoding: data, as: UTF8.self)
+    XCTAssertTrue(
+      payload.contains(
+        "\"requiredParticipantIDs\":[\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2\"]"
+      ))
+    XCTAssertFalse(payload.contains("minimumParticipants"))
+    XCTAssertFalse(payload.localizedCaseInsensitiveContains("calendar"))
+  }
+
+  func testStrictVersionUUIDAndDateWireScalarsRejectNonCanonicalForms()
+    throws
+  {
+    let codec = AppSnapshotV1Codec()
+    let canonical = String(
+      decoding: try codec.encode(try lifecycleSnapshot()),
+      as: UTF8.self
+    )
+
+    for replacement in ["1.0", "1e0", "0", "-1", "\"1\""] {
+      let payload = canonical.replacingOccurrences(
+        of: "\"schemaVersion\":1",
+        with: "\"schemaVersion\":\(replacement)"
+      )
+      XCTAssertEqual(
+        codec.decode(Data(payload.utf8)),
+        .corrupt(.invalidVersionHeader)
+      )
+    }
+
+    let future = canonical.replacingOccurrences(
+      of: "\"schemaVersion\":1",
+      with: "\"schemaVersion\":2"
+    )
+    XCTAssertEqual(
+      codec.decode(Data(future.utf8)),
+      .unsupportedVersion(2)
+    )
+
+    let lowercaseID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+    let uppercaseUUID = canonical.replacingOccurrences(
+      of: lowercaseID,
+      with: lowercaseID.uppercased()
+    )
+    XCTAssertEqual(
+      codec.decode(Data(uppercaseUUID.utf8)),
+      .corrupt(.malformedRecord)
+    )
+
+    let canonicalDate = String(123_456.789_123_456_79)
+    let noncanonicalDate = canonical.replacingOccurrences(
+      of: "\"start\":\"\(canonicalDate)\"",
+      with: "\"start\":\"+\(canonicalDate)\"",
+      options: [],
+      range: canonical.range(of: "\"start\":\"\(canonicalDate)\"")
+    )
+    XCTAssertEqual(
+      codec.decode(Data(noncanonicalDate.utf8)),
+      .corrupt(.malformedRecord)
+    )
+  }
+
+  func testDuplicateRequiredIDsAndChangedWaitlistOrderAreDomainInvalid()
+    throws
+  {
+    let codec = AppSnapshotV1Codec()
+    let data = try codec.encode(try lifecycleSnapshot())
+    let firstRequiredID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+    let secondRequiredID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"
+    let duplicated = String(decoding: data, as: UTF8.self)
+      .replacingOccurrences(
+        of: "\"requiredParticipantIDs\":[\"\(firstRequiredID)\",\"\(secondRequiredID)\"]",
+        with: "\"requiredParticipantIDs\":[\"\(firstRequiredID)\",\"\(firstRequiredID)\"]"
+      )
+    XCTAssertEqual(
+      codec.decode(Data(duplicated.utf8)),
+      .corrupt(.domainInvalid)
+    )
+
+    var root = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: data) as? [String: Any]
+    )
+    var events = try XCTUnwrap(root["events"] as? [[String: Any]])
+    var event = try XCTUnwrap(events.first)
+    var waitlist = try XCTUnwrap(event["waitlist"] as? [[String: Any]])
+    waitlist.swapAt(0, 1)
+    event["waitlist"] = waitlist
+    events[0] = event
+    root["events"] = events
+    let outOfOrder = try JSONSerialization.data(
+      withJSONObject: root,
+      options: [.sortedKeys]
+    )
+
+    XCTAssertEqual(
+      codec.decode(outOfOrder),
+      .corrupt(.domainInvalid)
+    )
+  }
+
+  func testCancelledEventWithWaitlistAndUnknownEnumAreClassified()
+    throws
+  {
+    let codec = AppSnapshotV1Codec()
+    let canonical = String(
+      decoding: try codec.encode(try lifecycleSnapshot()),
+      as: UTF8.self
+    )
+    let cancelledWithQueue = canonical.replacingOccurrences(
+      of: "\"lifecycle\":\"active\"",
+      with: "\"lifecycle\":\"cancelled\""
+    )
+    XCTAssertEqual(
+      codec.decode(Data(cancelledWithQueue.utf8)),
+      .corrupt(.domainInvalid)
+    )
+
+    let unknownAttendance = canonical.replacingOccurrences(
+      of: "\"status\":\"attending\"",
+      with: "\"status\":\"unknown\""
+    )
+    XCTAssertEqual(
+      codec.decode(Data(unknownAttendance.utf8)),
+      .corrupt(.malformedRecord)
+    )
+  }
+
+  func testInvalidRequiredReferenceAndIncompleteOfferAreClassified()
+    throws
+  {
+    let codec = AppSnapshotV1Codec()
+    let data = try codec.encode(try lifecycleSnapshot())
+    let currentID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+    let offeredID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"
+    let missingID = "99999999-9999-4999-8999-999999999999"
+    let canonical = String(decoding: data, as: UTF8.self)
+    let invalidRequired = canonical.replacingOccurrences(
+      of: "\"requiredParticipantIDs\":[\"\(currentID)\",\"\(offeredID)\"]",
+      with: "\"requiredParticipantIDs\":[\"\(currentID)\",\"\(missingID)\"]"
+    )
+    XCTAssertEqual(
+      codec.decode(Data(invalidRequired.utf8)),
+      .corrupt(.domainInvalid)
+    )
+
+    var root = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: data) as? [String: Any]
+    )
+    var events = try XCTUnwrap(root["events"] as? [[String: Any]])
+    var event = try XCTUnwrap(events.first)
+    var waitlist = try XCTUnwrap(event["waitlist"] as? [[String: Any]])
+    waitlist[0].removeValue(forKey: "offerExpiresAt")
+    event["waitlist"] = waitlist
+    events[0] = event
+    root["events"] = events
+    let incompleteOffer = try JSONSerialization.data(
+      withJSONObject: root,
+      options: [.sortedKeys]
+    )
+    XCTAssertEqual(
+      codec.decode(incompleteOffer),
+      .corrupt(.malformedRecord)
+    )
+  }
+
+  func testAtomicPersistenceDistinguishesMissingCorruptUnsupportedAndRead()
+    throws
+  {
+    let snapshot = try minimalSnapshot()
+    let codec = AppSnapshotV1Codec()
+    let target = URL(fileURLWithPath: "/virtual/app.json")
+    let fileSystem = PersistenceFileSystemSpy()
+    let persistence = AtomicAppSnapshotPersistence(
+      fileURL: target,
+      fileSystem: fileSystem,
+      temporaryName: { "candidate.tmp" }
+    )
+
+    fileSystem.readError = NSError(
+      domain: NSPOSIXErrorDomain,
+      code: Int(ENOENT)
+    )
+    XCTAssertEqual(persistence.load(), .missing)
+
+    fileSystem.readError = NSError(
+      domain: NSPOSIXErrorDomain,
+      code: Int(EACCES)
+    )
+    XCTAssertEqual(persistence.load(), .readFailure(.permissionDenied))
+
+    fileSystem.readError = TestFailure.injected
+    XCTAssertEqual(persistence.load(), .readFailure(.io))
+
+    fileSystem.readError = nil
+    fileSystem.files[target] = Data("{\"schemaVersion\":2}".utf8)
+    XCTAssertEqual(persistence.load(), .unsupportedVersion(2))
+
+    fileSystem.files[target] = Data("not-json".utf8)
+    XCTAssertEqual(
+      persistence.load(),
+      .corrupt(.invalidVersionHeader)
+    )
+
+    fileSystem.files[target] = try codec.encode(snapshot)
+    XCTAssertEqual(persistence.load(), .loaded(snapshot))
+  }
+
+  func testEncodeWriteAndReplaceFailuresPreserveAuthoritativeFile()
+    throws
+  {
+    let oldSnapshot = try minimalSnapshot()
+    let newSnapshot = try lifecycleSnapshot()
+    let codec = AppSnapshotV1Codec()
+    let oldData = try codec.encode(oldSnapshot)
+    let target = URL(fileURLWithPath: "/virtual/app.json")
+
+    let encodeFileSystem = PersistenceFileSystemSpy(files: [target: oldData])
+    let encodePersistence = AtomicAppSnapshotPersistence(
+      fileURL: target,
+      codec: FailingSnapshotCodec(),
+      fileSystem: encodeFileSystem,
+      temporaryName: { "encode.tmp" }
+    )
+    XCTAssertThrowsError(try encodePersistence.replace(with: newSnapshot)) {
+      XCTAssertEqual($0 as? AppSnapshotCommitError, .encoding)
+    }
+    XCTAssertEqual(encodeFileSystem.files[target], oldData)
+    XCTAssertEqual(encodeFileSystem.writeCallCount, 0)
+
+    let writeFileSystem = PersistenceFileSystemSpy(files: [target: oldData])
+    writeFileSystem.writeError = TestFailure.injected
+    let writePersistence = AtomicAppSnapshotPersistence(
+      fileURL: target,
+      fileSystem: writeFileSystem,
+      temporaryName: { "write.tmp" }
+    )
+    XCTAssertThrowsError(try writePersistence.replace(with: newSnapshot)) {
+      XCTAssertEqual($0 as? AppSnapshotCommitError, .temporaryWrite)
+    }
+    XCTAssertEqual(writeFileSystem.files[target], oldData)
+
+    let replaceFileSystem = PersistenceFileSystemSpy(files: [target: oldData])
+    replaceFileSystem.replaceError = TestFailure.injected
+    let replacePersistence = AtomicAppSnapshotPersistence(
+      fileURL: target,
+      fileSystem: replaceFileSystem,
+      temporaryName: { "replace.tmp" }
+    )
+    XCTAssertThrowsError(try replacePersistence.replace(with: newSnapshot)) {
+      XCTAssertEqual($0 as? AppSnapshotCommitError, .atomicReplace)
+    }
+    XCTAssertEqual(replaceFileSystem.files[target], oldData)
+    XCTAssertNil(
+      replaceFileSystem.files[
+        target.deletingLastPathComponent()
+          .appendingPathComponent("replace.tmp")
+      ]
+    )
+  }
+
+  func testTemporaryNameCannotAliasOrEscapeAuthoritativeTarget() throws {
+    let snapshot = try minimalSnapshot()
+    let codec = AppSnapshotV1Codec()
+    let target = URL(fileURLWithPath: "/virtual/app.json")
+    let oldData = try codec.encode(snapshot)
+
+    for invalidName in ["app.json", "../app.json", "nested/file.tmp"] {
+      let fileSystem = PersistenceFileSystemSpy(files: [target: oldData])
+      let persistence = AtomicAppSnapshotPersistence(
+        fileURL: target,
+        fileSystem: fileSystem,
+        temporaryName: { invalidName }
+      )
+      XCTAssertThrowsError(try persistence.replace(with: snapshot)) {
+        XCTAssertEqual($0 as? AppSnapshotCommitError, .temporaryWrite)
+      }
+      XCTAssertEqual(fileSystem.files[target], oldData)
+      XCTAssertEqual(fileSystem.writeCallCount, 0)
+      XCTAssertTrue(fileSystem.removedURLs.isEmpty)
+    }
+  }
+
+  func testFoundationFileSystemReplaceReopensOnlyAuthoritativeTarget()
+    throws
+  {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(
+        "moyeoba-persistence-\(UUID().uuidString.lowercased())",
+        isDirectory: true
+      )
+    try FileManager.default.createDirectory(
+      at: directory,
+      withIntermediateDirectories: true
+    )
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let target = directory.appendingPathComponent("snapshot.json")
+    let persistence = AtomicAppSnapshotPersistence(fileURL: target)
+    let first = try minimalSnapshot()
+    let second = try lifecycleSnapshot()
+
+    XCTAssertEqual(persistence.load(), .missing)
+    try persistence.replace(with: first)
+    XCTAssertEqual(
+      AtomicAppSnapshotPersistence(fileURL: target).load(),
+      .loaded(first)
+    )
+
+    let orphan = directory.appendingPathComponent("orphan.tmp")
+    try Data("partial".utf8).write(to: orphan)
+    try persistence.replace(with: second)
+
+    XCTAssertEqual(
+      AtomicAppSnapshotPersistence(fileURL: target).load(),
+      .loaded(second)
+    )
+    XCTAssertEqual(try Data(contentsOf: orphan), Data("partial".utf8))
+  }
+
+  @MainActor
+  func testSharedStorePreservesOtherRepositoryStateAcrossTransactions()
+    async throws
+  {
+    let initial = try snapshot(for: DemoScenarios.standard)
+    let persistence = RecordingSnapshotPersistence(outcome: .loaded(initial))
+    let scheduleID = uuid("99999999-9999-4999-8999-999999999991")
+    let store = LocalAppStore(
+      snapshot: initial,
+      persistence: persistence,
+      scheduleUUIDGenerator: .deterministic([scheduleID])
+    )
+    let schedules = PersistentScheduleRepository(store: store)
+    let events = PersistentEventRepository(
+      store: store,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
+    let eventBefore = try XCTUnwrap(initial.events.first)
+
+    _ = try await schedules.create(
+      ScheduleBlockInput(
+        title: "추가 일정",
+        start: Date(timeIntervalSinceReferenceDate: 800_000.125),
+        end: Date(timeIntervalSinceReferenceDate: 803_600.375)
+      ),
+      actingUserID: initial.catalog.currentUser.id
+    )
+    XCTAssertEqual(store.committedSnapshot.events, initial.events)
+
+    _ = try await events.updateDetails(
+      for: eventBefore.id,
+      with: EventDetailsUpdateInput(
+        title: "수정된 행사",
+        capacity: eventBefore.capacity
+      ),
+      actingUserID: initial.catalog.currentUser.id
+    )
+
+    XCTAssertEqual(store.committedSnapshot.schedules.count, 2)
+    XCTAssertEqual(
+      store.committedSnapshot.events.first?.title,
+      "수정된 행사"
+    )
+    XCTAssertEqual(persistence.replacedSnapshots.count, 2)
+    XCTAssertEqual(store.revision, 2)
+  }
+
+  @MainActor
+  func testFailedCommitRollsBackMemoryRevisionAndDeterministicID()
+    async throws
+  {
+    let initial = try snapshot(for: DemoScenarios.empty)
+    let generatedID = uuid("99999999-9999-4999-8999-999999999992")
+    let persistence = RecordingSnapshotPersistence(outcome: .loaded(initial))
+    persistence.replaceError = AppSnapshotCommitError.atomicReplace
+    let store = LocalAppStore(
+      snapshot: initial,
+      persistence: persistence,
+      scheduleUUIDGenerator: .deterministic([generatedID])
+    )
+    let schedules = PersistentScheduleRepository(store: store)
+    let input = ScheduleBlockInput(
+      title: "원자적 일정",
+      start: Date(timeIntervalSinceReferenceDate: 700_000.125),
+      end: Date(timeIntervalSinceReferenceDate: 703_600.375)
+    )
+
+    await XCTAssertThrowsErrorAsync(
+      try await schedules.create(
+        input,
+        actingUserID: initial.catalog.currentUser.id
+      )
+    ) {
+      XCTAssertEqual($0 as? AppSnapshotCommitError, .atomicReplace)
+    }
+    XCTAssertEqual(store.committedSnapshot, initial)
+    XCTAssertEqual(store.revision, 0)
+
+    persistence.replaceError = nil
+    let created = try await schedules.create(
+      input,
+      actingUserID: initial.catalog.currentUser.id
+    )
+    XCTAssertEqual(created.id, generatedID)
+    XCTAssertEqual(store.revision, 1)
+  }
+
+  @MainActor
+  func testEventSnapshotCatchUpPersistsOnceAndNoOpDoesNotRewrite()
+    async throws
+  {
+    let initial = try snapshot(for: DemoScenarios.currentUserOfferExpired)
+    let persistence = RecordingSnapshotPersistence(outcome: .loaded(initial))
+    let store = LocalAppStore(snapshot: initial, persistence: persistence)
+    let events = PersistentEventRepository(
+      store: store,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
+
+    let first = try await events.snapshot()
+    XCTAssertEqual(persistence.replacedSnapshots.count, 1)
+    XCTAssertEqual(store.revision, 1)
+    XCTAssertEqual(first.events.first?.waitlist.count, 1)
+    guard case .offered = first.events.first?.waitlist.first?.status else {
+      return XCTFail("The next approved entry must receive the released seat")
+    }
+
+    let second = try await events.snapshot()
+    XCTAssertEqual(second, first)
+    XCTAssertEqual(persistence.replacedSnapshots.count, 1)
+    XCTAssertEqual(store.revision, 1)
+  }
+
+  func testRootRejectsMismatchedCurrentUserDuplicateRepresentation()
+    throws
+  {
+    let canonical = try user(
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      name: "민서"
+    )
+    let mismatched = try UserProfile(
+      id: canonical.id,
+      displayName: "다른 이름",
+      emailAddress: canonical.emailAddress,
+      isVerified: true
+    )
+    let group = try Group(
+      id: uuid("cccccccc-cccc-4ccc-8ccc-ccccccccccc1"),
+      name: "그룹",
+      memberIDs: [canonical.id]
+    )
+    let catalog = try DemoCatalog(
+      currentUser: mismatched,
+      users: [canonical],
+      groups: [group]
+    )
+
+    XCTAssertThrowsError(
+      try AppDomainSnapshot(
+        catalog: catalog,
+        schedules: [],
+        participantBusyIntervals: [],
+        events: []
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? AppDomainSnapshotValidationError,
+        .currentUserRecordMismatch
+      )
+    }
+  }
+
+  private func minimalSnapshot() throws -> AppDomainSnapshot {
+    let currentUser = try user(
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      name: "민서"
+    )
+    let group = try Group(
+      id: uuid("cccccccc-cccc-4ccc-8ccc-ccccccccccc1"),
+      name: "그룹",
+      memberIDs: [currentUser.id]
+    )
+    let catalog = try DemoCatalog(
+      currentUser: currentUser,
+      users: [currentUser],
+      groups: [group]
+    )
+    return try AppDomainSnapshot(
+      catalog: catalog,
+      schedules: [],
+      participantBusyIntervals: [],
+      events: []
+    )
+  }
+
+  private func lifecycleSnapshot() throws -> AppDomainSnapshot {
+    let currentUser = try user(
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      name: "민서"
+    )
+    let offeredUser = try user(
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
+      name: "도윤"
+    )
+    let approvedUser = try user(
+      id: "cccccccc-cccc-4ccc-8ccc-ccccccccccc3",
+      name: "서연"
+    )
+    let requestedUser = try user(
+      id: "dddddddd-dddd-4ddd-8ddd-ddddddddddd4",
+      name: "지우"
+    )
+    let users = [requestedUser, currentUser, approvedUser, offeredUser]
+    let group = try Group(
+      id: uuid("ffffffff-ffff-4fff-8fff-fffffffffff1"),
+      name: "지속성 그룹",
+      memberIDs: users.map(\.id)
+    )
+    let catalog = try DemoCatalog(
+      currentUser: currentUser,
+      users: users,
+      groups: [group]
+    )
+    let schedule = try ScheduleBlock(
+      id: uuid("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1"),
+      ownerID: currentUser.id,
+      title: "정밀 일정",
+      start: Date(timeIntervalSinceReferenceDate: 123_456.789_123_456_79),
+      end: Date(timeIntervalSinceReferenceDate: 127_057.123_456_789_01)
+    )
+    let busy = ParticipantBusyIntervals(
+      participantID: offeredUser.id,
+      intervals: [
+        try BusyInterval(
+          start: Date(timeIntervalSinceReferenceDate: 223_456.123_456_789_01),
+          end: Date(timeIntervalSinceReferenceDate: 227_056.987_654_321_01)
+        )
+      ]
+    )
+    let requestedAt = Date(
+      timeIntervalSinceReferenceDate: 323_456.111_111_111_12
+    )
+    let event = try Event(
+      id: uuid("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2"),
+      groupID: group.id,
+      creatorID: currentUser.id,
+      title: "지속성 행사",
+      start: Date(timeIntervalSinceReferenceDate: 423_456.222_222_222_25),
+      end: Date(timeIntervalSinceReferenceDate: 427_056.333_333_333_31),
+      capacity: 2,
+      participants: [
+        EventParticipant(userID: currentUser.id, status: .attending),
+        EventParticipant(userID: offeredUser.id, status: .waitlisted),
+        EventParticipant(userID: approvedUser.id, status: .waitlisted),
+        EventParticipant(userID: requestedUser.id, status: .waitlisted),
+      ],
+      requiredParticipantIDs: [offeredUser.id, currentUser.id],
+      waitlist: [
+        WaitlistEntry(
+          participantID: offeredUser.id,
+          requestedAt: requestedAt,
+          status: .offered(
+            expiresAt: Date(
+              timeIntervalSinceReferenceDate: 509_856.444_444_444_5
+            )
+          )
+        ),
+        WaitlistEntry(
+          participantID: approvedUser.id,
+          requestedAt: requestedAt,
+          status: .approved
+        ),
+        WaitlistEntry(
+          participantID: requestedUser.id,
+          requestedAt: requestedAt,
+          status: .requested
+        ),
+      ]
+    )
+    return try AppDomainSnapshot(
+      catalog: catalog,
+      schedules: [schedule],
+      participantBusyIntervals: [busy],
+      events: [event]
+    )
+  }
+
+  private func snapshot(for scenario: DemoScenario) throws
+    -> AppDomainSnapshot
+  {
+    try AppDomainSnapshot(
+      catalog: scenario.catalog,
+      schedules: scenario.schedules,
+      participantBusyIntervals: scenario.participantBusyIntervals,
+      events: scenario.events
+    )
+  }
+
+  private func user(id: String, name: String) throws -> UserProfile {
+    try UserProfile(
+      id: uuid(id),
+      displayName: name,
+      emailAddress: "\(name)@example.invalid",
+      isVerified: true
+    )
+  }
+
+  private func uuid(_ value: String) -> UUID {
+    UUID(uuidString: value)!
+  }
+
+  private func loadedSnapshot(
+    from outcome: AppSnapshotDecodingOutcome
+  ) throws -> AppDomainSnapshot {
+    guard case .loaded(let snapshot) = outcome else {
+      throw TestFailure.unexpectedOutcome
+    }
+    return snapshot
+  }
+
+  private func assertSameBits(
+    _ lhs: Date,
+    _ rhs: Date,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    XCTAssertEqual(
+      lhs.timeIntervalSinceReferenceDate.bitPattern,
+      rhs.timeIntervalSinceReferenceDate.bitPattern,
+      file: file,
+      line: line
+    )
+  }
+}
+
+private enum TestFailure: Error {
+  case injected
+  case unexpectedOutcome
+}
+
+private struct FailingSnapshotCodec: AppSnapshotCoding {
+  func encode(_ snapshot: AppDomainSnapshot) throws -> Data {
+    throw TestFailure.injected
+  }
+
+  func decode(_ data: Data) -> AppSnapshotDecodingOutcome {
+    .corrupt(.malformedRecord)
+  }
+}
+
+private final class PersistenceFileSystemSpy: AppSnapshotFileSystem {
+  var files: [URL: Data]
+  var readError: (any Error)?
+  var writeError: (any Error)?
+  var replaceError: (any Error)?
+  var writeCallCount = 0
+  var removedURLs: [URL] = []
+
+  init(files: [URL: Data] = [:]) {
+    self.files = files
+  }
+
+  func read(from url: URL) throws -> Data {
+    if let readError { throw readError }
+    guard let data = files[url] else {
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+    }
+    return data
+  }
+
+  func writeTemporary(_ data: Data, to url: URL) throws {
+    writeCallCount += 1
+    if let writeError { throw writeError }
+    files[url] = data
+  }
+
+  func replaceAtomically(
+    itemAt temporaryURL: URL,
+    targetURL: URL
+  ) throws {
+    if let replaceError { throw replaceError }
+    guard let data = files.removeValue(forKey: temporaryURL) else {
+      throw TestFailure.injected
+    }
+    files[targetURL] = data
+  }
+
+  func removeIfPresent(at url: URL) {
+    removedURLs.append(url)
+    files.removeValue(forKey: url)
+  }
+}
+
+private final class RecordingSnapshotPersistence: AppSnapshotPersistence {
+  let outcome: AppSnapshotLoadOutcome
+  var replaceError: (any Error)?
+  var replacedSnapshots: [AppDomainSnapshot] = []
+
+  init(outcome: AppSnapshotLoadOutcome) {
+    self.outcome = outcome
+  }
+
+  func load() -> AppSnapshotLoadOutcome {
+    outcome
+  }
+
+  func replace(with snapshot: AppDomainSnapshot) throws {
+    replacedSnapshots.append(snapshot)
+    if let replaceError { throw replaceError }
+  }
+}

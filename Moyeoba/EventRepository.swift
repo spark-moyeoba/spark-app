@@ -78,6 +78,11 @@ enum EventRepositoryError: Error, Equatable, Sendable {
   case waitlistOfferNotAvailable
 }
 
+struct InMemoryEventRepositoryState: Sendable {
+  let events: [Event]
+  let uuidGenerator: UUIDGenerator
+}
+
 @MainActor
 protocol EventRepository: AnyObject {
   func snapshot() async throws -> EventSnapshot
@@ -168,6 +173,10 @@ final class InMemoryEventRepository: EventRepository {
   }
 
   func snapshot() async throws -> EventSnapshot {
+    try snapshotSynchronously()
+  }
+
+  func snapshotSynchronously() throws -> EventSnapshot {
     let now = clock.now()
     let reconciledEvents = try events.map { event in
       try Self.reconcileWaitlist(in: event, at: now)
@@ -181,6 +190,13 @@ final class InMemoryEventRepository: EventRepository {
     _ input: EventCreationInput,
     actingUserID: UUID
   ) async throws -> Event {
+    try createSynchronously(input, actingUserID: actingUserID)
+  }
+
+  func createSynchronously(
+    _ input: EventCreationInput,
+    actingUserID: UUID
+  ) throws -> Event {
     try authorize(actingUserID)
     guard input.creatorID == actingUserID else {
       throw EventRepositoryError.permissionDenied
@@ -218,6 +234,18 @@ final class InMemoryEventRepository: EventRepository {
     with input: EventDetailsUpdateInput,
     actingUserID: UUID
   ) async throws -> Event {
+    try updateDetailsSynchronously(
+      for: eventID,
+      with: input,
+      actingUserID: actingUserID
+    )
+  }
+
+  func updateDetailsSynchronously(
+    for eventID: UUID,
+    with input: EventDetailsUpdateInput,
+    actingUserID: UUID
+  ) throws -> Event {
     try authorize(actingUserID)
     let index = try eventIndex(for: eventID)
     let event = events[index]
@@ -250,6 +278,18 @@ final class InMemoryEventRepository: EventRepository {
     to input: EventRescheduleInput,
     actingUserID: UUID
   ) async throws -> Event {
+    try rescheduleSynchronously(
+      eventID: eventID,
+      to: input,
+      actingUserID: actingUserID
+    )
+  }
+
+  func rescheduleSynchronously(
+    eventID: UUID,
+    to input: EventRescheduleInput,
+    actingUserID: UUID
+  ) throws -> Event {
     try authorize(actingUserID)
     let index = try eventIndex(for: eventID)
     let event = events[index]
@@ -294,6 +334,16 @@ final class InMemoryEventRepository: EventRepository {
     eventID: UUID,
     actingUserID: UUID
   ) async throws -> Event {
+    try cancelSynchronously(
+      eventID: eventID,
+      actingUserID: actingUserID
+    )
+  }
+
+  func cancelSynchronously(
+    eventID: UUID,
+    actingUserID: UUID
+  ) throws -> Event {
     try authorize(actingUserID)
     let index = try eventIndex(for: eventID)
     let event = events[index]
@@ -329,6 +379,18 @@ final class InMemoryEventRepository: EventRepository {
     with response: AttendanceResponse,
     actingUserID: UUID
   ) async throws -> AttendanceChangeResult {
+    try respondSynchronously(
+      to: eventID,
+      with: response,
+      actingUserID: actingUserID
+    )
+  }
+
+  func respondSynchronously(
+    to eventID: UUID,
+    with response: AttendanceResponse,
+    actingUserID: UUID
+  ) throws -> AttendanceChangeResult {
     try authorize(actingUserID)
     let index = try eventIndex(for: eventID)
     let event = events[index]
@@ -371,6 +433,16 @@ final class InMemoryEventRepository: EventRepository {
     for eventID: UUID,
     actingUserID: UUID
   ) async throws -> Event {
+    try joinWaitlistSynchronously(
+      for: eventID,
+      actingUserID: actingUserID
+    )
+  }
+
+  func joinWaitlistSynchronously(
+    for eventID: UUID,
+    actingUserID: UUID
+  ) throws -> Event {
     try authorize(actingUserID)
     let index = try eventIndex(for: eventID)
     let event = events[index]
@@ -421,6 +493,16 @@ final class InMemoryEventRepository: EventRepository {
     for eventID: UUID,
     actingUserID: UUID
   ) async throws -> Event {
+    try leaveWaitlistSynchronously(
+      for: eventID,
+      actingUserID: actingUserID
+    )
+  }
+
+  func leaveWaitlistSynchronously(
+    for eventID: UUID,
+    actingUserID: UUID
+  ) throws -> Event {
     try authorize(actingUserID)
     let index = try eventIndex(for: eventID)
     let event = events[index]
@@ -458,6 +540,20 @@ final class InMemoryEventRepository: EventRepository {
     decision: WaitlistReviewDecision,
     actingUserID: UUID
   ) async throws -> Event {
+    try reviewWaitlistSynchronously(
+      for: eventID,
+      participantID: participantID,
+      decision: decision,
+      actingUserID: actingUserID
+    )
+  }
+
+  func reviewWaitlistSynchronously(
+    for eventID: UUID,
+    participantID: UUID,
+    decision: WaitlistReviewDecision,
+    actingUserID: UUID
+  ) throws -> Event {
     try authorize(actingUserID)
     let index = try eventIndex(for: eventID)
     let event = events[index]
@@ -519,6 +615,18 @@ final class InMemoryEventRepository: EventRepository {
     with response: WaitlistOfferResponse,
     actingUserID: UUID
   ) async throws -> WaitlistOfferResponseResult {
+    try respondToWaitlistOfferSynchronously(
+      for: eventID,
+      with: response,
+      actingUserID: actingUserID
+    )
+  }
+
+  func respondToWaitlistOfferSynchronously(
+    for eventID: UUID,
+    with response: WaitlistOfferResponse,
+    actingUserID: UUID
+  ) throws -> WaitlistOfferResponseResult {
     try authorize(actingUserID)
     let index = try eventIndex(for: eventID)
     let event = events[index]
@@ -584,6 +692,13 @@ final class InMemoryEventRepository: EventRepository {
     return WaitlistOfferResponseResult(
       resolution: resolution,
       event: updatedEvent
+    )
+  }
+
+  func persistentState() -> InMemoryEventRepositoryState {
+    InMemoryEventRepositoryState(
+      events: events,
+      uuidGenerator: uuidGenerator
     )
   }
 
