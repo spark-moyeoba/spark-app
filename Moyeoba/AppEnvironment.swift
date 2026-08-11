@@ -5,17 +5,21 @@ final class AppEnvironment {
   let catalog: DemoCatalog
   let scheduleRepository: any ScheduleRepository
   let eventRepository: any EventRepository
+  let appleCalendarBusyProvider: any AppleCalendarBusyProviding
   let clock: AppClock
 
   init(
     catalog: DemoCatalog,
     scheduleRepository: any ScheduleRepository,
     eventRepository: any EventRepository,
+    appleCalendarBusyProvider: any AppleCalendarBusyProviding =
+      DisconnectedAppleCalendarBusyProvider(),
     clock: AppClock = .system()
   ) {
     self.catalog = catalog
     self.scheduleRepository = scheduleRepository
     self.eventRepository = eventRepository
+    self.appleCalendarBusyProvider = appleCalendarBusyProvider
     self.clock = clock
   }
 
@@ -23,6 +27,8 @@ final class AppEnvironment {
     scenario: DemoScenario = DemoScenarios.standard,
     scheduleUUIDGenerator: UUIDGenerator = .system(),
     eventUUIDGenerator: UUIDGenerator = .system(),
+    appleCalendarBusyProvider: any AppleCalendarBusyProviding =
+      SystemAppleCalendarBusyProvider(),
     clock: AppClock = .system()
   ) throws -> AppEnvironment {
     let currentUserID = scenario.catalog.currentUser.id
@@ -42,6 +48,7 @@ final class AppEnvironment {
       catalog: scenario.catalog,
       scheduleRepository: scheduleRepository,
       eventRepository: eventRepository,
+      appleCalendarBusyProvider: appleCalendarBusyProvider,
       clock: clock
     )
   }

@@ -465,6 +465,7 @@ struct EventDetailRoot: View {
   @State private var model: EventDetailModel
   @State private var managementPresentation: EventManagementPresentation?
   @State private var showsCancelConfirmation = false
+  @State private var calendarExportDraft: CalendarExportDraft?
 
   init(
     environment: AppEnvironment,
@@ -487,6 +488,7 @@ struct EventDetailRoot: View {
       )
     )
     _managementPresentation = State(initialValue: nil)
+    _calendarExportDraft = State(initialValue: nil)
   }
 
   var body: some View {
@@ -502,6 +504,39 @@ struct EventDetailRoot: View {
       }
       .sheet(item: $managementPresentation) { presentation in
         managementSheet(for: presentation)
+      }
+      .sheet(isPresented: calendarExportPresentation) {
+        if let calendarExportDraft {
+          CalendarEventEditorSheet(
+            draft: calendarExportDraft,
+            onFinish: { self.calendarExportDraft = nil }
+          )
+        }
+      }
+      .toolbar {
+        if let event = model.currentEvent, event.lifecycle == .active {
+          ToolbarItem(placement: .topBarTrailing) {
+            ShareLink(
+              item: EventSharePayload.text(for: event, catalog: catalog)
+            ) {
+              Image(systemName: "square.and.arrow.up")
+            }
+            .accessibilityLabel("모임 공유")
+            .accessibilityHint("제목, 일시와 그룹명만 공유합니다.")
+            .accessibilityIdentifier("event.detail.share")
+          }
+
+          ToolbarItem(placement: .topBarTrailing) {
+            Button {
+              calendarExportDraft = CalendarExportDraft(event: event)
+            } label: {
+              Image(systemName: "calendar.badge.plus")
+            }
+            .accessibilityLabel("Apple Calendar에 추가")
+            .accessibilityHint("시스템 Calendar 편집기를 엽니다.")
+            .accessibilityIdentifier("event.detail.calendar-export")
+          }
+        }
       }
       .confirmationDialog(
         "모임을 취소할까요?",
@@ -526,6 +561,17 @@ struct EventDetailRoot: View {
       set: { isPresented in
         if !isPresented {
           model.resetReminderFlow()
+        }
+      }
+    )
+  }
+
+  private var calendarExportPresentation: Binding<Bool> {
+    Binding(
+      get: { calendarExportDraft != nil },
+      set: { isPresented in
+        if !isPresented {
+          calendarExportDraft = nil
         }
       }
     )
@@ -607,6 +653,7 @@ struct EventDetailRoot: View {
       catalog: catalog,
       scheduleRepository: environment.scheduleRepository,
       eventRepository: environment.eventRepository,
+      appleCalendarBusyProvider: environment.appleCalendarBusyProvider,
       clock: environment.clock
     )
     managementPresentation = EventManagementPresentation(

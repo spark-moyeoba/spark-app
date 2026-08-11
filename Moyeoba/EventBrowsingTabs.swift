@@ -578,6 +578,7 @@ struct EventsTabRoot: View {
       catalog: environment.catalog,
       scheduleRepository: environment.scheduleRepository,
       eventRepository: environment.eventRepository,
+      appleCalendarBusyProvider: environment.appleCalendarBusyProvider,
       clock: environment.clock
     )
     creationPresentation = EventCreationPresentation(model: creationModel)
@@ -625,7 +626,15 @@ struct EventCreationFlowView: View {
     .onChange(of: scenePhase) { _, phase in
       if phase == .active {
         model.refreshClockState()
+        model.refreshAppleCalendarAuthorization()
       }
+    }
+    .onReceive(
+      NotificationCenter.default.publisher(
+        for: SystemAppleCalendarBusyProvider.storeChangedNotification
+      )
+    ) { _ in
+      model.appleCalendarDidChange()
     }
   }
 
@@ -639,6 +648,12 @@ struct EventCreationFlowView: View {
       )
     } else {
       switch model.phase {
+      case .calendarFetchFailed:
+        EventCreationCalendarFetchFailureView(
+          model: model,
+          onModify: { returnToForm() },
+          onCompleted: onCreated
+        )
       case .noCandidates(let reasons):
         EventCreationNoCandidatesView(
           model: model,
@@ -906,6 +921,8 @@ private struct EventCreationFormView: View {
         .accessibilityIdentifier(model.accessibilityID("ordering"))
       }
 
+      appleCalendarSection
+
       if let failure = formFailure {
         Section("확인 필요") {
           Label(
@@ -928,6 +945,7 @@ private struct EventCreationFormView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
+        .disabled(model.isRequestingAppleCalendarAccess)
         .accessibilityIdentifier(model.accessibilityID("find"))
       }
     }
@@ -935,6 +953,145 @@ private struct EventCreationFormView: View {
     .navigationTitle(model.isRescheduling ? "시간 다시 정하기" : "모임 만들기")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier(model.accessibilityID("form"))
+  }
+
+  private var appleCalendarSection: some View {
+    Section {
+      Toggle(
+        "Apple Calendar 반영",
+        isOn: Binding(
+          get: { model.includesAppleCalendar },
+          set: { isIncluded in
+            Task { @MainActor [model] in
+              await model.setAppleCalendarIncluded(isIncluded)
+            }
+          }
+        )
+      )
+      .disabled(model.isRequestingAppleCalendarAccess)
+      .accessibilityIdentifier(model.accessibilityID("calendar.toggle"))
+
+      appleCalendarStatus
+    } header: {
+      Text("내 Calendar 일정")
+    } footer: {
+      if model.isRescheduling && model.includesAppleCalendar {
+        Text(
+          "Calendar 복사본 때문에 현재 일정 주변 후보가 제외될 수 있어요. "
+            + "새 시간으로 변경해도 기존 복사본은 자동 변경되지 않아요."
+        )
+      } else {
+        Text(
+          "선택한 검색 범위만 확인하며 제목·장소 같은 세부정보는 사용하거나 저장하지 않아요."
+        )
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var appleCalendarStatus: some View {
+    switch model.appleCalendarSourceState {
+    case .notIncluded:
+      Label("Apple Calendar 미포함", systemImage: "calendar.badge.minus")
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+    case .requestingAccess:
+      HStack {
+        ProgressView()
+        Text("Calendar 읽기 권한 확인 중")
+      }
+      .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+    case .ready:
+      Label("다음 계산에 Apple Calendar 반영", systemImage: "calendar")
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+    case .fetching:
+      Label("Apple Calendar 불러오는 중", systemImage: "calendar")
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+    case .included:
+      Label("Apple Calendar 포함", systemImage: "calendar.badge.checkmark")
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+    case .unavailable(let authorization):
+      Label(
+        calendarUnavailableMessage(for: authorization),
+        systemImage: "calendar.badge.exclamationmark"
+      )
+      .foregroundStyle(.orange)
+      .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+
+      if authorization != .notDetermined {
+        Button("설정 열기") {
+          guard let url = URL(string: UIApplication.openSettingsURLString)
+          else { return }
+          UIApplication.shared.open(url)
+        }
+        .accessibilityIdentifier(model.accessibilityID("calendar.settings"))
+      }
+    case .fetchFailed(let usingManualFallback):
+      Label(
+        usingManualFallback
+          ? "Calendar를 불러오지 못해 수동 일정만 반영 중"
+          : "Apple Calendar를 불러오지 못했어요.",
+        systemImage: "exclamationmark.triangle"
+      )
+      .foregroundStyle(.orange)
+      .accessibilityIdentifier(model.accessibilityID("calendar.error"))
+
+      Button("다시 시도") {
+        retryAppleCalendarFetch()
+      }
+      .accessibilityIdentifier(model.accessibilityID("calendar.retry"))
+
+      if !usingManualFallback {
+        Button("수동 일정만으로 계속") {
+          continueWithoutAppleCalendar()
+        }
+        .accessibilityIdentifier(model.accessibilityID("calendar.fallback"))
+      }
+    }
+  }
+
+  private func calendarUnavailableMessage(
+    for authorization: AppleCalendarAuthorization
+  ) -> String {
+    switch authorization {
+    case .notDetermined:
+      "Apple Calendar 미포함"
+    case .denied:
+      "Calendar 읽기 권한이 거부되었어요. 수동 일정만 반영합니다."
+    case .restricted:
+      "Calendar 접근이 제한되었어요. 수동 일정만 반영합니다."
+    case .writeOnly:
+      "Calendar 읽기 권한이 없어요. 수동 일정만 반영합니다."
+    case .fullAccess:
+      "Apple Calendar를 다시 확인해 주세요."
+    }
+  }
+
+  private func retryAppleCalendarFetch() {
+    Task {
+      await model.retryAppleCalendarFetch()
+      finishCalendarRecoveryIfNeeded()
+    }
+  }
+
+  private func continueWithoutAppleCalendar() {
+    Task {
+      await model.continueWithoutAppleCalendarAfterFetchFailure()
+      finishCalendarRecoveryIfNeeded()
+    }
+  }
+
+  private func finishCalendarRecoveryIfNeeded() {
+    switch model.phase {
+    case .recommendations, .noCandidates:
+      isTitleFocused = false
+      onResultsReady()
+    default:
+      break
+    }
   }
 
   @ViewBuilder
@@ -1357,6 +1514,99 @@ private struct EventCreationAvailabilityOverridesView: View {
 }
 
 @MainActor
+private struct EventCreationCalendarFetchFailureView: View {
+  @Bindable var model: EventCreationModel
+  let onModify: () -> Void
+  let onCompleted: (Event) -> Void
+
+  var body: some View {
+    List {
+      if let baselineEvent = model.baselineEvent {
+        Section("현재 일정") {
+          Button {
+            model.selectBaseline()
+          } label: {
+            Label(
+              MoyeobaDateText.interval(
+                start: baselineEvent.start,
+                end: baselineEvent.end
+              ),
+              systemImage: model.isBaselineSelected
+                ? "checkmark.circle.fill" : "calendar"
+            )
+          }
+          .accessibilityIdentifier("event.reschedule.baseline")
+
+          if model.isBaselineSelected {
+            Button("현재 일정 유지") {
+              if let event = model.keepBaseline() {
+                onCompleted(event)
+              }
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("event.reschedule.confirm")
+          }
+        }
+      }
+
+      Section("Apple Calendar") {
+        Label(
+          "Apple Calendar를 불러오지 못해 추천을 아직 계산하지 않았어요.",
+          systemImage: "exclamationmark.triangle.fill"
+        )
+        .foregroundStyle(.orange)
+        .accessibilityIdentifier(model.accessibilityID("calendar.error"))
+
+        Button("다시 시도") {
+          Task { await model.retryAppleCalendarFetch() }
+        }
+        .accessibilityIdentifier(model.accessibilityID("calendar.retry"))
+
+        Button("수동 일정만으로 계속") {
+          Task {
+            await model.continueWithoutAppleCalendarAfterFetchFailure()
+          }
+        }
+        .accessibilityIdentifier(model.accessibilityID("calendar.fallback"))
+      }
+
+      Section {
+        Button("조건 수정", action: onModify)
+          .accessibilityIdentifier(model.accessibilityID("modify"))
+      }
+    }
+    .navigationTitle("Calendar 확인 필요")
+    .navigationBarTitleDisplayMode(.inline)
+    .accessibilityIdentifier(model.accessibilityID("calendar.failure"))
+  }
+}
+
+@MainActor
+private struct AppleCalendarManualFallbackNotice: View {
+  @Bindable var model: EventCreationModel
+
+  var body: some View {
+    if model.appleCalendarSourceState
+      == .fetchFailed(usingManualFallback: true)
+    {
+      Section("Apple Calendar") {
+        Label(
+          "Calendar를 불러오지 못해 수동 일정만 반영한 결과예요.",
+          systemImage: "exclamationmark.triangle"
+        )
+        .foregroundStyle(.orange)
+        .accessibilityIdentifier(model.accessibilityID("calendar.error"))
+
+        Button("Apple Calendar 다시 시도") {
+          Task { await model.retryAppleCalendarFetch() }
+        }
+        .accessibilityIdentifier(model.accessibilityID("calendar.retry"))
+      }
+    }
+  }
+}
+
+@MainActor
 private struct EventCreationRecommendationsView: View {
   @Bindable var model: EventCreationModel
   let onModify: () -> Void
@@ -1397,6 +1647,8 @@ private struct EventCreationRecommendationsView: View {
           .accessibilityIdentifier("event.reschedule.baseline")
         }
       }
+
+      AppleCalendarManualFallbackNotice(model: model)
 
       Section("추천 시간") {
         ForEach(model.topCandidates, id: \.candidate.interval) { candidate in
@@ -1704,6 +1956,8 @@ private struct EventCreationNoCandidatesView: View {
           .accessibilityIdentifier("event.reschedule.baseline")
         }
       }
+
+      AppleCalendarManualFallbackNotice(model: model)
 
       Section {
         ContentUnavailableView(
