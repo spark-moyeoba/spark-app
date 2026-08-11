@@ -94,6 +94,27 @@ final class AppEnvironmentTests: XCTestCase {
   }
 
   @MainActor
+  func testPersistentFactoryPreservesCalendarProviderIdentity() throws {
+    let scenario = DemoScenarios.standard
+    let snapshot = try AppDomainSnapshot(
+      catalog: scenario.catalog,
+      schedules: scenario.schedules,
+      participantBusyIntervals: scenario.participantBusyIntervals,
+      events: scenario.events
+    )
+    let persistence = AppEnvironmentSnapshotPersistenceStub()
+    let provider = DisconnectedAppleCalendarBusyProvider()
+
+    let environment = AppEnvironment.persistent(
+      snapshot: snapshot,
+      persistence: persistence,
+      appleCalendarBusyProvider: provider
+    )
+
+    XCTAssertTrue(environment.appleCalendarBusyProvider === provider)
+  }
+
+  @MainActor
   func testNamedFixturesProduceExpectedRepositoryState() async throws {
     let emptyEnvironment = try AppEnvironment.demo(
       scenario: DemoScenarios.empty
@@ -136,7 +157,8 @@ final class AppEnvironmentTests: XCTestCase {
         .map(\.id)
         .filter { $0 != noCandidatesEnvironment.catalog.currentUser.id }
     )
-    let noCandidatesSchedule = try await noCandidatesEnvironment
+    let noCandidatesSchedule =
+      try await noCandidatesEnvironment
       .scheduleRepository.snapshot(
         includingBusyIntervalsFor: otherParticipantIDs
       )
@@ -155,4 +177,12 @@ final class AppEnvironmentTests: XCTestCase {
       )
     )!
   }
+}
+
+private final class AppEnvironmentSnapshotPersistenceStub:
+  AppSnapshotPersistence
+{
+  func load() -> AppSnapshotLoadOutcome { .missing }
+
+  func replace(with snapshot: AppDomainSnapshot) throws {}
 }

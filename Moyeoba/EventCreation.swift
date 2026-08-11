@@ -69,6 +69,7 @@ enum EventCreationFailure: Error, Equatable, Sendable {
 enum EventCreationPhase: Equatable, Sendable {
   case editing
   case calculating
+  case calendarFetchFailed
   case recommendations
   case noCandidates(Set<NoCandidateReason>)
   case saving
@@ -380,6 +381,8 @@ final class EventCreationModel {
   @ObservationIgnored
   private let eventRepository: any EventRepository
   @ObservationIgnored
+  private let appleCalendarBusyProvider: any AppleCalendarBusyProviding
+  @ObservationIgnored
   private let engine: SchedulingEngine
   @ObservationIgnored
   private let adapter: EventSchedulingAdapter
@@ -391,6 +394,10 @@ final class EventCreationModel {
   private var draftRevision = 0
   @ObservationIgnored
   private var recommendationClockTask: Task<Void, Never>?
+  @ObservationIgnored
+  private var calendarAuthorizationRevision = 0
+  @ObservationIgnored
+  private var calendarChangedDuringSave = false
 
   private var storedDraft: EventCreationDraft
 
@@ -410,6 +417,7 @@ final class EventCreationModel {
       evaluationMaterialization = nil
       selectedCandidate = nil
       isBaselineSelected = false
+      markCalendarResultsStale()
       phase = .editing
     }
   }
@@ -420,6 +428,9 @@ final class EventCreationModel {
   private(set) var evaluationMaterialization: EventSchedulingMaterialization?
   private(set) var selectedCandidate: RankedCandidate?
   private(set) var isBaselineSelected = false
+  private(set) var includesAppleCalendar = false
+  private(set) var appleCalendarSourceState: AppleCalendarSourceState =
+    .notIncluded
 
   init(
     draft: EventCreationDraft,
@@ -427,6 +438,8 @@ final class EventCreationModel {
     catalog: DemoCatalog,
     scheduleRepository: any ScheduleRepository,
     eventRepository: any EventRepository,
+    appleCalendarBusyProvider: any AppleCalendarBusyProviding =
+      DisconnectedAppleCalendarBusyProvider(),
     engine: SchedulingEngine = SchedulingEngine(),
     adapter: EventSchedulingAdapter = EventSchedulingAdapter(),
     scopeMaterializer: EventSchedulingScopeMaterializer =
@@ -438,6 +451,7 @@ final class EventCreationModel {
     self.catalog = catalog
     self.scheduleRepository = scheduleRepository
     self.eventRepository = eventRepository
+    self.appleCalendarBusyProvider = appleCalendarBusyProvider
     self.engine = engine
     self.adapter = adapter
     self.scopeMaterializer = scopeMaterializer
@@ -468,6 +482,10 @@ final class EventCreationModel {
   }
 
   var isCompleted: Bool { isCreated }
+
+  var isRequestingAppleCalendarAccess: Bool {
+    appleCalendarSourceState == .requestingAccess
+  }
 
   var accessibilityPrefix: String {
     isRescheduling ? "event.reschedule" : "event.creation"
@@ -607,8 +625,94 @@ final class EventCreationModel {
     draft = updatedDraft
   }
 
+  func setAppleCalendarIncluded(_ isIncluded: Bool) async {
+    guard phase != .saving, !isCreated else { return }
+    calendarAuthorizationRevision += 1
+    let revision = calendarAuthorizationRevision
+    includesAppleCalendar = isIncluded
+    invalidateRecommendationsForCalendarChange()
+
+    guard isIncluded else {
+      appleCalendarSourceState = .notIncluded
+      return
+    }
+
+    var authorization = appleCalendarBusyProvider.authorizationStatus()
+    if authorization == .notDetermined {
+      appleCalendarSourceState = .requestingAccess
+      do {
+        authorization = try await appleCalendarBusyProvider.requestFullAccess()
+      } catch is CancellationError {
+        guard revision == calendarAuthorizationRevision else { return }
+        appleCalendarSourceState = .notIncluded
+        includesAppleCalendar = false
+        return
+      } catch {
+        guard revision == calendarAuthorizationRevision else { return }
+        authorization = appleCalendarBusyProvider.authorizationStatus()
+      }
+    }
+
+    guard revision == calendarAuthorizationRevision,
+      includesAppleCalendar
+    else { return }
+    appleCalendarSourceState = authorization == .fullAccess
+      ? .ready : .unavailable(authorization)
+  }
+
+  func appleCalendarDidChange() {
+    guard includesAppleCalendar, !isCreated else { return }
+    if phase == .saving {
+      calendarChangedDuringSave = true
+      return
+    }
+    let authorization = appleCalendarBusyProvider.authorizationStatus()
+    appleCalendarSourceState = authorization == .fullAccess
+      ? .ready : .unavailable(authorization)
+    invalidateRecommendationsForCalendarChange()
+  }
+
+  func refreshAppleCalendarAuthorization() {
+    guard includesAppleCalendar,
+      appleCalendarSourceState != .requestingAccess,
+      phase != .saving,
+      !isCreated
+    else { return }
+    let authorization = appleCalendarBusyProvider.authorizationStatus()
+    if authorization == .fullAccess {
+      guard case .unavailable = appleCalendarSourceState else { return }
+      appleCalendarSourceState = .ready
+      invalidateRecommendationsForCalendarChange()
+      return
+    }
+    let unavailableState = AppleCalendarSourceState.unavailable(authorization)
+    guard appleCalendarSourceState != unavailableState else { return }
+    appleCalendarSourceState = unavailableState
+    invalidateRecommendationsForCalendarChange()
+  }
+
   func findCandidates() async {
-    guard phase != .calculating, phase != .saving, !isCreated else { return }
+    await findCandidates(usingManualCalendarFallback: false)
+  }
+
+  func retryAppleCalendarFetch() async {
+    guard case .fetchFailed = appleCalendarSourceState else { return }
+    await findCandidates(usingManualCalendarFallback: false)
+  }
+
+  func continueWithoutAppleCalendarAfterFetchFailure() async {
+    guard case .fetchFailed = appleCalendarSourceState else { return }
+    await findCandidates(usingManualCalendarFallback: true)
+  }
+
+  private func findCandidates(
+    usingManualCalendarFallback: Bool
+  ) async {
+    guard phase != .calculating,
+      phase != .saving,
+      !isCreated,
+      !isRequestingAppleCalendarAccess
+    else { return }
 
     let requestedDraft = draft
     let requestedRevision = draftRevision
@@ -635,10 +739,53 @@ final class EventCreationModel {
         requestedDraft.schedulingScope,
         evaluationNow: evaluationNow
       )
-      let snapshot = try await scheduleRepository.snapshot(
+      var snapshot = try await scheduleRepository.snapshot(
         includingBusyIntervalsFor: Set(requestedDraft.participantIDs)
       )
       guard requestedRevision == draftRevision else { return }
+      if includesAppleCalendar {
+        let authorization = appleCalendarBusyProvider.authorizationStatus()
+        if authorization == .fullAccess {
+          if usingManualCalendarFallback {
+            appleCalendarSourceState = .fetchFailed(
+              usingManualFallback: true
+            )
+          } else {
+            appleCalendarSourceState = .fetching
+            let queryRanges = AppleCalendarQueryPlanner.queryRanges(
+              for: materialization.candidateRanges.map(\.interval)
+            )
+            do {
+              let calendarBusyIntervals = try await appleCalendarBusyProvider
+                .busyIntervals(in: queryRanges)
+              guard requestedRevision == draftRevision else { return }
+              snapshot = AppleCalendarAvailabilityMerger.merging(
+                calendarBusyIntervals,
+                into: snapshot,
+                currentUserID: catalog.currentUser.id
+              )
+              appleCalendarSourceState = .included
+            } catch is CancellationError {
+              throw CancellationError()
+            } catch AppleCalendarBusyProviderError.authorizationChanged {
+              let currentAuthorization = appleCalendarBusyProvider
+                .authorizationStatus()
+              appleCalendarSourceState = .unavailable(currentAuthorization)
+            } catch {
+              guard requestedRevision == draftRevision else { return }
+              appleCalendarSourceState = .fetchFailed(
+                usingManualFallback: false
+              )
+              phase = .calendarFetchFailed
+              return
+            }
+          }
+        } else {
+          appleCalendarSourceState = .unavailable(authorization)
+        }
+      } else {
+        appleCalendarSourceState = .notIncluded
+      }
       let feasibilityRequest = try adapter.feasibilityRequest(
         draft: requestedDraft,
         catalog: catalog,
@@ -705,7 +852,8 @@ final class EventCreationModel {
   func selectBaseline() {
     guard baselineEvent != nil else { return }
     switch phase {
-    case .recommendations, .noCandidates, .failed(.creationUnavailable):
+    case .calendarFetchFailed, .recommendations, .noCandidates,
+      .failed(.creationUnavailable):
       selectedCandidate = nil
       isBaselineSelected = true
     default:
@@ -743,6 +891,7 @@ final class EventCreationModel {
     evaluationMaterialization = nil
     selectedCandidate = nil
     isBaselineSelected = false
+    markCalendarResultsStale()
     phase = .editing
   }
 
@@ -772,6 +921,7 @@ final class EventCreationModel {
     }
 
     cancelRecommendationClockCheck()
+    calendarChangedDuringSave = false
     phase = .saving
     do {
       let event: Event
@@ -803,6 +953,7 @@ final class EventCreationModel {
           actingUserID: catalog.currentUser.id
         )
       }
+      calendarChangedDuringSave = false
       phase = .created(event)
       return event
     } catch let error as EventCreationInputError {
@@ -831,7 +982,8 @@ final class EventCreationModel {
 
   private var canSaveBaseline: Bool {
     switch phase {
-    case .recommendations, .noCandidates, .failed(.creationUnavailable):
+    case .calendarFetchFailed, .recommendations, .noCandidates,
+      .failed(.creationUnavailable):
       return true
     default:
       return false
@@ -899,12 +1051,42 @@ final class EventCreationModel {
     phase = .editing
   }
 
+  private func invalidateRecommendationsForCalendarChange() {
+    guard phase != .saving, !isCreated else { return }
+    cancelRecommendationClockCheck()
+    draftRevision += 1
+    recommendationResult = nil
+    timelineEvaluations = []
+    evaluationMaterialization = nil
+    selectedCandidate = nil
+    isBaselineSelected = false
+    phase = .editing
+  }
+
+  private func markCalendarResultsStale() {
+    guard includesAppleCalendar else { return }
+    switch appleCalendarSourceState {
+    case .included, .fetching:
+      appleCalendarSourceState = .ready
+    case .notIncluded, .requestingAccess, .ready, .unavailable, .fetchFailed:
+      break
+    }
+  }
+
   private func cancelRecommendationClockCheck() {
     recommendationClockTask?.cancel()
     recommendationClockTask = nil
   }
 
   private func resumeRecommendationClockCheckAfterSaveFailure() {
+    if calendarChangedDuringSave {
+      calendarChangedDuringSave = false
+      let authorization = appleCalendarBusyProvider.authorizationStatus()
+      appleCalendarSourceState = authorization == .fullAccess
+        ? .ready : .unavailable(authorization)
+      invalidateRecommendationsForCalendarChange()
+      return
+    }
     refreshClockState()
     guard evaluationMaterialization != nil, phase != .editing else { return }
     scheduleRecommendationClockCheck()
