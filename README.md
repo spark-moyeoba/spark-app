@@ -69,11 +69,11 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 ## Roadmap
 
 - **P0.1:** InMemory 기반 일정 CRUD, 모임 생성·추천, 조회, 참석·대기와 리마인드 UX 검증
-- **P0.2:** local persistence와 seed/reset, schema versioning 준비, 주최자 모임 수정·취소와 정원 관리 확장, waitlist 확장, calendar/share 및 품질 보강
+- **P0.2:** 당일 포함 추천 우선 scheduling과 검색 종료 상한, Event 수정·취소, single versioned JSON persistence와 recovery, 확장 waitlist, Apple Calendar busy 반영·one-way export와 품질 보강
 - **P1:** 실제 학교 이메일 인증, backend/network repository, 실제 알림, deep link와 권한 검증, OCR·자연어·AI 보조, 반복 모임과 대타 기능
 - **P2:** 낯선 사용자 공강 matching, 고급 추천·개인화와 운영 분석
 
-세부 순서와 완료 판정은 [P0.1 구현 계획](docs/P0_1_IMPLEMENTATION_PLAN.md)을 참고합니다.
+현재 구현 baseline은 [P0.1 구현 계획](docs/P0_1_IMPLEMENTATION_PLAN.md), 다음 실행 순서와 완료 판정은 [P0.2 구현 계획](docs/P0_2_IMPLEMENTATION_PLAN.md)을 참고합니다.
 
 ## Known limitations
 
@@ -86,4 +86,4 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 
 ## Contributing
 
-작은 commit으로 구현 과정을 남기되, 사용자에게 확인 가능한 수직 흐름 단위로 통합 PR을 만듭니다. 자세한 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md), [작업 workflow](docs/WORKFLOW.md), [P0.1 구현 계획](docs/P0_1_IMPLEMENTATION_PLAN.md)을 따릅니다.
+작은 commit으로 구현 과정을 남기되, 사용자에게 확인 가능한 수직 흐름 단위로 통합 PR을 만듭니다. 자세한 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md), [작업 workflow](docs/WORKFLOW.md), 완료된 [P0.1 계획](docs/P0_1_IMPLEMENTATION_PLAN.md)과 현재 [P0.2 계획](docs/P0_2_IMPLEMENTATION_PLAN.md)을 따릅니다.
