@@ -1,6 +1,6 @@
 # Moyeoba P0.2 구현 계획
 
-이 문서는 완료된 P0.1 InMemory prototype을 **지속 가능한 로컬 제품**으로 확장하는 P0.2의 책임, 실행 순서와 완료 기준을 정의합니다. 기본 운영 단위는 A~G의 7개 통합 PR이며, PR 수를 맞추기보다 핵심 scheduling·Event 운영·persistence 흐름을 수직으로 완성하는 것을 우선합니다.
+이 문서는 완료된 P0.1 InMemory prototype을 **지속 가능한 로컬 제품**으로 확장하는 P0.2의 책임, 실행 순서와 완료 기준을 정의합니다. 기본 기능·품질 운영 단위는 A~G의 7개 통합 PR이며, 그 뒤 H에서 이미 구현된 계약을 유지한 채 제품 UI/UX를 마무리합니다. PR 수를 맞추기보다 핵심 scheduling·Event 운영·persistence 흐름을 수직으로 완성하는 것을 우선합니다.
 
 - 공통 작업·파일 구성·agent 규칙: [WORKFLOW.md](WORKFLOW.md)
 - 제품·architecture·domain 결정: [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)
@@ -75,7 +75,7 @@ P0.2는 이 흐름을 대체하지 않고 다음 방향으로 확장합니다.
 - 모임 card는 제목·일시·핵심 상태만 표시합니다.
 - 상세 화면에는 primary action 하나를 명확히 두고 Calendar/share는 작은 secondary icon으로 둡니다.
 - Timeline은 별도 대형 graph를 전제로 하지 않고 날짜별 duration window와 aggregate availability를 간결하게 보여줍니다.
-- Visual style을 이 계획에서 고정하지 않으며 정보 구조와 interaction 수를 최소화합니다.
+- 특정 visual branding을 이 계획에서 고정하지는 않습니다. 다만 기본 `Form`/`List`를 연결하는 것만으로 완료로 보지 않으며, 일반 사용자가 핵심 흐름과 primary action을 별도 설명 없이 이해할 수 있는 interaction design과 information hierarchy는 P0.2 완료 조건에 포함합니다.
 
 ### Scheduling 용어와 역할
 
@@ -188,6 +188,7 @@ A Scheduling 계약
 → E Seed/reset/recovery
 → F Calendar/share
 → G Release gate
+→ H Product UI/UX finalization
 ```
 
 F의 Calendar busy input은 기술적으로 A와 B에만 의존하지만, 외부 source failure와 app persistence recovery를 혼동하지 않도록 기본 실행 순서는 E 뒤로 둡니다. Stacked PR은 기본적으로 사용하지 않고 선행 PR merge 후 최신 `main`에서 다음 branch를 시작합니다.
@@ -572,6 +573,18 @@ Persistence 도입 뒤에도 test가 실행 순서에 의존하지 않도록 다
 
 G에서 발견한 결함은 책임이 명확한 묶음의 작은 fix로 수정하고 전체 관련 gate를 다시 실행합니다. 실행하지 않은 검증을 성공으로 기록하지 않습니다.
 
+### H — Product UI/UX Finalization
+
+H는 새 product rule이나 durable state를 추가하지 않고 A~G에서 완성한 기능을 scheduling 중심의 consumer UX로 정리하는 완료 작업입니다.
+
+- Core scheduling flow의 information hierarchy를 정리하고 `언제까지 만나야 하나요?`와 가능한 시간 찾기를 primary flow로 드러냅니다.
+- 현재 사용자 전용 30분 availability override를 모바일에 맞는 날짜별 timeline과 즉시 반영되는 tap interaction으로 제공합니다.
+- Recommendation-first 결과를 유지하면서 전체 availability를 날짜·시간 분포, 가능 인원과 required constraint를 함께 이해할 수 있는 형태로 시각화합니다.
+- Home, Events와 Event Detail에서 핵심 정보·primary action을 먼저 보이고 관리·Calendar·share 같은 secondary action은 낮은 visual weight로 구분합니다.
+- Domain, persistence와 SchedulingEngine semantics는 변경하지 않습니다. `latestCandidateEnd`, range materialization, `notBefore`, ranking, Calendar busy 처리, Event/waitlist lifecycle과 recovery 계약을 그대로 사용합니다.
+
+H의 완료 여부는 decoration의 양이 아니라 생성 → 추천 → 전체 가능 시간 → 선택 → 확정 흐름의 이해 가능성, availability 수정 효율, selected/disabled 상태의 color-independent 전달과 주요 화면의 실제 visual check로 판정합니다.
+
 ## 묶음별 구현 순서
 
 ```text
@@ -582,6 +595,7 @@ A deadline/range/evaluation contract
         → E bootstrap/reset/recovery
           → F optional Calendar input와 one-way external actions
             → G regression, privacy, UI와 release documentation
+              → H product UI/UX finalization과 manual UX gate
 ```
 
 Schema를 고정하기 전에 다음 durable 의미가 B/C에서 확정되어야 합니다.
@@ -640,7 +654,7 @@ P0.2는 PR 수나 파일 수가 아니라 다음 기준으로 판정합니다.
 2. **Durable Event 운영:** Immutable required participant, Event lifecycle, cancel 정규화, capacity와 확장 waitlist가 재실행 후에도 invariant를 유지합니다.
 3. **Persistence와 recovery:** Single versioned JSON snapshot의 valid state를 복구하고 failure에서 silent seed fallback이나 partial mutation 없이 명시적 recovery/reset을 제공합니다.
 4. **Optional Calendar:** Calendar 없이도 scheduling이 완주되고 사용 시 busy-only input과 one-way export 경계를 지킵니다.
-5. **Privacy와 UI:** 개인 일정 원문을 노출하지 않고 추천 우선·단일 primary action·작은 secondary action 원칙을 지킵니다.
+5. **Privacy와 UI:** 개인 일정 원문을 노출하지 않고 추천 우선·단일 primary action·작은 secondary action 원칙을 지킵니다. 생성·availability 수정·추천/전체 시간 선택과 Event 탐색의 interaction design 및 information hierarchy가 일반 사용자에게 이해 가능한 제품 흐름을 이룹니다.
 6. **Quality:** 기록된 환경에서 clean build와 합의한 package/unit/UI test가 통과하고 README·설계 문서·known limitations가 실제 구현과 일치합니다.
 
 P1에서는 인증/backend, 실제 알림과 deep link, OCR/masking UI, Calendar managed link/background sync, 반복 Event와 AI/substitute를 별도 scope로 다룹니다.

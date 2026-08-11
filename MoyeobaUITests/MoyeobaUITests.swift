@@ -487,7 +487,7 @@ final class MoyeobaUITests: XCTestCase {
     tap(app.buttons["event.creation.show-all"], in: app)
 
     XCTAssertTrue(
-      app.navigationBars["전체 availability"]
+      app.navigationBars["전체 가능 시간"]
         .waitForExistence(timeout: 5)
     )
     XCTAssertTrue(
@@ -562,6 +562,105 @@ final class MoyeobaUITests: XCTestCase {
   }
 
   @MainActor
+  func testSchedulingFormHorizonAndAvailabilityTimelineInteraction() {
+    let app = launch(scenario: "empty")
+
+    app.tabBars.buttons["모임"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["events.empty"]
+        .waitForExistence(timeout: 5)
+    )
+    tap(app.buttons["events.empty.create"], in: app)
+
+    XCTAssertTrue(
+      app.staticTexts["언제까지 만나야 하나요?"]
+        .waitForExistence(timeout: 5)
+    )
+    app.swipeUp()
+    let customPreset = app.buttons["event.creation.search-preset.custom"]
+    tap(customPreset, in: app)
+    XCTAssertTrue(customPreset.isSelected)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.creation.search-custom-end"]
+        .waitForExistence(timeout: 5)
+    )
+
+    tap(app.buttons["오늘 포함 3일"], in: app)
+    let availabilityLink = app.buttons[
+      "event.creation.availability-overrides"
+    ]
+    tap(availabilityLink, in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["내 가능 시간 수정"]
+        .waitForExistence(timeout: 5)
+    )
+    let cell = elements(
+      in: app,
+      identifierPrefix: "event.creation.availability."
+    ).firstMatch
+    XCTAssertTrue(cell.waitForExistence(timeout: 5))
+    assertValue("일정 자동 반영", for: cell)
+
+    tap(cell, in: app)
+    assertValue("직접 가능", for: cell)
+    tap(cell, in: app)
+    assertValue("직접 불가능", for: cell)
+    tap(cell, in: app)
+    assertValue("일정 자동 반영", for: cell)
+  }
+
+  @MainActor
+  func testAppleCalendarFetchFailureOffersExplicitManualFallback() {
+    let app = launch(
+      scenario: "empty",
+      calendarSource: "fetch-failure"
+    )
+
+    app.tabBars.buttons["모임"].tap()
+    tap(app.buttons["events.empty.create"], in: app)
+
+    let titleField = app.textFields["event.creation.title"]
+    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    titleField.tap()
+    titleField.typeText("Calendar 실패 테스트")
+    titleField.typeText("\n")
+
+    app.swipeUp()
+    tap(app.buttons["event.creation.advanced"], in: app)
+    XCTAssertTrue(
+      app.navigationBars["세부 조건"].waitForExistence(timeout: 5)
+    )
+
+    let calendarToggle = app.switches["event.creation.calendar.toggle"]
+    XCTAssertTrue(calendarToggle.waitForExistence(timeout: 5))
+    calendarToggle.tap()
+    XCTAssertTrue(
+      app.staticTexts["다음 계산에 Calendar 반영"]
+        .waitForExistence(timeout: 5)
+    )
+
+    app.navigationBars["세부 조건"].buttons["모임 만들기"].tap()
+    tap(app.buttons["event.creation.find"], in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["Calendar 확인 필요"]
+        .waitForExistence(timeout: 10)
+    )
+    let fallback = app.buttons["event.creation.calendar.fallback"]
+    XCTAssertTrue(fallback.waitForExistence(timeout: 5))
+    fallback.tap()
+
+    XCTAssertTrue(
+      app.navigationBars["추천 시간"].waitForExistence(timeout: 10)
+    )
+    XCTAssertTrue(
+      app.buttons["event.creation.calendar.retry"]
+        .waitForExistence(timeout: 5)
+    )
+  }
+
+  @MainActor
   func testEventCreationNoCandidatesPreservesDraftAndCancels() {
     let title = "후보 없는 UI 모임"
     let app = launch(scenario: "no-candidates")
@@ -619,7 +718,7 @@ final class MoyeobaUITests: XCTestCase {
   }
 
   @MainActor
-  func testCreatorEditsKeepsCurrentScheduleAndCancelsEvent() {
+  func testCreatorEditsKeepsThenReschedulesCandidateAndCancelsEvent() {
     let app = launch(scenario: "standard")
     openDemoEventDetail(in: app)
 
@@ -681,6 +780,40 @@ final class MoyeobaUITests: XCTestCase {
     }
     XCTAssertTrue(
       updatedTitle.waitForExistence(timeout: 5)
+    )
+
+    tap(app.buttons["event.detail.reschedule"], in: app)
+    XCTAssertTrue(
+      app.navigationBars["시간 다시 정하기"].waitForExistence(timeout: 5)
+    )
+    tap(app.buttons["event.reschedule.find"], in: app)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.reschedule.recommendations"]
+        .waitForExistence(timeout: 10)
+    )
+
+    let rescheduleCandidate = elements(
+      in: app,
+      identifierPrefix: "event.reschedule.candidate."
+    ).firstMatch
+    XCTAssertTrue(rescheduleCandidate.waitForExistence(timeout: 5))
+    let rescheduledInterval = rescheduleCandidate.label
+    tap(rescheduleCandidate, in: app)
+    XCTAssertTrue(rescheduleCandidate.isSelected)
+
+    let rescheduleConfirm = app.buttons["event.reschedule.confirm"]
+    XCTAssertEqual(rescheduleConfirm.label, "이 시간으로 변경")
+    tap(rescheduleConfirm, in: app)
+
+    XCTAssertTrue(
+      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+    )
+    let rescheduledIntervalText = app.staticTexts[rescheduledInterval]
+    for _ in 0..<6 where !rescheduledIntervalText.exists {
+      app.swipeDown()
+    }
+    XCTAssertTrue(
+      rescheduledIntervalText.waitForExistence(timeout: 5)
     )
 
     tap(app.buttons["event.detail.cancel"], in: app)
@@ -830,12 +963,16 @@ final class MoyeobaUITests: XCTestCase {
   @MainActor
   private func launch(
     scenario: String,
-    appearance: String? = nil
+    appearance: String? = nil,
+    calendarSource: String? = nil
   ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing"]
     if let appearance {
       app.launchEnvironment["MOYEOBA_APPEARANCE"] = appearance.lowercased()
+    }
+    if let calendarSource {
+      app.launchEnvironment["MOYEOBA_CALENDAR_SOURCE"] = calendarSource
     }
     app.launchEnvironment["MOYEOBA_SCENARIO"] = scenario
     app.launch()

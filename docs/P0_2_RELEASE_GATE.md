@@ -41,4 +41,14 @@ G에서 추가한 자동 검증은 다음 경계를 고정합니다.
 - [ ] Accessibility Dynamic Type 최대 크기에서 핵심 CTA 접근성과 정보량
 - [ ] 주요 생성, reschedule, waitlist와 recovery 화면의 light/dark 시각 점검
 
+### Product UX gate
+
+다음 항목은 자동화가 element 존재와 상태 mutation을 보조 검증하더라도 사람의 이해 가능성과 실제 visual hierarchy 판정을 대신할 수 없습니다.
+
+- [ ] 모임 생성 첫 화면에서 기본 정보 → 참가자 → 만남 기한 → 가능한 시간 찾기의 primary flow를 별도 설명 없이 이해할 수 있음
+- [ ] 날짜별 availability timeline에서 automatic/직접 가능/직접 불가능 상태를 color에만 의존하지 않고 빠르게 구분·수정할 수 있음
+- [ ] 추천 시간 → 다른 시간 보기 → 전체 가능 시간에서 candidate 선택 → 확정 흐름을 자연스럽게 완주할 수 있음
+- [ ] Home, Events와 Event Detail에서 핵심 정보 및 현재 primary action이 관리·Calendar·share 같은 secondary action보다 먼저 인지됨
+- [ ] 생성, availability 수정, 추천, 전체 가능 시간, Home, Events와 Event Detail 주요 화면을 실제 device 또는 Simulator에서 visual check함
+
 자동 gate와 문서 일치는 G branch에서 관리하지만, 위 수동 항목을 실제 실행해 기록하기 전에는 P0.2 전체 release-ready로 판정하지 않습니다.

@@ -15,8 +15,7 @@ struct MoyeobaApp: App {
       do {
         testingEnvironment = try AppEnvironment.demo(
           scenario: Self.launchScenario(clock: clock),
-          appleCalendarBusyProvider:
-            DisconnectedAppleCalendarBusyProvider(),
+          appleCalendarBusyProvider: Self.launchAppleCalendarBusyProvider(),
           clock: clock
         )
         _bootstrapModel = State(initialValue: nil)
@@ -162,6 +161,20 @@ struct MoyeobaApp: App {
     #endif
   }
 
+  private static func launchAppleCalendarBusyProvider()
+    -> any AppleCalendarBusyProviding
+  {
+    #if DEBUG
+      if isAutomatedUITesting,
+        ProcessInfo.processInfo.environment["MOYEOBA_CALENDAR_SOURCE"]
+          == "fetch-failure"
+      {
+        return UITestFailingAppleCalendarBusyProvider()
+      }
+    #endif
+    return DisconnectedAppleCalendarBusyProvider()
+  }
+
   private static func snapshot(
     for scenario: DemoScenario
   ) throws -> AppDomainSnapshot {
@@ -252,3 +265,28 @@ struct MoyeobaApp: App {
     return applicationSupportURL
   }
 }
+
+#if DEBUG
+  private enum UITestAppleCalendarError: Error {
+    case fetchFailed
+  }
+
+  @MainActor
+  private final class UITestFailingAppleCalendarBusyProvider:
+    AppleCalendarBusyProviding
+  {
+    func authorizationStatus() -> AppleCalendarAuthorization {
+      .fullAccess
+    }
+
+    func requestFullAccess() async throws -> AppleCalendarAuthorization {
+      .fullAccess
+    }
+
+    func busyIntervals(
+      in queryRanges: [AppleCalendarQueryRange]
+    ) async throws -> [BusyInterval] {
+      throw UITestAppleCalendarError.fetchFailed
+    }
+  }
+#endif

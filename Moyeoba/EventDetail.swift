@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import UIKit
 
 enum EventDetailMutationState: Equatable {
   case idle
@@ -763,11 +764,11 @@ private struct EventDetailContent: View {
   let onCancel: () -> Void
 
   var body: some View {
-    List {
-      Section {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 16) {
         VStack(alignment: .leading, spacing: 10) {
           Text(event.title)
-            .font(.title2.bold())
+            .font(.title.bold())
             .accessibilityAddTraits(.isHeader)
           Label(
             MoyeobaDateText.interval(start: event.start, end: event.end),
@@ -777,163 +778,229 @@ private struct EventDetailContent: View {
             EventPresentation.groupName(for: event, catalog: catalog),
             systemImage: "person.3"
           )
-        }
-        .padding(.vertical, 6)
-      }
 
-      if event.lifecycle == .cancelled {
-        Section {
-          Label("취소된 모임", systemImage: "calendar.badge.exclamationmark")
+          if event.lifecycle == .cancelled {
+            Divider()
+            Label("취소된 모임", systemImage: "calendar.badge.exclamationmark")
+              .font(.headline)
+              .foregroundStyle(.red)
+              .accessibilityIdentifier("event.detail.cancelled")
+            Text("이 모임은 취소되어 참석 응답과 일정 변경을 할 수 없어요.")
+              .foregroundStyle(.secondary)
+          }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color(uiColor: .secondarySystemGroupedBackground),
+          in: RoundedRectangle(cornerRadius: 20)
+        )
+
+        if event.lifecycle == .active {
+          attendanceActions
+        }
+
+        VStack(alignment: .leading, spacing: 14) {
+          Text("참여 현황")
             .font(.headline)
-            .foregroundStyle(.red)
-            .accessibilityIdentifier("event.detail.cancelled")
-          Text("이 모임은 취소되어 참석 응답과 일정 변경을 할 수 없어요.")
-            .foregroundStyle(.secondary)
-        }
-      }
+            .accessibilityAddTraits(.isHeader)
 
-      Section("참여 정보") {
-        LabeledContent("내 참석 상태") {
-          Label(
-            EventPresentation.attendanceText(
-              for: event,
-              currentUserID: currentUserID
-            ),
-            systemImage: EventPresentation.statusSymbolName(
-              event.participant(withID: currentUserID)?.status
-            )
-          )
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("내 참석 상태")
-        .accessibilityValue(
-          Text(
-            EventPresentation.attendanceText(
-              for: event,
-              currentUserID: currentUserID
-            )
-          )
-        )
-        .accessibilityIdentifier("event.detail.attendance")
-
-        if let entry = event.waitlistEntry(for: currentUserID) {
-          LabeledContent("대기 상태") {
+          LabeledContent("내 참석 상태") {
             Label(
-              EventPresentation.waitlistStateText(entry.status),
-              systemImage: EventPresentation.waitlistStateSymbolName(entry.status)
+              EventPresentation.attendanceText(
+                for: event,
+                currentUserID: currentUserID
+              ),
+              systemImage: EventPresentation.statusSymbolName(
+                event.participant(withID: currentUserID)?.status
+              )
             )
           }
           .accessibilityElement(children: .combine)
-          .accessibilityLabel("대기 상태")
+          .accessibilityLabel("내 참석 상태")
           .accessibilityValue(
-            Text(EventPresentation.waitlistStateText(entry.status))
+            Text(
+              EventPresentation.attendanceText(
+                for: event,
+                currentUserID: currentUserID
+              )
+            )
           )
-          .accessibilityIdentifier("event.detail.waitlist.state")
-        }
+          .accessibilityIdentifier("event.detail.attendance")
 
-        LabeledContent("좌석 현황") {
-          Text(EventPresentation.capacityText(for: event))
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("좌석 현황")
-        .accessibilityValue(
-          Text(EventPresentation.capacityText(for: event))
-        )
-        .accessibilityIdentifier("event.detail.capacity")
+          if let entry = event.waitlistEntry(for: currentUserID) {
+            LabeledContent("대기 상태") {
+              Label(
+                EventPresentation.waitlistStateText(entry.status),
+                systemImage: EventPresentation.waitlistStateSymbolName(entry.status)
+              )
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("대기 상태")
+            .accessibilityValue(
+              Text(EventPresentation.waitlistStateText(entry.status))
+            )
+            .accessibilityIdentifier("event.detail.waitlist.state")
+          }
 
-        if !event.waitlist.isEmpty {
-          LabeledContent("대기 인원") {
-            Text("\(event.waitlist.count)명")
+          LabeledContent("좌석 현황") {
+            Text(EventPresentation.capacityText(for: event))
           }
           .accessibilityElement(children: .combine)
-          .accessibilityLabel("대기 인원")
-          .accessibilityValue(Text("\(event.waitlist.count)명"))
-          .accessibilityIdentifier("event.detail.waitlist.count")
-        }
-      }
+          .accessibilityLabel("좌석 현황")
+          .accessibilityValue(
+            Text(EventPresentation.capacityText(for: event))
+          )
+          .accessibilityIdentifier("event.detail.capacity")
 
-      if event.lifecycle == .active {
-        attendanceActions
-      }
-
-      if event.creatorID == currentUserID,
-        event.lifecycle == .active,
-        !event.waitlist.isEmpty
-      {
-        waitlistManagementSection
-      }
-
-      Section("만든 사람") {
-        LabeledContent("주최자") {
-          Text(EventPresentation.creatorName(for: event, catalog: catalog))
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("주최자")
-        .accessibilityValue(
-          Text(EventPresentation.creatorName(for: event, catalog: catalog))
-        )
-        .accessibilityIdentifier("event.detail.creator")
-
-        if event.creatorID == currentUserID {
-          Label("내가 만든 모임", systemImage: "crown")
-            .foregroundStyle(.secondary)
+          if !event.waitlist.isEmpty {
+            LabeledContent("대기 인원") {
+              Text("\(event.waitlist.count)명")
+            }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("내가 만든 모임")
-            .accessibilityIdentifier("event.detail.owned")
+            .accessibilityLabel("대기 인원")
+            .accessibilityValue(Text("\(event.waitlist.count)명"))
+            .accessibilityIdentifier("event.detail.waitlist.count")
+          }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color(uiColor: .secondarySystemGroupedBackground),
+          in: RoundedRectangle(cornerRadius: 16)
+        )
+
+        if event.creatorID == currentUserID,
+          event.lifecycle == .active,
+          !event.waitlist.isEmpty
+        {
+          waitlistManagementSection
+        }
+
+        VStack(alignment: .leading, spacing: 12) {
+          Text("주최자")
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+
+          LabeledContent("주최자") {
+            Text(EventPresentation.creatorName(for: event, catalog: catalog))
+          }
+          .accessibilityElement(children: .combine)
+          .accessibilityLabel("주최자")
+          .accessibilityValue(
+            Text(EventPresentation.creatorName(for: event, catalog: catalog))
+          )
+          .accessibilityIdentifier("event.detail.creator")
+
+          if event.creatorID == currentUserID {
+            Label("내가 만든 모임", systemImage: "crown")
+              .foregroundStyle(.secondary)
+              .accessibilityElement(children: .combine)
+              .accessibilityLabel("내가 만든 모임")
+              .accessibilityIdentifier("event.detail.owned")
+          }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          Color(uiColor: .secondarySystemGroupedBackground),
+          in: RoundedRectangle(cornerRadius: 16)
+        )
+
+        if event.creatorID == currentUserID && event.lifecycle == .active {
+          reminderSection
+        }
+
+        if model.canManageEvent {
+          managementSection
         }
       }
-
-      if event.creatorID == currentUserID && event.lifecycle == .active {
-        reminderSection
-      }
-
-      if model.canManageEvent {
-        managementSection
-      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 12)
     }
+    .background(Color(uiColor: .systemGroupedBackground))
     .accessibilityIdentifier(
       "event.detail.\(event.id.uuidString.lowercased())"
     )
   }
 
   private var managementSection: some View {
-    Section {
-      Button {
-        onEdit()
-      } label: {
-        Label("모임 정보 수정", systemImage: "pencil")
-      }
-      .disabled(model.isMutating)
-      .accessibilityIdentifier("event.detail.edit")
-
-      Button {
-        onReschedule()
-      } label: {
-        Label("시간 다시 정하기", systemImage: "calendar.badge.clock")
-      }
-      .disabled(model.isMutating)
-      .accessibilityIdentifier("event.detail.reschedule")
-
-      Button("모임 취소", role: .destructive, action: onCancel)
-        .disabled(model.isMutating)
-        .accessibilityIdentifier("event.detail.cancel")
-    } header: {
+    VStack(alignment: .leading, spacing: 14) {
       Text("모임 관리")
+        .font(.headline)
+        .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("event.detail.management")
+
+      Text("필요할 때만 모임 정보나 시간을 변경할 수 있어요.")
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+
+      HStack(spacing: 10) {
+        Button {
+          onEdit()
+        } label: {
+          Label("정보 수정", systemImage: "pencil")
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .disabled(model.isMutating)
+        .accessibilityLabel("모임 정보 수정")
+        .accessibilityIdentifier("event.detail.edit")
+
+        Button {
+          onReschedule()
+        } label: {
+          Label("시간 변경", systemImage: "calendar.badge.clock")
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .disabled(model.isMutating)
+        .accessibilityLabel("시간 다시 정하기")
+        .accessibilityIdentifier("event.detail.reschedule")
+      }
+
+      Divider()
+
+      Button(role: .destructive, action: onCancel) {
+        Label("모임 취소", systemImage: "trash")
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .disabled(model.isMutating)
+      .accessibilityIdentifier("event.detail.cancel")
     }
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color(uiColor: .secondarySystemGroupedBackground),
+      in: RoundedRectangle(cornerRadius: 16)
+    )
   }
 
   private var waitlistManagementSection: some View {
-    Section {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("대기 명단 관리")
+        .font(.headline)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("event.detail.waitlist.management")
+
       ForEach(event.waitlist, id: \.participantID) { entry in
         waitlistManagementEntry(entry)
       }
-    } header: {
-      Text("대기 명단 관리")
-        .accessibilityIdentifier("event.detail.waitlist.management")
-    } footer: {
+
       Text("승인된 참가자는 빈 좌석이 생기면 신청 순서대로 참석 제안을 받아요.")
+        .font(.footnote)
+        .foregroundStyle(.secondary)
     }
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color(uiColor: .secondarySystemGroupedBackground),
+      in: RoundedRectangle(cornerRadius: 16)
+    )
   }
 
   private func waitlistManagementEntry(_ entry: WaitlistEntry) -> some View {
@@ -998,36 +1065,49 @@ private struct EventDetailContent: View {
 
   @ViewBuilder
   private var attendanceActions: some View {
-    Section("참석 응답") {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("내 참석 응답")
+        .font(.headline)
+        .accessibilityAddTraits(.isHeader)
+
       if let participant = event.participant(withID: currentUserID) {
         if let entry = event.waitlistEntry(for: currentUserID) {
           waitlistActions(for: entry)
         } else {
-          attendanceButton(
-            title: "참석",
-            systemImage: "checkmark.circle",
-            response: .attending,
-            currentStatus: participant.status
-          )
-          attendanceButton(
-            title: "미정",
-            systemImage: "questionmark.circle",
-            response: .maybe,
-            currentStatus: participant.status
-          )
-          attendanceButton(
-            title: "불참",
-            systemImage: "xmark.circle",
-            response: .declined,
-            currentStatus: participant.status
-          )
+          Text("지금 가능한 상태를 선택해 주세요.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+
+          HStack(alignment: .top, spacing: 8) {
+            attendanceButton(
+              title: "참석",
+              systemImage: "checkmark.circle",
+              response: .attending,
+              currentStatus: participant.status
+            )
+            attendanceButton(
+              title: "미정",
+              systemImage: "questionmark.circle",
+              response: .maybe,
+              currentStatus: participant.status
+            )
+            attendanceButton(
+              title: "불참",
+              systemImage: "xmark.circle",
+              response: .declined,
+              currentStatus: participant.status
+            )
+          }
 
           if model.canJoinWaitlist {
             Button {
               Task { @MainActor [model] in await model.joinWaitlist() }
             } label: {
               Label("대기 신청", systemImage: "hourglass")
+                .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
             .disabled(model.isMutating)
             .accessibilityIdentifier("event.detail.waitlist.join")
           }
@@ -1045,6 +1125,16 @@ private struct EventDetailContent: View {
         Text("이 모임의 참여 대상이 아니어서 참석 상태를 변경할 수 없어요.")
           .foregroundStyle(.secondary)
       }
+    }
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.accentColor.opacity(0.08),
+      in: RoundedRectangle(cornerRadius: 16)
+    )
+    .overlay {
+      RoundedRectangle(cornerRadius: 16)
+        .stroke(Color.accentColor.opacity(0.2), lineWidth: 1)
     }
   }
 
@@ -1080,7 +1170,10 @@ private struct EventDetailContent: View {
         }
       } label: {
         Label("참석하기", systemImage: "checkmark.circle")
+          .frame(maxWidth: .infinity)
       }
+      .buttonStyle(.borderedProminent)
+      .controlSize(.large)
       .disabled(model.isMutating)
       .accessibilityIdentifier("event.detail.offer.accept")
 
@@ -1089,6 +1182,7 @@ private struct EventDetailContent: View {
           await model.respondToWaitlistOffer(with: .decline)
         }
       }
+      .buttonStyle(.bordered)
       .disabled(model.isMutating)
       .accessibilityIdentifier("event.detail.offer.decline")
     }
@@ -1098,6 +1192,7 @@ private struct EventDetailContent: View {
     Button("대기 취소", role: .destructive) {
       Task { @MainActor [model] in await model.leaveWaitlist() }
     }
+    .buttonStyle(.bordered)
     .disabled(model.isMutating)
     .accessibilityIdentifier("event.detail.waitlist.leave")
   }
@@ -1108,14 +1203,30 @@ private struct EventDetailContent: View {
     response: AttendanceResponse,
     currentStatus: AttendanceStatus
   ) -> some View {
-    Button {
+    let isSelected = currentStatus == response.status
+
+    return Button {
       Task { @MainActor [model] in
         await model.respond(with: response)
       }
     } label: {
-      Label(title, systemImage: systemImage)
+      VStack(spacing: 6) {
+        Image(systemName: systemImage)
+          .font(.title3)
+        Text(title)
+          .font(.subheadline.weight(.semibold))
+      }
+      .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+      .padding(.vertical, 10)
+      .frame(maxWidth: .infinity, minHeight: 56)
+      .background(
+        isSelected ? Color.accentColor : Color.accentColor.opacity(0.1),
+        in: RoundedRectangle(cornerRadius: 12)
+      )
     }
-    .disabled(model.isMutating || currentStatus == response.status)
+    .buttonStyle(.plain)
+    .disabled(model.isMutating || isSelected)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityIdentifier("event.detail.response.\(response.identifier)")
   }
 
@@ -1162,13 +1273,20 @@ private struct EventDetailContent: View {
 
   @ViewBuilder
   private var reminderSection: some View {
-    Section("리마인더") {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("참가자 응답 확인")
+        .font(.headline)
+        .accessibilityAddTraits(.isHeader)
+
       if model.hasPendingReminderTargets {
         Button {
           model.beginReminder()
         } label: {
           Label("응답 리마인더", systemImage: "bell")
+            .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
         .disabled(model.isMutating)
         .accessibilityIdentifier("event.detail.reminder.open")
       } else {
@@ -1180,6 +1298,12 @@ private struct EventDetailContent: View {
         .font(.footnote)
         .foregroundStyle(.secondary)
     }
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color(uiColor: .secondarySystemGroupedBackground),
+      in: RoundedRectangle(cornerRadius: 16)
+    )
   }
 }
 
@@ -1421,8 +1545,8 @@ private struct ReminderFlowView: View {
   }
 }
 
-private extension AttendanceResponse {
-  var identifier: String {
+extension AttendanceResponse {
+  fileprivate var identifier: String {
     switch self {
     case .attending:
       "attending"

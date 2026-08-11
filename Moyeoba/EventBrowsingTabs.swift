@@ -119,13 +119,8 @@ enum EventPresentation {
   ) -> String {
     var facts = [
       MoyeobaDateText.interval(start: event.start, end: event.end),
-      capacityText(for: event),
+      "그룹 \(groupName(for: event, catalog: catalog))",
       "내 상태 \(attendanceText(for: event, currentUserID: currentUserID))",
-      creatorText(
-        for: event,
-        catalog: catalog,
-        currentUserID: currentUserID
-      ),
     ]
     if let waitlistState = waitlistStateText(
       for: event,
@@ -179,18 +174,22 @@ final class HomeTabModel {
   }
 
   var weekDates: [Date] {
-    guard let interval = calendar.dateInterval(
-      of: .weekOfYear,
-      for: selectedDate
-    ) else {
+    guard
+      let interval = calendar.dateInterval(
+        of: .weekOfYear,
+        for: selectedDate
+      )
+    else {
       preconditionFailure("A valid Seoul date must belong to a week")
     }
     return (0..<7).map { dayOffset in
-      guard let date = calendar.date(
-        byAdding: .day,
-        value: dayOffset,
-        to: interval.start
-      ) else {
+      guard
+        let date = calendar.date(
+          byAdding: .day,
+          value: dayOffset,
+          to: interval.start
+        )
+      else {
         preconditionFailure("A Seoul week date must be constructible")
       }
       return date
@@ -215,9 +214,11 @@ final class HomeTabModel {
 
   func selectDate(_ date: Date) {
     let normalizedDate = calendar.startOfDay(for: date)
-    guard weekDates.contains(where: {
-      calendar.isDate($0, inSameDayAs: normalizedDate)
-    }) else {
+    guard
+      weekDates.contains(where: {
+        calendar.isDate($0, inSameDayAs: normalizedDate)
+      })
+    else {
       return
     }
     selectedDate = normalizedDate
@@ -407,42 +408,52 @@ struct HomeTabRoot: View {
   }
 
   private var loadedContent: some View {
-    List {
-      Section {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 20) {
         VStack(alignment: .leading, spacing: 6) {
           Text("\(environment.catalog.currentUser.displayName)님, 안녕하세요")
             .font(.title2.bold())
-          Text("함께할 모임을 날짜별로 확인해 보세요.")
+          Text("날짜를 고르고 함께할 모임을 확인해 보세요.")
             .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 4)
-      }
 
-      Section {
         WeekDateSelector(model: model)
-      }
-
-      Section(MoyeobaDateText.fullDate(model.selectedDate)) {
-        if model.eventsForSelectedDate.isEmpty {
-          ContentUnavailableView(
-            "선택한 날짜에 모임이 없어요",
-            systemImage: "calendar.badge.clock",
-            description: Text("다른 날짜를 선택해 확인해 보세요.")
+          .padding(16)
+          .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 16)
           )
-          .accessibilityIdentifier("home.empty")
-        } else {
-          ForEach(model.eventsForSelectedDate) { event in
-            eventLink(
-              event,
-              accessibilityIdentifier: Self.eventIdentifier(
-                prefix: "home",
-                eventID: event.id
-              )
+
+        VStack(alignment: .leading, spacing: 12) {
+          Text(MoyeobaDateText.fullDate(model.selectedDate))
+            .font(.title3.bold())
+            .accessibilityAddTraits(.isHeader)
+
+          if model.eventsForSelectedDate.isEmpty {
+            ContentUnavailableView(
+              "선택한 날짜에 모임이 없어요",
+              systemImage: "calendar.badge.clock",
+              description: Text("다른 날짜를 선택해 확인해 보세요.")
             )
+            .frame(maxWidth: .infinity, minHeight: 220)
+            .accessibilityIdentifier("home.empty")
+          } else {
+            ForEach(model.eventsForSelectedDate) { event in
+              eventLink(
+                event,
+                accessibilityIdentifier: Self.eventIdentifier(
+                  prefix: "home",
+                  eventID: event.id
+                )
+              )
+            }
           }
         }
       }
+      .padding(.horizontal, 16)
+      .padding(.bottom, 24)
     }
+    .background(Color(uiColor: .systemGroupedBackground))
     .accessibilityIdentifier("home.content")
   }
 
@@ -457,6 +468,7 @@ struct HomeTabRoot: View {
         currentUserID: environment.catalog.currentUser.id
       )
     }
+    .buttonStyle(.plain)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(event.title)
     .accessibilityValue(
@@ -579,28 +591,36 @@ struct EventsTabRoot: View {
           .accessibilityIdentifier("events.empty.create")
         }
       } else {
-        List(model.upcomingEvents) { event in
-          NavigationLink(value: EventBrowsingRoute.detail(event.id)) {
-            EventSummaryRow(
-              event: event,
-              catalog: environment.catalog,
-              currentUserID: environment.catalog.currentUser.id
-            )
+        ScrollView {
+          LazyVStack(spacing: 12) {
+            ForEach(model.upcomingEvents) { event in
+              NavigationLink(value: EventBrowsingRoute.detail(event.id)) {
+                EventSummaryRow(
+                  event: event,
+                  catalog: environment.catalog,
+                  currentUserID: environment.catalog.currentUser.id
+                )
+              }
+              .buttonStyle(.plain)
+              .accessibilityElement(children: .ignore)
+              .accessibilityLabel(event.title)
+              .accessibilityValue(
+                EventPresentation.accessibilitySummary(
+                  for: event,
+                  catalog: environment.catalog,
+                  currentUserID: environment.catalog.currentUser.id
+                )
+              )
+              .accessibilityHint("모임 상세를 엽니다.")
+              .accessibilityIdentifier(
+                "events.event.\(event.id.uuidString.lowercased())"
+              )
+            }
           }
-          .accessibilityElement(children: .ignore)
-          .accessibilityLabel(event.title)
-          .accessibilityValue(
-            EventPresentation.accessibilitySummary(
-              for: event,
-              catalog: environment.catalog,
-              currentUserID: environment.catalog.currentUser.id
-            )
-          )
-          .accessibilityHint("모임 상세를 엽니다.")
-          .accessibilityIdentifier(
-            "events.event.\(event.id.uuidString.lowercased())"
-          )
+          .padding(.horizontal, 16)
+          .padding(.vertical, 12)
         }
+        .background(Color(uiColor: .systemGroupedBackground))
         .accessibilityIdentifier("events.content")
       }
     }
@@ -663,7 +683,7 @@ struct EventCreationFlowView: View {
           .padding()
           .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
           .accessibilityIdentifier(model.accessibilityID("progress"))
-        }
+      }
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active {
@@ -764,376 +784,377 @@ private enum EventParticipantChoice: String, CaseIterable, Hashable {
   }
 }
 
+private struct EventSchedulingCard<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  init(@ViewBuilder content: () -> Content) {
+    self.content = content()
+  }
+
+  var body: some View {
+    content
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(16)
+      .background(
+        Color(uiColor: .secondarySystemGroupedBackground),
+        in: RoundedRectangle(cornerRadius: 16)
+      )
+      .overlay {
+        RoundedRectangle(cornerRadius: 16)
+          .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+      }
+  }
+}
+
 @MainActor
 private struct EventCreationFormView: View {
   @Bindable var model: EventCreationModel
   let catalog: DemoCatalog
   let onResultsReady: () -> Void
 
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @FocusState private var isTitleFocused: Bool
 
   var body: some View {
-    Form {
-      if model.isRescheduling {
-        Section("현재 모임") {
-          LabeledContent("모임 이름", value: model.draft.title)
-          LabeledContent(
-            "현재 일정",
-            value: baselineIntervalText
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(model.isRescheduling ? "새 시간을 함께 찾아볼게요" : "약속 시간을 빠르게 정해 보세요")
+            .font(.title2.bold())
+          Text(
+            model.isRescheduling
+              ? "현재 참가자는 그대로 두고 모두 가능한 새 시간을 찾아요."
+              : "기본 정보와 만날 기한만 정하면 추천 시간을 바로 확인할 수 있어요."
           )
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
         }
-        Section {
-          ForEach(rescheduleParticipants) { user in
-            LabeledContent(
-              user.displayName,
-              value: model.draft.requiredParticipantIDs.contains(user.id)
-                ? "필수 참석" : "참가자"
-            )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(user.displayName)
-            .accessibilityValue(
-              model.draft.requiredParticipantIDs.contains(user.id)
-                ? "필수 참석" : "참가자"
-            )
-            .accessibilityIdentifier(
-              model.accessibilityID(
-                "participants.\(user.id.uuidString.lowercased())"
-              )
-            )
-          }
-        } header: {
-          Text("참가자")
-        } footer: {
-          Text("시간을 다시 정할 때 참가자와 필수 참석자는 변경되지 않아요.")
-        }
-      } else {
-        Section("기본 정보") {
-          TextField("모임 이름", text: $model.draft.title)
-            .focused($isTitleFocused)
-            .submitLabel(.done)
-            .onSubmit { isTitleFocused = false }
-            .accessibilityIdentifier("event.creation.title")
+        .padding(.horizontal, 4)
 
-          Picker("그룹", selection: $model.draft.groupID) {
-            ForEach(catalog.groups) { group in
-              Text(group.name).tag(group.id)
+        EventSchedulingCard {
+          if model.isRescheduling {
+            VStack(alignment: .leading, spacing: 14) {
+              schedulingSectionTitle("현재 모임", systemImage: "calendar")
+              Text(model.draft.title)
+                .font(.headline)
+              Label(baselineIntervalText, systemImage: "clock")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+              Divider()
+              Text("참가자")
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+              ForEach(rescheduleParticipants) { user in
+                LabeledContent(
+                  user.displayName,
+                  value: model.draft.requiredParticipantIDs.contains(user.id)
+                    ? "필수 참석" : "참가자"
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(user.displayName)
+                .accessibilityValue(
+                  model.draft.requiredParticipantIDs.contains(user.id)
+                    ? "필수 참석" : "참가자"
+                )
+                .accessibilityIdentifier(
+                  model.accessibilityID(
+                    "participants.\(user.id.uuidString.lowercased())"
+                  )
+                )
+              }
+              Text("시간을 다시 정할 때 참가자와 필수 참석자는 변경되지 않아요.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+          } else {
+            VStack(alignment: .leading, spacing: 14) {
+              schedulingSectionTitle("모임 기본 정보", systemImage: "person.2")
+              TextField("모임 이름", text: $model.draft.title)
+                .textFieldStyle(.roundedBorder)
+                .focused($isTitleFocused)
+                .submitLabel(.done)
+                .onSubmit { isTitleFocused = false }
+                .accessibilityIdentifier("event.creation.title")
+
+              Picker("그룹", selection: $model.draft.groupID) {
+                ForEach(catalog.groups) { group in
+                  Text(group.name).tag(group.id)
+                }
+              }
+              .onChange(of: model.draft.groupID) { _, groupID in
+                selectGroup(groupID)
+              }
+              .accessibilityIdentifier("event.creation.group")
+
+              if case .failed(.input(.emptyTitle)) = model.phase {
+                validationLabel("모임 이름을 입력해 주세요.")
+              }
+
+              Divider()
+              Text("참가자")
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+              ForEach(selectedGroupUsers) { user in
+                participantControl(for: user)
+              }
+              Text("주최자는 항상 필수 참석자에 포함돼요.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
           }
-          .onChange(of: model.draft.groupID) { _, groupID in
-            selectGroup(groupID)
-          }
-          .accessibilityIdentifier("event.creation.group")
-
-          if case .failed(.input(.emptyTitle)) = model.phase {
-            validationLabel("모임 이름을 입력해 주세요.")
-          }
         }
 
-        Section {
-          ForEach(selectedGroupUsers) { user in
-            participantControl(for: user)
-          }
-        } header: {
-          Text("참가자")
-        } footer: {
-          Text("주최자는 항상 필수 참석자에 포함돼요.")
-        }
-      }
-
-      Section {
-        Picker("검색 종료", selection: searchPresetBinding) {
-          ForEach(EventSearchHorizonPreset.allCases, id: \.self) { preset in
-            Text(EventCreationCopy.title(for: preset)).tag(preset)
+        EventSchedulingCard {
+          VStack(alignment: .leading, spacing: 14) {
+            schedulingSectionTitle("모임 길이", systemImage: "timer")
+            Stepper(
+              onIncrement: { changeDuration(by: 30) },
+              onDecrement: { changeDuration(by: -30) }
+            ) {
+              Text(durationText)
+                .font(.title3.weight(.semibold))
+            }
+            .accessibilityLabel("모임 길이")
+            .accessibilityValue(durationText)
+            .accessibilityIdentifier(model.accessibilityID("duration"))
           }
         }
-        .pickerStyle(.navigationLink)
-        .accessibilityIdentifier(model.accessibilityID("search-preset"))
 
-        if model.draft.schedulingScope.preset == .custom {
-          DatePicker(
-            "마지막 날짜와 종료 시각",
-            selection: customLatestCandidateEndBinding,
-            in: model.draft.schedulingScope.searchStartDay...model.maximumCustomLatestCandidateEnd,
-            displayedComponents: [.date, .hourAndMinute]
-          )
-          .accessibilityIdentifier(model.accessibilityID("search-custom-end"))
+        EventSchedulingCard {
+          VStack(alignment: .leading, spacing: 14) {
+            schedulingSectionTitle(
+              "언제까지 만나야 하나요?",
+              systemImage: "calendar.badge.clock"
+            )
+            Text("오늘을 첫날로 계산하고, 이미 지난 30분 구간은 제외해요.")
+              .font(.footnote)
+              .foregroundStyle(.secondary)
+
+            LazyVGrid(
+              columns: searchPresetColumns,
+              spacing: 8
+            ) {
+              ForEach(EventSearchHorizonPreset.allCases, id: \.self) { preset in
+                searchPresetButton(preset)
+              }
+            }
+            .accessibilityIdentifier(model.accessibilityID("search-preset"))
+
+            if model.draft.schedulingScope.preset == .custom {
+              DatePicker(
+                "마지막 날짜와 시간",
+                selection: customLatestCandidateEndBinding,
+                in: model.draft.schedulingScope
+                  .searchStartDay...model.maximumCustomLatestCandidateEnd,
+                displayedComponents: [.date, .hourAndMinute]
+              )
+              .accessibilityIdentifier(
+                model.accessibilityID("search-custom-end")
+              )
+            }
+
+            if model.isSearchStartDayStale {
+              Button("오늘 기준으로 다시 맞추기") {
+                model.continueWithToday()
+              }
+              .buttonStyle(.bordered)
+              .accessibilityIdentifier(model.accessibilityID("search-continue"))
+            }
+
+            Divider()
+            NavigationLink {
+              EventCreationAvailabilityOverridesView(model: model)
+            } label: {
+              schedulingLinkLabel(
+                "내 가능 시간 수정",
+                detail: availabilityOverrideSummary,
+                systemImage: "calendar.badge.checkmark"
+              )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(
+              model.accessibilityID("availability-overrides")
+            )
+
+            Divider()
+            NavigationLink {
+              EventCreationRangeOverridesView(model: model)
+            } label: {
+              schedulingLinkLabel(
+                "날짜별 만남 시간 조정",
+                detail: rangeOverrideSummary,
+                systemImage: "slider.horizontal.3"
+              )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(model.accessibilityID("range-overrides"))
+          }
         }
-
-        LabeledContent(
-          "검색 시작",
-          value: model.draft.schedulingScope.searchStartDay.formatted(
-            .dateTime.year().month().day()
-          )
-        )
 
         NavigationLink {
-          EventCreationRangeOverridesView(model: model)
-        } label: {
-          LabeledContent(
-            "날짜별 시간 조정",
-            value: "\(model.draft.schedulingScope.rangeOverrides.count)일"
+          EventCreationAdvancedSettingsView(
+            model: model,
+            onResultsReady: onResultsReady
           )
-        }
-        .accessibilityIdentifier(model.accessibilityID("range-overrides"))
-
-        NavigationLink {
-          EventCreationAvailabilityOverridesView(model: model)
         } label: {
-          LabeledContent(
-            "내 가능 여부 조정",
-            value: "\(model.draft.schedulingScope.availabilityOverrides.count)칸"
-          )
-        }
-        .accessibilityIdentifier(model.accessibilityID("availability-overrides"))
-
-        if model.isSearchStartDayStale {
-          Button("오늘 기준으로 계속") {
-            model.continueWithToday()
-          }
-          .accessibilityIdentifier(model.accessibilityID("search-continue"))
-        }
-      } header: {
-        Text("검색 범위")
-      } footer: {
-        Text("오늘을 첫날로 계산하고 지난 30분 구간은 추천하지 않아요.")
-      }
-
-      Section {
-        Stepper(
-          onIncrement: { changeDuration(by: 30) },
-          onDecrement: { changeDuration(by: -30) }
-        ) {
-          LabeledContent("모임 길이", value: durationText)
-        }
-        .accessibilityIdentifier(model.accessibilityID("duration"))
-
-        if !model.isRescheduling {
-          Stepper(
-            onIncrement: { changeCapacity(by: 1) },
-            onDecrement: { changeCapacity(by: -1) }
-          ) {
-            LabeledContent("정원", value: "\(model.draft.capacity)명")
-          }
-          .accessibilityIdentifier("event.creation.capacity")
-
-          Stepper(
-            onIncrement: { changeMinimumParticipants(by: 1) },
-            onDecrement: { changeMinimumParticipants(by: -1) }
-          ) {
-            LabeledContent(
-              "최소 인원",
-              value: "\(model.draft.minimumParticipants)명"
+          EventSchedulingCard {
+            schedulingLinkLabel(
+              "세부 조건",
+              detail: advancedSettingsSummary,
+              systemImage: "gearshape"
             )
           }
-          .accessibilityIdentifier("event.creation.minimum")
         }
-      } header: {
-        Text("모임 설정")
-      } footer: {
-        if model.isRescheduling {
-          Text("모임 길이를 바꾸면 새 종료 시각으로 후보를 다시 계산해요.")
-        } else {
-          Text("최소 인원은 입력 조건이며 시간 추천에는 영향을 주지 않아요.")
-        }
-      }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(model.accessibilityID("advanced"))
 
-      Section {
-        ForEach(EventAvoidancePreset.allCases, id: \.self) { preset in
-          Toggle(
-            EventCreationCopy.title(for: preset),
-            isOn: avoidanceBinding(preset)
-          )
-          .accessibilityIdentifier(
-            model.accessibilityID("avoidance.\(preset.rawValue)")
-          )
-        }
-      } header: {
-        Text("피하고 싶은 시간")
-      } footer: {
-        Text("복수 선택할 수 있고, 주말에는 출퇴근 선호가 적용되지 않아요.")
-      }
-
-      Section("시간대 선호") {
-        Picker("시간대", selection: $model.draft.timeOrdering) {
-          ForEach(EventTimeOrdering.allCases, id: \.self) { ordering in
-            Text(EventCreationCopy.title(for: ordering)).tag(ordering)
+        if let failure = formFailure {
+          EventSchedulingCard {
+            Label(
+              EventCreationCopy.message(
+                for: failure,
+                isRescheduling: model.isRescheduling
+              ),
+              systemImage: "exclamationmark.circle.fill"
+            )
+            .foregroundStyle(.red)
+            .accessibilityIdentifier(model.accessibilityID("validation"))
           }
         }
-        .pickerStyle(.navigationLink)
-        .accessibilityIdentifier(model.accessibilityID("ordering"))
       }
-
-      appleCalendarSection
-
-      if let failure = formFailure {
-        Section("확인 필요") {
-          Label(
-            EventCreationCopy.message(
-              for: failure,
-              isRescheduling: model.isRescheduling
-            ),
-            systemImage: "exclamationmark.circle.fill"
-          )
-          .foregroundStyle(.red)
-          .accessibilityIdentifier(model.accessibilityID("validation"))
-        }
-      }
-
-      Section {
-        Button {
-          findCandidates()
-        } label: {
-          Label("가능한 시간 찾기", systemImage: "sparkles")
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.borderedProminent)
-        .disabled(model.isRequestingAppleCalendarAccess)
-        .accessibilityIdentifier(model.accessibilityID("find"))
-      }
+      .padding(16)
+      .padding(.bottom, 8)
     }
+    .background(Color(uiColor: .systemGroupedBackground))
     .scrollDismissesKeyboard(.interactively)
     .navigationTitle(model.isRescheduling ? "시간 다시 정하기" : "모임 만들기")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier(model.accessibilityID("form"))
-  }
-
-  private var appleCalendarSection: some View {
-    Section {
-      Toggle(
-        "Apple Calendar 반영",
-        isOn: Binding(
-          get: { model.includesAppleCalendar },
-          set: { isIncluded in
-            Task { @MainActor [model] in
-              await model.setAppleCalendarIncluded(isIncluded)
-            }
-          }
-        )
-      )
+    .safeAreaInset(edge: .bottom) {
+      Button {
+        findCandidates()
+      } label: {
+        Label("가능한 시간 찾기", systemImage: "sparkles")
+          .font(.headline)
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 4)
+      }
+      .buttonStyle(.borderedProminent)
+      .controlSize(.large)
       .disabled(model.isRequestingAppleCalendarAccess)
-      .accessibilityIdentifier(model.accessibilityID("calendar.toggle"))
-
-      appleCalendarStatus
-    } header: {
-      Text("내 Calendar 일정")
-    } footer: {
-      if model.isRescheduling && model.includesAppleCalendar {
-        Text(
-          "Calendar 복사본 때문에 현재 일정 주변 후보가 제외될 수 있어요. "
-            + "새 시간으로 변경해도 기존 복사본은 자동 변경되지 않아요."
-        )
-      } else {
-        Text(
-          "선택한 검색 범위만 확인하며 제목·장소 같은 세부정보는 사용하거나 저장하지 않아요."
-        )
-      }
+      .accessibilityIdentifier(model.accessibilityID("find"))
+      .padding(.horizontal, 16)
+      .padding(.vertical, 10)
+      .background(.bar)
     }
   }
 
-  @ViewBuilder
-  private var appleCalendarStatus: some View {
-    switch model.appleCalendarSourceState {
-    case .notIncluded:
-      Label("Apple Calendar 미포함", systemImage: "calendar.badge.minus")
-        .foregroundStyle(.secondary)
-        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
-    case .requestingAccess:
-      HStack {
-        ProgressView()
-        Text("Calendar 읽기 권한 확인 중")
+  private func schedulingSectionTitle(
+    _ title: String,
+    systemImage: String
+  ) -> some View {
+    Label(title, systemImage: systemImage)
+      .font(.headline)
+      .accessibilityAddTraits(.isHeader)
+  }
+
+  private func searchPresetButton(
+    _ preset: EventSearchHorizonPreset
+  ) -> some View {
+    let isSelected = model.draft.schedulingScope.preset == preset
+    return Button {
+      model.applySearchPreset(preset)
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+          .accessibilityHidden(true)
+        Text(EventCreationCopy.title(for: preset))
+          .font(.subheadline.weight(.semibold))
+          .multilineTextAlignment(.center)
+          .lineLimit(2)
       }
-      .accessibilityIdentifier(model.accessibilityID("calendar.status"))
-    case .ready:
-      Label("다음 계산에 Apple Calendar 반영", systemImage: "calendar")
-        .foregroundStyle(.secondary)
-        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
-    case .fetching:
-      Label("Apple Calendar 불러오는 중", systemImage: "calendar")
-        .foregroundStyle(.secondary)
-        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
-    case .included:
-      Label("Apple Calendar 포함", systemImage: "calendar.badge.checkmark")
-        .foregroundStyle(.secondary)
-        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
-    case .unavailable(let authorization):
-      Label(
-        calendarUnavailableMessage(for: authorization),
-        systemImage: "calendar.badge.exclamationmark"
+      .frame(maxWidth: .infinity, minHeight: 44)
+      .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+      .background(
+        isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
+        in: RoundedRectangle(cornerRadius: 10)
       )
-      .foregroundStyle(.orange)
-      .accessibilityIdentifier(model.accessibilityID("calendar.status"))
-
-      if authorization != .notDetermined {
-        Button("설정 열기") {
-          guard let url = URL(string: UIApplication.openSettingsURLString)
-          else { return }
-          UIApplication.shared.open(url)
-        }
-        .accessibilityIdentifier(model.accessibilityID("calendar.settings"))
-      }
-    case .fetchFailed(let usingManualFallback):
-      Label(
-        usingManualFallback
-          ? "Calendar를 불러오지 못해 수동 일정만 반영 중"
-          : "Apple Calendar를 불러오지 못했어요.",
-        systemImage: "exclamationmark.triangle"
-      )
-      .foregroundStyle(.orange)
-      .accessibilityIdentifier(model.accessibilityID("calendar.error"))
-
-      Button("다시 시도") {
-        retryAppleCalendarFetch()
-      }
-      .accessibilityIdentifier(model.accessibilityID("calendar.retry"))
-
-      if !usingManualFallback {
-        Button("수동 일정만으로 계속") {
-          continueWithoutAppleCalendar()
-        }
-        .accessibilityIdentifier(model.accessibilityID("calendar.fallback"))
+      .overlay {
+        RoundedRectangle(cornerRadius: 10)
+          .stroke(
+            isSelected ? Color.accentColor : Color.secondary.opacity(0.25),
+            lineWidth: isSelected ? 2 : 1
+          )
       }
     }
+    .buttonStyle(.plain)
+    .accessibilityLabel(EventCreationCopy.title(for: preset))
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .accessibilityIdentifier(
+      model.accessibilityID("search-preset.\(preset.rawValue)")
+    )
   }
 
-  private func calendarUnavailableMessage(
-    for authorization: AppleCalendarAuthorization
-  ) -> String {
-    switch authorization {
-    case .notDetermined:
-      "Apple Calendar 미포함"
-    case .denied:
-      "Calendar 읽기 권한이 거부되었어요. 수동 일정만 반영합니다."
-    case .restricted:
-      "Calendar 접근이 제한되었어요. 수동 일정만 반영합니다."
-    case .writeOnly:
-      "Calendar 읽기 권한이 없어요. 수동 일정만 반영합니다."
-    case .fullAccess:
-      "Apple Calendar를 다시 확인해 주세요."
+  private var searchPresetColumns: [GridItem] {
+    if dynamicTypeSize.isAccessibilitySize {
+      return [GridItem(.flexible())]
     }
+    return [GridItem(.flexible()), GridItem(.flexible())]
   }
 
-  private func retryAppleCalendarFetch() {
-    Task {
-      await model.retryAppleCalendarFetch()
-      finishCalendarRecoveryIfNeeded()
+  private func schedulingLinkLabel(
+    _ title: String,
+    detail: String,
+    systemImage: String
+  ) -> some View {
+    HStack(spacing: 12) {
+      Image(systemName: systemImage)
+        .font(.title3)
+        .foregroundStyle(.tint)
+        .frame(width: 28)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title)
+          .font(.body.weight(.semibold))
+          .foregroundStyle(.primary)
+        Text(detail)
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+      }
+      Spacer(minLength: 8)
+      Image(systemName: "chevron.right")
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(.tertiary)
+        .accessibilityHidden(true)
     }
+    .contentShape(Rectangle())
   }
 
-  private func continueWithoutAppleCalendar() {
-    Task {
-      await model.continueWithoutAppleCalendarAfterFetchFailure()
-      finishCalendarRecoveryIfNeeded()
-    }
+  private var availabilityOverrideSummary: String {
+    let count = model.draft.schedulingScope.availabilityOverrides.count
+    return count == 0 ? "내 일정 기준으로 자동 계산" : "직접 바꾼 시간 \(count)칸"
   }
 
-  private func finishCalendarRecoveryIfNeeded() {
-    switch model.phase {
-    case .recommendations, .noCandidates:
-      isTitleFocused = false
-      onResultsReady()
-    default:
-      break
+  private var rangeOverrideSummary: String {
+    let count = model.draft.schedulingScope.rangeOverrides.count
+    return count == 0 ? "기본 09:00–18:00" : "직접 조정한 날짜 \(count)일"
+  }
+
+  private var advancedSettingsSummary: String {
+    var details: [String] = []
+    if !model.isRescheduling {
+      details.append("정원 \(model.draft.capacity)명")
     }
+    if !model.draft.avoidancePresets.isEmpty {
+      details.append("피하고 싶은 시간 \(model.draft.avoidancePresets.count)개")
+    }
+    if model.draft.timeOrdering != .standard {
+      details.append(EventCreationCopy.title(for: model.draft.timeOrdering))
+    }
+    if model.includesAppleCalendar {
+      details.append("Apple Calendar 반영")
+    }
+    return details.isEmpty ? "정원, 시간 선호, Calendar" : details.joined(separator: " · ")
   }
 
   @ViewBuilder
@@ -1160,9 +1181,11 @@ private struct EventCreationFormView: View {
   }
 
   private var selectedGroupUsers: [UserProfile] {
-    guard let group = catalog.groups.first(where: {
-      $0.id == model.draft.groupID
-    }) else {
+    guard
+      let group = catalog.groups.first(where: {
+        $0.id == model.draft.groupID
+      })
+    else {
       return []
     }
     return group.memberIDs.compactMap(catalog.user(withID:))
@@ -1196,9 +1219,10 @@ private struct EventCreationFormView: View {
     }
     var draft = model.draft
     draft.participantIDs = group.memberIDs
-    draft.requiredParticipantIDs = group.memberIDs.contains(
-      catalog.currentUser.id
-    ) ? [catalog.currentUser.id] : []
+    draft.requiredParticipantIDs =
+      group.memberIDs.contains(
+        catalog.currentUser.id
+      ) ? [catalog.currentUser.id] : []
     draft.capacity = max(1, group.memberIDs.count)
     draft.minimumParticipants = min(2, draft.capacity)
     model.draft = draft
@@ -1241,34 +1265,10 @@ private struct EventCreationFormView: View {
     )
   }
 
-  private var searchPresetBinding: Binding<EventSearchHorizonPreset> {
-    Binding(
-      get: { model.draft.schedulingScope.preset },
-      set: { model.applySearchPreset($0) }
-    )
-  }
-
   private var customLatestCandidateEndBinding: Binding<Date> {
     Binding(
       get: { model.draft.schedulingScope.latestCandidateEnd },
       set: { model.setCustomLatestCandidateEnd($0) }
-    )
-  }
-
-  private func avoidanceBinding(
-    _ preset: EventAvoidancePreset
-  ) -> Binding<Bool> {
-    Binding(
-      get: { model.draft.avoidancePresets.contains(preset) },
-      set: { isSelected in
-        var draft = model.draft
-        if isSelected {
-          draft.avoidancePresets.insert(preset)
-        } else {
-          draft.avoidancePresets.remove(preset)
-        }
-        model.draft = draft
-      }
     )
   }
 
@@ -1278,23 +1278,11 @@ private struct EventCreationFormView: View {
     model.draft = draft
   }
 
-  private func changeCapacity(by amount: Int) {
-    var draft = model.draft
-    draft.capacity = max(1, draft.capacity + amount)
-    model.draft = draft
-  }
-
-  private func changeMinimumParticipants(by amount: Int) {
-    var draft = model.draft
-    draft.minimumParticipants = max(1, draft.minimumParticipants + amount)
-    model.draft = draft
-  }
-
   private func findCandidates() {
     Task {
       await model.findCandidates()
       switch model.phase {
-      case .recommendations, .noCandidates:
+      case .calendarFetchFailed, .recommendations, .noCandidates:
         isTitleFocused = false
         onResultsReady()
       case .failed(let failure):
@@ -1318,6 +1306,235 @@ private struct EventCreationFormView: View {
     Label(message, systemImage: "exclamationmark.circle.fill")
       .foregroundStyle(.red)
       .accessibilityIdentifier("event.creation.validation.title")
+  }
+}
+
+@MainActor
+private struct EventCreationAdvancedSettingsView: View {
+  @Bindable var model: EventCreationModel
+  let onResultsReady: () -> Void
+
+  var body: some View {
+    Form {
+      if !model.isRescheduling {
+        Section {
+          Stepper(
+            onIncrement: { changeCapacity(by: 1) },
+            onDecrement: { changeCapacity(by: -1) }
+          ) {
+            LabeledContent("정원", value: "\(model.draft.capacity)명")
+          }
+          .accessibilityIdentifier("event.creation.capacity")
+
+          Stepper(
+            onIncrement: { changeMinimumParticipants(by: 1) },
+            onDecrement: { changeMinimumParticipants(by: -1) }
+          ) {
+            LabeledContent(
+              "최소 인원",
+              value: "\(model.draft.minimumParticipants)명"
+            )
+          }
+          .accessibilityIdentifier("event.creation.minimum")
+        } header: {
+          Text("참여 인원")
+        } footer: {
+          Text("최소 인원은 입력 조건이며 시간 추천 순서에는 영향을 주지 않아요.")
+        }
+      }
+
+      Section {
+        ForEach(EventAvoidancePreset.allCases, id: \.self) { preset in
+          Toggle(
+            EventCreationCopy.title(for: preset),
+            isOn: avoidanceBinding(preset)
+          )
+          .accessibilityIdentifier(
+            model.accessibilityID("avoidance.\(preset.rawValue)")
+          )
+        }
+      } header: {
+        Text("피하고 싶은 시간")
+      } footer: {
+        Text("가능한 시간을 없애지 않고, 같은 조건이면 선택한 시간대를 뒤로 미뤄요.")
+      }
+
+      Section("시간대 선호") {
+        Picker("우선 시간", selection: $model.draft.timeOrdering) {
+          ForEach(EventTimeOrdering.allCases, id: \.self) { ordering in
+            Text(EventCreationCopy.title(for: ordering)).tag(ordering)
+          }
+        }
+        .pickerStyle(.navigationLink)
+        .accessibilityIdentifier(model.accessibilityID("ordering"))
+      }
+
+      Section {
+        Toggle(
+          "Apple Calendar 반영",
+          isOn: Binding(
+            get: { model.includesAppleCalendar },
+            set: { isIncluded in
+              Task { @MainActor [model] in
+                await model.setAppleCalendarIncluded(isIncluded)
+              }
+            }
+          )
+        )
+        .disabled(model.isRequestingAppleCalendarAccess)
+        .accessibilityIdentifier(model.accessibilityID("calendar.toggle"))
+
+        appleCalendarStatus
+      } header: {
+        Text("내 Calendar 일정")
+      } footer: {
+        if model.isRescheduling && model.includesAppleCalendar {
+          Text(
+            "Calendar 복사본 때문에 현재 일정 주변 후보가 제외될 수 있어요. "
+              + "새 시간으로 변경해도 기존 복사본은 자동 변경되지 않아요."
+          )
+        } else {
+          Text("제목·장소 같은 세부정보는 사용하거나 저장하지 않아요.")
+        }
+      }
+    }
+    .navigationTitle("세부 조건")
+    .navigationBarTitleDisplayMode(.inline)
+    .accessibilityIdentifier(model.accessibilityID("advanced.form"))
+  }
+
+  @ViewBuilder
+  private var appleCalendarStatus: some View {
+    switch model.appleCalendarSourceState {
+    case .notIncluded:
+      Label("수동 일정만 반영", systemImage: "calendar.badge.minus")
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+    case .requestingAccess:
+      HStack {
+        ProgressView()
+        Text("Calendar 읽기 권한 확인 중")
+      }
+      .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+    case .ready:
+      Label("다음 계산에 Calendar 반영", systemImage: "calendar")
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+    case .fetching:
+      Label("Calendar 불러오는 중", systemImage: "calendar")
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+    case .included:
+      Label("Calendar가 반영된 상태", systemImage: "calendar.badge.checkmark")
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+    case .unavailable(let authorization):
+      Label(
+        calendarUnavailableMessage(for: authorization),
+        systemImage: "calendar.badge.exclamationmark"
+      )
+      .foregroundStyle(.orange)
+      .accessibilityIdentifier(model.accessibilityID("calendar.status"))
+
+      if authorization != .notDetermined {
+        Button("설정 열기") {
+          guard let url = URL(string: UIApplication.openSettingsURLString)
+          else { return }
+          UIApplication.shared.open(url)
+        }
+        .accessibilityIdentifier(model.accessibilityID("calendar.settings"))
+      }
+    case .fetchFailed(let usingManualFallback):
+      Label(
+        usingManualFallback
+          ? "불러오지 못해 수동 일정만 반영 중"
+          : "Calendar를 다시 불러와야 해요.",
+        systemImage: "exclamationmark.triangle"
+      )
+      .foregroundStyle(.orange)
+      .accessibilityIdentifier(model.accessibilityID("calendar.error"))
+
+      Button("다시 시도") {
+        retryAppleCalendarFetch()
+      }
+      .accessibilityIdentifier(model.accessibilityID("calendar.retry"))
+
+      if !usingManualFallback {
+        Button("수동 일정만으로 계속") {
+          continueWithoutAppleCalendar()
+        }
+        .accessibilityIdentifier(model.accessibilityID("calendar.fallback"))
+      }
+    }
+  }
+
+  private func retryAppleCalendarFetch() {
+    Task {
+      await model.retryAppleCalendarFetch()
+      finishCalendarRecoveryIfNeeded()
+    }
+  }
+
+  private func continueWithoutAppleCalendar() {
+    Task {
+      await model.continueWithoutAppleCalendarAfterFetchFailure()
+      finishCalendarRecoveryIfNeeded()
+    }
+  }
+
+  private func finishCalendarRecoveryIfNeeded() {
+    switch model.phase {
+    case .recommendations, .noCandidates:
+      onResultsReady()
+    default:
+      break
+    }
+  }
+
+  private func calendarUnavailableMessage(
+    for authorization: AppleCalendarAuthorization
+  ) -> String {
+    switch authorization {
+    case .notDetermined:
+      "Apple Calendar 미포함"
+    case .denied:
+      "Calendar 읽기 권한이 거부되었어요."
+    case .restricted:
+      "Calendar 접근이 제한되었어요."
+    case .writeOnly:
+      "Calendar 읽기 권한이 없어요."
+    case .fullAccess:
+      "Apple Calendar를 다시 확인해 주세요."
+    }
+  }
+
+  private func avoidanceBinding(
+    _ preset: EventAvoidancePreset
+  ) -> Binding<Bool> {
+    Binding(
+      get: { model.draft.avoidancePresets.contains(preset) },
+      set: { isSelected in
+        var draft = model.draft
+        if isSelected {
+          draft.avoidancePresets.insert(preset)
+        } else {
+          draft.avoidancePresets.remove(preset)
+        }
+        model.draft = draft
+      }
+    )
+  }
+
+  private func changeCapacity(by amount: Int) {
+    var draft = model.draft
+    draft.capacity = max(1, draft.capacity + amount)
+    model.draft = draft
+  }
+
+  private func changeMinimumParticipants(by amount: Int) {
+    var draft = model.draft
+    draft.minimumParticipants = max(1, draft.minimumParticipants + amount)
+    model.draft = draft
   }
 }
 
@@ -1489,17 +1706,20 @@ private struct EventCreationDayRangeOverrideView: View {
 
   private func addRange() {
     let calendar = MoyeobaTime.seoulCalendar()
-    guard let start = calendar.date(
-      bySettingHour: 18,
-      minute: 30,
-      second: 0,
-      of: day
-    ), let end = calendar.date(
-      bySettingHour: 19,
-      minute: 30,
-      second: 0,
-      of: day
-    ) else { return }
+    guard
+      let start = calendar.date(
+        bySettingHour: 18,
+        minute: 30,
+        second: 0,
+        of: day
+      ),
+      let end = calendar.date(
+        bySettingHour: 19,
+        minute: 30,
+        second: 0,
+        of: day
+      )
+    else { return }
     var ranges = model.rangeOverride(on: day)?.ranges ?? []
     ranges.append(EventCandidateRangeDraft(id: UUID(), start: start, end: end))
     model.setRangeOverride(ranges, on: day)
@@ -1515,43 +1735,239 @@ private struct EventCreationDayRangeOverrideView: View {
 @MainActor
 private struct EventCreationAvailabilityOverridesView: View {
   @Bindable var model: EventCreationModel
+  @State private var selectedDay: Date?
 
   var body: some View {
-    List(model.availabilityOverrideCellStarts, id: \.self) { cellStart in
-      Picker(
-        cellStart.formatted(.dateTime.month().day().weekday().hour().minute()),
-        selection: statusBinding(at: cellStart)
-      ) {
-        ForEach(EventAvailabilityOverrideStatus.allCases, id: \.self) {
-          status in
-          Text(EventCreationCopy.title(for: status)).tag(status)
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 6) {
+          Text("내가 가능한 시간을 빠르게 표시하세요")
+            .font(.title3.bold())
+          Text("시간을 탭하면 자동 → 가능 → 불가능 순서로 바뀌고 바로 반영돼요.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
         }
+
+        if !availableDays.isEmpty {
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+              ForEach(availableDays, id: \.self) { day in
+                dayButton(day)
+              }
+            }
+            .padding(.vertical, 2)
+          }
+
+          EventSchedulingCard {
+            VStack(spacing: 8) {
+              ForEach(selectedDayCells, id: \.self) { cellStart in
+                EventAvailabilityTimelineCell(
+                  cellStart: cellStart,
+                  status: model.availabilityOverrideStatus(at: cellStart),
+                  accessibilityIdentifier: model.accessibilityID(
+                    "availability.\(Int(cellStart.timeIntervalSince1970))"
+                  )
+                ) {
+                  advanceStatus(at: cellStart)
+                }
+              }
+            }
+          }
+        } else {
+          ContentUnavailableView(
+            "수정할 시간이 없어요",
+            systemImage: "calendar.badge.exclamationmark",
+            description: Text("만날 기한이나 날짜별 시간을 먼저 확인해 주세요.")
+          )
+        }
+
+        availabilityLegend
       }
-      .pickerStyle(.menu)
-      .accessibilityIdentifier(
-        model.accessibilityID(
-          "availability.\(Int(cellStart.timeIntervalSince1970))"
-        )
-      )
+      .padding(16)
     }
-    .navigationTitle("내 가능 여부")
+    .background(Color(uiColor: .systemGroupedBackground))
+    .navigationTitle("내 가능 시간 수정")
     .navigationBarTitleDisplayMode(.inline)
-    .safeAreaInset(edge: .bottom) {
-      Text("가능은 내 자동 busy와 30분 buffer보다 우선하고, 불가능에는 buffer를 더하지 않아요.")
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-        .padding()
-        .background(.bar)
+    .onAppear { selectFirstDayIfNeeded() }
+    .onChange(of: availableDays) { _, _ in selectFirstDayIfNeeded() }
+  }
+
+  private var availableDays: [Date] {
+    let calendar = MoyeobaTime.seoulCalendar()
+    return Array(
+      Set(model.availabilityOverrideCellStarts.map(calendar.startOfDay(for:)))
+    ).sorted()
+  }
+
+  private var selectedDayCells: [Date] {
+    guard let selectedDay else { return [] }
+    let calendar = MoyeobaTime.seoulCalendar()
+    return model.availabilityOverrideCellStarts.filter {
+      calendar.isDate($0, inSameDayAs: selectedDay)
     }
   }
 
-  private func statusBinding(
-    at cellStart: Date
-  ) -> Binding<EventAvailabilityOverrideStatus> {
-    Binding(
-      get: { model.availabilityOverrideStatus(at: cellStart) },
-      set: { model.setAvailabilityOverride($0, at: cellStart) }
+  private func dayButton(_ day: Date) -> some View {
+    let isSelected = selectedDay == day
+    return Button {
+      selectedDay = day
+    } label: {
+      VStack(spacing: 2) {
+        Text(day, format: .dateTime.weekday(.abbreviated))
+          .font(.caption)
+        Text(day, format: .dateTime.month().day())
+          .font(.subheadline.weight(.semibold))
+      }
+      .frame(minWidth: 70, minHeight: 48)
+      .foregroundStyle(isSelected ? Color.white : Color.primary)
+      .background(
+        isSelected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
+        in: RoundedRectangle(cornerRadius: 12)
+      )
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .accessibilityIdentifier(
+      model.accessibilityID(
+        "availability-day.\(Int(day.timeIntervalSince1970))"
+      )
     )
+  }
+
+  private var availabilityLegend: some View {
+    EventSchedulingCard {
+      VStack(alignment: .leading, spacing: 10) {
+        Text("표시 안내")
+          .font(.subheadline.weight(.semibold))
+        ForEach(EventAvailabilityOverrideStatus.allCases, id: \.self) { status in
+          Label(status.timelineTitle, systemImage: status.timelineSymbol)
+            .font(.footnote)
+            .foregroundStyle(status.timelineTint)
+        }
+        Text("자동은 내 일정과 선택한 Calendar를 따르고, 직접 표시한 상태만 덮어써요.")
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+      }
+    }
+  }
+
+  private func selectFirstDayIfNeeded() {
+    if let selectedDay, availableDays.contains(selectedDay) { return }
+    selectedDay = availableDays.first
+  }
+
+  private func advanceStatus(at cellStart: Date) {
+    let nextStatus: EventAvailabilityOverrideStatus
+    switch model.availabilityOverrideStatus(at: cellStart) {
+    case .automatic:
+      nextStatus = .available
+    case .available:
+      nextStatus = .unavailable
+    case .unavailable:
+      nextStatus = .automatic
+    }
+    model.setAvailabilityOverride(nextStatus, at: cellStart)
+  }
+}
+
+private struct EventAvailabilityTimelineCell: View {
+  let cellStart: Date
+  let status: EventAvailabilityOverrideStatus
+  let accessibilityIdentifier: String
+  let advance: () -> Void
+
+  var body: some View {
+    Button(action: advance) {
+      HStack(spacing: 12) {
+        Text(cellStart, format: .dateTime.hour().minute())
+          .font(.body.monospacedDigit().weight(.semibold))
+          .frame(minWidth: 58, alignment: .leading)
+
+        Rectangle()
+          .fill(status.timelineTint.opacity(0.55))
+          .frame(width: 3, height: 34)
+          .clipShape(Capsule())
+          .accessibilityHidden(true)
+
+        Image(systemName: status.timelineSymbol)
+          .font(.title3)
+          .foregroundStyle(status.timelineTint)
+          .frame(width: 24)
+          .accessibilityHidden(true)
+
+        VStack(alignment: .leading, spacing: 2) {
+          Text(status.timelineTitle)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
+          Text(status.timelineDetail)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+
+        Spacer(minLength: 0)
+      }
+      .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+      .padding(.horizontal, 12)
+      .background(
+        status.timelineTint.opacity(status == .automatic ? 0.04 : 0.1),
+        in: RoundedRectangle(cornerRadius: 12)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      cellStart.formatted(.dateTime.hour().minute())
+    )
+    .accessibilityValue(status.timelineTitle)
+    .accessibilityHint("탭하면 다음 상태로 바뀝니다.")
+    .accessibilityIdentifier(accessibilityIdentifier)
+  }
+}
+
+extension EventAvailabilityOverrideStatus {
+  fileprivate var timelineTitle: String {
+    switch self {
+    case .automatic:
+      "일정 자동 반영"
+    case .available:
+      "직접 가능"
+    case .unavailable:
+      "직접 불가능"
+    }
+  }
+
+  fileprivate var timelineDetail: String {
+    switch self {
+    case .automatic:
+      "내 일정과 선택한 Calendar 기준"
+    case .available:
+      "자동 일정 판단보다 우선"
+    case .unavailable:
+      "이 시간은 추천에서 제외"
+    }
+  }
+
+  fileprivate var timelineSymbol: String {
+    switch self {
+    case .automatic:
+      "circle.dotted"
+    case .available:
+      "checkmark.circle.fill"
+    case .unavailable:
+      "xmark.circle.fill"
+    }
+  }
+
+  fileprivate var timelineTint: Color {
+    switch self {
+    case .automatic:
+      .secondary
+    case .available:
+      .green
+    case .unavailable:
+      .red
+    }
   }
 }
 
@@ -1631,18 +2047,21 @@ private struct AppleCalendarManualFallbackNotice: View {
     if model.appleCalendarSourceState
       == .fetchFailed(usingManualFallback: true)
     {
-      Section("Apple Calendar") {
-        Label(
-          "Calendar를 불러오지 못해 수동 일정만 반영한 결과예요.",
-          systemImage: "exclamationmark.triangle"
-        )
-        .foregroundStyle(.orange)
-        .accessibilityIdentifier(model.accessibilityID("calendar.error"))
+      EventSchedulingCard {
+        VStack(alignment: .leading, spacing: 10) {
+          Label(
+            "Calendar를 불러오지 못해 수동 일정만 반영한 결과예요.",
+            systemImage: "exclamationmark.triangle"
+          )
+          .foregroundStyle(.orange)
+          .accessibilityIdentifier(model.accessibilityID("calendar.error"))
 
-        Button("Apple Calendar 다시 시도") {
-          Task { await model.retryAppleCalendarFetch() }
+          Button("Apple Calendar 다시 시도") {
+            Task { await model.retryAppleCalendarFetch() }
+          }
+          .buttonStyle(.bordered)
+          .accessibilityIdentifier(model.accessibilityID("calendar.retry"))
         }
-        .accessibilityIdentifier(model.accessibilityID("calendar.retry"))
       }
     }
   }
@@ -1655,32 +2074,51 @@ private struct EventCreationRecommendationsView: View {
   let onCreated: (Event) -> Void
 
   var body: some View {
-    List {
-      if let baselineEvent = model.baselineEvent {
-        Section("현재 일정") {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 5) {
+          Text("추천 시간")
+            .font(.title2.bold())
+          Text("참석 가능한 인원과 선택한 선호를 함께 비교했어요.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 4)
+
+        if let baselineEvent = model.baselineEvent {
           Button {
             model.selectBaseline()
           } label: {
-            HStack {
-              VStack(alignment: .leading, spacing: 4) {
-                Text("현재 일정 유지")
-                  .font(.headline)
-                Text(
-                  MoyeobaDateText.interval(
-                    start: baselineEvent.start,
-                    end: baselineEvent.end
-                  )
-                )
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-              }
-              Spacer()
-              if model.isBaselineSelected {
-                Image(systemName: "checkmark.circle.fill")
+            EventSchedulingCard {
+              HStack(spacing: 12) {
+                Image(systemName: "calendar")
+                  .font(.title3)
                   .foregroundStyle(.tint)
+                  .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                  Text("현재 일정 유지")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                  Text(
+                    MoyeobaDateText.interval(
+                      start: baselineEvent.start,
+                      end: baselineEvent.end
+                    )
+                  )
+                  .font(.subheadline)
+                  .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(
+                  systemName: model.isBaselineSelected
+                    ? "checkmark.circle.fill" : "circle"
+                )
+                .foregroundStyle(
+                  model.isBaselineSelected ? Color.accentColor : Color.secondary
+                )
+                .accessibilityHidden(true)
               }
             }
-            .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
           .accessibilityAddTraits(
@@ -1688,65 +2126,100 @@ private struct EventCreationRecommendationsView: View {
           )
           .accessibilityIdentifier("event.reschedule.baseline")
         }
-      }
 
-      AppleCalendarManualFallbackNotice(model: model)
+        AppleCalendarManualFallbackNotice(model: model)
 
-      Section("추천 시간") {
-        ForEach(model.topCandidates, id: \.candidate.interval) { candidate in
-          candidateRow(candidate)
+        ForEach(
+          Array(model.topCandidates.enumerated()),
+          id: \.element.candidate.interval
+        ) { index, candidate in
+          candidateRow(candidate, badgeTitle: "추천 \(index + 1)순위")
         }
-      }
 
-      Section {
+        if let selectedOutsideTopCandidates {
+          VStack(alignment: .leading, spacing: 8) {
+            Text("다른 시간에서 선택")
+              .font(.subheadline.weight(.semibold))
+              .foregroundStyle(.secondary)
+            candidateRow(selectedOutsideTopCandidates, badgeTitle: "선택한 시간")
+          }
+        }
+
         NavigationLink {
           EventCreationAllCandidatesView(model: model)
         } label: {
-          LabeledContent(
-            "전체 availability timeline",
-            value: "\(model.timelineEvaluations.count)개"
-          )
+          EventSchedulingCard {
+            HStack(spacing: 12) {
+              Image(systemName: "timeline.selection")
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+              VStack(alignment: .leading, spacing: 2) {
+                Text("다른 시간 보기")
+                  .font(.body.weight(.semibold))
+                  .foregroundStyle(.primary)
+                Text("날짜별 \(model.timelineEvaluations.count)개 시간 비교")
+                  .font(.footnote)
+                  .foregroundStyle(.secondary)
+              }
+              Spacer()
+              Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+            }
+          }
         }
+        .buttonStyle(.plain)
         .disabled(
           model.timelineEvaluations.isEmpty || model.phase != .recommendations
         )
         .accessibilityIdentifier(model.accessibilityID("show-all"))
-      }
 
-      if let failure {
-        Section("확인 필요") {
-          Label(
-            EventCreationCopy.message(
-              for: failure,
-              isRescheduling: model.isRescheduling
-            ),
-            systemImage: "exclamationmark.triangle.fill"
-          )
-          .foregroundStyle(.red)
-          .accessibilityIdentifier(model.accessibilityID("error"))
+        if let failure {
+          EventSchedulingCard {
+            Label(
+              EventCreationCopy.message(
+                for: failure,
+                isRescheduling: model.isRescheduling
+              ),
+              systemImage: "exclamationmark.triangle.fill"
+            )
+            .foregroundStyle(.red)
+            .accessibilityIdentifier(model.accessibilityID("error"))
+          }
         }
-      }
-
-      Section {
-        Button {
-          createEvent()
-        } label: {
-          Label(confirmTitle, systemImage: "checkmark.circle.fill")
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.borderedProminent)
-        .disabled(!canConfirm)
-        .accessibilityIdentifier(model.accessibilityID("confirm"))
 
         Button("조건 수정", action: onModify)
+          .font(.body.weight(.semibold))
           .frame(maxWidth: .infinity)
           .disabled(model.phase == .saving || model.isCreated)
           .accessibilityIdentifier(model.accessibilityID("modify"))
       }
+      .padding(16)
+      .padding(.bottom, 8)
     }
+    .background(Color(uiColor: .systemGroupedBackground))
     .navigationTitle("추천 시간")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier(model.accessibilityID("recommendations"))
+    .safeAreaInset(edge: .bottom) {
+      Button {
+        createEvent()
+      } label: {
+        Label(confirmTitle, systemImage: "checkmark.circle.fill")
+          .font(.headline)
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 4)
+      }
+      .buttonStyle(.borderedProminent)
+      .controlSize(.large)
+      .disabled(!canConfirm)
+      .accessibilityIdentifier(model.accessibilityID("confirm"))
+      .padding(.horizontal, 16)
+      .padding(.vertical, 10)
+      .background(.bar)
+    }
     .onAppear { model.recommendationScreenDidAppear() }
     .onDisappear { model.recommendationScreenDidDisappear() }
   }
@@ -1778,11 +2251,20 @@ private struct EventCreationRecommendationsView: View {
     return model.isRescheduling ? "이 시간으로 변경" : "이 시간으로 모임 만들기"
   }
 
+  private var selectedOutsideTopCandidates: RankedCandidate? {
+    guard let selectedCandidate = model.selectedCandidate,
+      !model.topCandidates.contains(selectedCandidate)
+    else { return nil }
+    return selectedCandidate
+  }
+
   private func candidateRow(
-    _ candidate: RankedCandidate
+    _ candidate: RankedCandidate,
+    badgeTitle: String
   ) -> some View {
     EventCandidateChoiceRow(
       candidate: candidate,
+      badgeTitle: badgeTitle,
       isSelected: model.selectedCandidate == candidate,
       isEnabled: model.phase == .recommendations,
       accessibilityPrefix: model.accessibilityPrefix
@@ -1817,19 +2299,76 @@ private struct EventCreationRecommendationsView: View {
 private struct EventCreationAllCandidatesView: View {
   @Bindable var model: EventCreationModel
   @Environment(\.dismiss) private var dismiss
+  @State private var selectedDay: Date?
 
   var body: some View {
-    List(model.timelineEvaluations, id: \.self) { evaluation in
-      EventCandidateEvaluationRow(
-        evaluation: evaluation,
-        selectedCandidate: model.selectedCandidate,
-        isEnabled: model.phase == .recommendations,
-        accessibilityPrefix: model.accessibilityPrefix
-      ) {
-        model.selectEvaluation(evaluation)
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 6) {
+          Text("날짜별 가능 시간을 비교하세요")
+            .font(.title3.bold())
+          Text("인원 차이와 필수 참석자 가능 여부를 함께 보여드려요.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
+
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+            ForEach(availableDays, id: \.self) { day in
+              dayButton(day)
+            }
+          }
+          .padding(.vertical, 2)
+        }
+
+        if !selectedDayEvaluations.isEmpty {
+          EventSchedulingCard {
+            VStack(alignment: .leading, spacing: 0) {
+              if let selectedDay {
+                Text(
+                  selectedDay,
+                  format: .dateTime.month().day().weekday(.wide)
+                )
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 10)
+              }
+
+              Divider()
+
+              ForEach(
+                Array(selectedDayEvaluations.enumerated()),
+                id: \.element
+              ) { index, evaluation in
+                EventCandidateEvaluationRow(
+                  evaluation: evaluation,
+                  selectedCandidate: model.selectedCandidate,
+                  isEnabled: model.phase == .recommendations,
+                  accessibilityPrefix: model.accessibilityPrefix
+                ) {
+                  model.selectEvaluation(evaluation)
+                }
+
+                if index < selectedDayEvaluations.count - 1 {
+                  Divider()
+                    .padding(.leading, 70)
+                }
+              }
+            }
+          }
+        }
+
+        if selectedDayEvaluations.isEmpty {
+          ContentUnavailableView(
+            "표시할 시간이 없어요",
+            systemImage: "calendar.badge.exclamationmark"
+          )
+        }
       }
+      .padding(16)
     }
-    .navigationTitle("전체 availability")
+    .background(Color(uiColor: .systemGroupedBackground))
+    .navigationTitle("전체 가능 시간")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier(model.accessibilityID("all"))
     .toolbar {
@@ -1838,8 +2377,57 @@ private struct EventCreationAllCandidatesView: View {
           .accessibilityIdentifier(model.accessibilityID("all.done"))
       }
     }
-    .onAppear { model.recommendationScreenDidAppear() }
+    .onAppear {
+      selectFirstDayIfNeeded()
+      model.recommendationScreenDidAppear()
+    }
+    .onChange(of: availableDays) { _, _ in selectFirstDayIfNeeded() }
     .onDisappear { model.recommendationScreenDidDisappear() }
+  }
+
+  private var availableDays: [Date] {
+    let calendar = MoyeobaTime.seoulCalendar()
+    return Array(
+      Set(model.timelineEvaluations.map { calendar.startOfDay(for: $0.interval.start) })
+    ).sorted()
+  }
+
+  private var selectedDayEvaluations: [CandidateEvaluation] {
+    guard let selectedDay else { return [] }
+    let calendar = MoyeobaTime.seoulCalendar()
+    return model.timelineEvaluations.filter {
+      calendar.isDate($0.interval.start, inSameDayAs: selectedDay)
+    }
+  }
+
+  private func dayButton(_ day: Date) -> some View {
+    let isSelected = selectedDay == day
+    return Button {
+      selectedDay = day
+    } label: {
+      VStack(spacing: 2) {
+        Text(day, format: .dateTime.weekday(.abbreviated))
+          .font(.caption)
+        Text(day, format: .dateTime.month().day())
+          .font(.subheadline.weight(.semibold))
+      }
+      .frame(minWidth: 70, minHeight: 48)
+      .foregroundStyle(isSelected ? Color.white : Color.primary)
+      .background(
+        isSelected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
+        in: RoundedRectangle(cornerRadius: 12)
+      )
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .accessibilityIdentifier(
+      model.accessibilityID("all.day.\(Int(day.timeIntervalSince1970))")
+    )
+  }
+
+  private func selectFirstDayIfNeeded() {
+    if let selectedDay, availableDays.contains(selectedDay) { return }
+    selectedDay = availableDays.first
   }
 }
 
@@ -1852,46 +2440,92 @@ private struct EventCandidateEvaluationRow: View {
 
   var body: some View {
     Button(action: select) {
-      HStack(alignment: .top, spacing: 12) {
-        VStack(alignment: .leading, spacing: 6) {
-          Text(
-            MoyeobaDateText.interval(
-              start: evaluation.interval.start,
-              end: evaluation.interval.end
-            )
-          )
-          .font(.headline)
-          .foregroundStyle(.primary)
+      HStack(spacing: 10) {
+        VStack(spacing: 2) {
+          Text(evaluation.interval.start, format: .dateTime.hour().minute())
+            .font(.subheadline.monospacedDigit().weight(.semibold))
+          Text(evaluation.interval.end, format: .dateTime.hour().minute())
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .frame(minWidth: 50)
 
-          Text(
-            "가능 \(evaluation.availableParticipantCount) / 전체 \(evaluation.totalParticipantCount)"
+        Image(
+          systemName: evaluation.isSelectable
+            ? "checkmark.circle" : "xmark.circle"
+        )
+        .font(.body.weight(.semibold))
+        .foregroundStyle(
+          evaluation.isSelectable ? Color.accentColor : Color.orange
+        )
+        .frame(width: 22)
+        .accessibilityHidden(true)
+
+        VStack(alignment: .leading, spacing: 5) {
+          HStack {
+            Text(
+              "\(evaluation.availableParticipantCount)/\(evaluation.totalParticipantCount)명 가능"
+            )
+            .font(.subheadline.weight(.semibold))
+            Spacer()
+            if isSelected {
+              Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            }
+          }
+
+          ProgressView(
+            value: Double(evaluation.availableParticipantCount),
+            total: Double(max(evaluation.totalParticipantCount, 1))
           )
-          .font(.subheadline)
-          .foregroundStyle(.secondary)
+          .tint(evaluation.isSelectable ? .accentColor : .orange)
 
           Label(
-            evaluation.isSelectable
-              ? "필수 참석자 모두 가능"
-              : "필수 참석자 \(evaluation.unavailableRequiredParticipantIDs.count)명 불가",
+            requiredStatusText,
             systemImage: evaluation.isSelectable
               ? "checkmark.circle" : "xmark.circle"
           )
-          .font(.subheadline)
+          .font(.caption)
+          .lineLimit(2)
           .foregroundStyle(
             evaluation.isSelectable ? Color.secondary : Color.orange
           )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-
-        if isSelected {
-          Image(systemName: "checkmark.circle.fill")
-            .foregroundStyle(.tint)
-        }
+      }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 9)
+      .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+      .background(
+        isSelected ? Color.accentColor.opacity(0.1) : Color.clear,
+        in: RoundedRectangle(cornerRadius: 10)
+      )
+      .overlay {
+        RoundedRectangle(cornerRadius: 10)
+          .stroke(
+            isSelected ? Color.accentColor : Color.clear,
+            lineWidth: 2
+          )
       }
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .disabled(!isEnabled || !evaluation.isSelectable)
+    .opacity(evaluation.isSelectable ? 1 : 0.72)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      MoyeobaDateText.interval(
+        start: evaluation.interval.start,
+        end: evaluation.interval.end
+      )
+    )
+    .accessibilityValue(
+      "가능 \(evaluation.availableParticipantCount) / 전체 \(evaluation.totalParticipantCount), \(requiredStatusText)"
+    )
+    .accessibilityHint(
+      evaluation.isSelectable ? "이 시간을 선택합니다." : "필수 참석자가 불가능해 선택할 수 없습니다."
+    )
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityIdentifier(
       "\(accessibilityPrefix).candidate.\(identifier)"
@@ -1903,6 +2537,12 @@ private struct EventCandidateEvaluationRow: View {
       && selectedCandidate?.candidate.sourceRangeID == evaluation.sourceRangeID
   }
 
+  private var requiredStatusText: String {
+    evaluation.isSelectable
+      ? "필수 참석자 모두 가능"
+      : "필수 참석자 \(evaluation.unavailableRequiredParticipantIDs.count)명 불가"
+  }
+
   private var identifier: String {
     let start = Int(evaluation.interval.start.timeIntervalSince1970)
     let end = Int(evaluation.interval.end.timeIntervalSince1970)
@@ -1912,6 +2552,7 @@ private struct EventCandidateEvaluationRow: View {
 
 private struct EventCandidateChoiceRow: View {
   let candidate: RankedCandidate
+  let badgeTitle: String
   let isSelected: Bool
   let isEnabled: Bool
   let accessibilityPrefix: String
@@ -1920,31 +2561,52 @@ private struct EventCandidateChoiceRow: View {
   var body: some View {
     Button(action: select) {
       HStack(alignment: .top, spacing: 12) {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+          Text(badgeTitle)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.accentColor.opacity(0.1), in: Capsule())
+
           Text(
             MoyeobaDateText.interval(
               start: candidate.candidate.interval.start,
               end: candidate.candidate.interval.end
             )
           )
-          .font(.headline)
+          .font(.title3.bold())
           .foregroundStyle(.primary)
 
-          ForEach(factTexts, id: \.self) { fact in
-            Text(fact)
-              .font(.subheadline)
+          Label(availabilityText, systemImage: "person.2.fill")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
+
+          ForEach(reasonTexts.prefix(2), id: \.self) { reason in
+            Label(reason, systemImage: "sparkles")
+              .font(.footnote)
               .foregroundStyle(.secondary)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
 
-        if isSelected {
-          Image(systemName: "checkmark.circle.fill")
-            .foregroundStyle(.tint)
-            .accessibilityHidden(true)
-        }
+        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+          .font(.title3)
+          .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+          .accessibilityHidden(true)
       }
-      .padding(.vertical, 6)
+      .padding(16)
+      .background(
+        Color(uiColor: .secondarySystemGroupedBackground),
+        in: RoundedRectangle(cornerRadius: 16)
+      )
+      .overlay {
+        RoundedRectangle(cornerRadius: 16)
+          .stroke(
+            isSelected ? Color.accentColor : Color.secondary.opacity(0.12),
+            lineWidth: isSelected ? 2 : 1
+          )
+      }
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -1966,6 +2628,22 @@ private struct EventCandidateChoiceRow: View {
 
   private var factTexts: [String] {
     candidate.facts.map(EventCreationCopy.text(for:))
+  }
+
+  private var availabilityText: String {
+    for fact in candidate.facts {
+      if case .availableParticipants(let count, let total) = fact {
+        return "총 \(total)명 중 \(count)명 참석 가능"
+      }
+    }
+    return "참석 가능 인원 확인"
+  }
+
+  private var reasonTexts: [String] {
+    candidate.facts.compactMap { fact in
+      if case .availableParticipants = fact { return nil }
+      return EventCreationCopy.text(for: fact)
+    }
   }
 }
 
@@ -2028,8 +2706,8 @@ private struct EventCreationNoCandidatesView: View {
             EventCreationAllCandidatesView(model: model)
           } label: {
             LabeledContent(
-              "전체 availability timeline",
-              value: "\(model.timelineEvaluations.count)개"
+              "다른 시간 살펴보기",
+              value: "\(model.timelineEvaluations.count)개 시간"
             )
           }
         }
@@ -2135,7 +2813,7 @@ private enum EventCreationCopy {
     case .candidateRangeTooShort:
       "선택한 시간 범위가 모임 길이보다 짧아요."
     case .searchHorizonTooShort:
-      "검색 종료 시각 전에는 모임 길이만큼 남은 시간이 없어요."
+      "선택한 만남 기한 전에는 모임 길이만큼 남은 시간이 없어요."
     case .requiredParticipantUnavailable:
       "필수 참석자가 모두 가능한 시간이 없어요."
     @unknown default:
@@ -2337,45 +3015,96 @@ private struct EventSummaryRow: View {
   let currentUserID: UUID
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 7) {
-      Text(event.title)
-        .font(.headline)
-        .foregroundStyle(.primary)
-      if event.lifecycle == .cancelled {
-        Label("취소된 모임", systemImage: "calendar.badge.exclamationmark")
-          .foregroundStyle(.red)
-      }
-      Label(
-        MoyeobaDateText.interval(start: event.start, end: event.end),
-        systemImage: "clock"
-      )
-      Label(
-        EventPresentation.capacityText(for: event),
-        systemImage: "person.2"
-      )
-      Label(
-        "내 상태 · \(EventPresentation.attendanceText(for: event, currentUserID: currentUserID))",
-        systemImage: EventPresentation.statusSymbolName(
-          event.participant(withID: currentUserID)?.status
-        )
-      )
-      if let entry = event.waitlistEntry(for: currentUserID) {
+    HStack(alignment: .center, spacing: 12) {
+      VStack(alignment: .leading, spacing: 10) {
+        Text(event.title)
+          .font(.headline)
+          .foregroundStyle(.primary)
+          .multilineTextAlignment(.leading)
+
         Label(
-          "대기 상태 · \(EventPresentation.waitlistStateText(entry.status))",
-          systemImage: EventPresentation.waitlistStateSymbolName(entry.status)
+          MoyeobaDateText.interval(start: event.start, end: event.end),
+          systemImage: "clock"
         )
+
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 10) {
+            groupLabel
+            Spacer(minLength: 4)
+            statusLabel
+          }
+
+          VStack(alignment: .leading, spacing: 8) {
+            groupLabel
+            statusLabel
+          }
+        }
       }
-      Label(
-        EventPresentation.creatorText(
-          for: event,
-          catalog: catalog,
-          currentUserID: currentUserID
-        ),
-        systemImage: "crown"
-      )
+
+      Image(systemName: "chevron.right")
+        .font(.caption.bold())
+        .foregroundStyle(.tertiary)
     }
     .font(.subheadline)
     .foregroundStyle(.secondary)
-    .padding(.vertical, 4)
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color(uiColor: .secondarySystemGroupedBackground),
+      in: RoundedRectangle(cornerRadius: 16)
+    )
+  }
+
+  private var groupLabel: some View {
+    Label(
+      EventPresentation.groupName(for: event, catalog: catalog),
+      systemImage: "person.3"
+    )
+    .lineLimit(1)
+  }
+
+  private var statusLabel: some View {
+    Label(statusText, systemImage: statusSymbolName)
+      .font(.caption.weight(.semibold))
+      .foregroundStyle(statusColor)
+      .padding(.horizontal, 9)
+      .padding(.vertical, 6)
+      .background(statusColor.opacity(0.12), in: Capsule())
+      .fixedSize(horizontal: true, vertical: false)
+  }
+
+  private var statusText: String {
+    if event.lifecycle == .cancelled {
+      return "취소됨"
+    }
+    return EventPresentation.attendanceText(
+      for: event,
+      currentUserID: currentUserID
+    )
+  }
+
+  private var statusSymbolName: String {
+    if event.lifecycle == .cancelled {
+      return "calendar.badge.exclamationmark"
+    }
+    return EventPresentation.statusSymbolName(
+      event.participant(withID: currentUserID)?.status
+    )
+  }
+
+  private var statusColor: Color {
+    if event.lifecycle == .cancelled {
+      return .red
+    }
+    switch event.participant(withID: currentUserID)?.status {
+    case .attending:
+      return .green
+    case .declined:
+      return .red
+    case .maybe, .waitlisted:
+      return .orange
+    case .pending, nil:
+      return .secondary
+    }
   }
 }
