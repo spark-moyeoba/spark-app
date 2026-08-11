@@ -18,13 +18,16 @@ enum SnapshotPhase<Value: Equatable>: Equatable {
 @MainActor
 struct AppShell: View {
   private let environment: AppEnvironment
+  private let onResetRequest: (() -> Void)?
   @State private var selectedTab: AppTab
 
   init(
     environment: AppEnvironment,
-    initialTab: AppTab = .home
+    initialTab: AppTab = .home,
+    onResetRequest: (() -> Void)? = nil
   ) {
     self.environment = environment
+    self.onResetRequest = onResetRequest
     _selectedTab = State(initialValue: initialTab)
   }
 
@@ -60,12 +63,15 @@ struct AppShell: View {
       }
       .tag(AppTab.events)
 
-      ProfileTabRoot(catalog: environment.catalog)
-        .tabItem {
-          Label("내 정보", systemImage: "person.crop.circle")
-            .accessibilityIdentifier("tab.profile")
-        }
-        .tag(AppTab.profile)
+      ProfileTabRoot(
+        catalog: environment.catalog,
+        onResetRequest: onResetRequest
+      )
+      .tabItem {
+        Label("내 정보", systemImage: "person.crop.circle")
+          .accessibilityIdentifier("tab.profile")
+      }
+      .tag(AppTab.profile)
     }
   }
 }

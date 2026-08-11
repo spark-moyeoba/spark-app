@@ -35,6 +35,9 @@
 		000000000000000000000181 /* EventSchedulingScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000171 /* EventSchedulingScope.swift */; };
 		000000000000000000000191 /* AppPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000190 /* AppPersistence.swift */; };
 		000000000000000000000193 /* AppPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000192 /* AppPersistenceTests.swift */; };
+		000000000000000000000195 /* AppBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000194 /* AppBootstrap.swift */; };
+		000000000000000000000197 /* AppBootstrapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000196 /* AppBootstrapTests.swift */; };
+		000000000000000000000199 /* AppBootstrapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000198 /* AppBootstrapView.swift */; };
 		000000000000000000000023 /* SchedulingEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000090 /* SchedulingEngine */; };
 /* End PBXBuildFile section */
 
@@ -88,6 +91,9 @@
 		000000000000000000000171 /* EventSchedulingScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventSchedulingScope.swift; sourceTree = "<group>"; };
 		000000000000000000000190 /* AppPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPersistence.swift; sourceTree = "<group>"; };
 		000000000000000000000192 /* AppPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPersistenceTests.swift; sourceTree = "<group>"; };
+		000000000000000000000194 /* AppBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBootstrap.swift; sourceTree = "<group>"; };
+		000000000000000000000196 /* AppBootstrapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBootstrapTests.swift; sourceTree = "<group>"; };
+		000000000000000000000198 /* AppBootstrapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBootstrapView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -153,6 +159,8 @@
 				000000000000000000000159 /* EventCreation.swift */,
 				000000000000000000000171 /* EventSchedulingScope.swift */,
 				000000000000000000000190 /* AppPersistence.swift */,
+				000000000000000000000194 /* AppBootstrap.swift */,
+				000000000000000000000198 /* AppBootstrapView.swift */,
 				000000000000000000000152 /* ScheduleTab.swift */,
 				000000000000000000000155 /* ScheduleEditor.swift */,
 				000000000000000000000153 /* ProfileTab.swift */,
@@ -174,6 +182,7 @@
 				000000000000000000000158 /* EventBrowsingTests.swift */,
 				000000000000000000000170 /* EventCreationTests.swift */,
 				000000000000000000000192 /* AppPersistenceTests.swift */,
+				000000000000000000000196 /* AppBootstrapTests.swift */,
 			);
 			path = MoyeobaTests;
 			sourceTree = "<group>";
@@ -326,6 +335,8 @@
 				000000000000000000000169 /* EventCreation.swift in Sources */,
 				000000000000000000000181 /* EventSchedulingScope.swift in Sources */,
 				000000000000000000000191 /* AppPersistence.swift in Sources */,
+				000000000000000000000195 /* AppBootstrap.swift in Sources */,
+				000000000000000000000199 /* AppBootstrapView.swift in Sources */,
 				000000000000000000000162 /* ScheduleTab.swift in Sources */,
 				000000000000000000000165 /* ScheduleEditor.swift in Sources */,
 				000000000000000000000163 /* ProfileTab.swift in Sources */,
@@ -347,6 +358,7 @@
 				000000000000000000000168 /* EventBrowsingTests.swift in Sources */,
 				000000000000000000000180 /* EventCreationTests.swift in Sources */,
 				000000000000000000000193 /* AppPersistenceTests.swift in Sources */,
+				000000000000000000000197 /* AppBootstrapTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

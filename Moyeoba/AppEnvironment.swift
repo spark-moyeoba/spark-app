@@ -45,4 +45,25 @@ final class AppEnvironment {
       clock: clock
     )
   }
+
+  static func persistent(
+    snapshot: AppDomainSnapshot,
+    persistence: any AppSnapshotPersistence,
+    scheduleUUIDGenerator: UUIDGenerator = .system(),
+    eventUUIDGenerator: UUIDGenerator = .system(),
+    clock: AppClock = .system()
+  ) -> AppEnvironment {
+    let store = LocalAppStore(
+      snapshot: snapshot,
+      persistence: persistence,
+      scheduleUUIDGenerator: scheduleUUIDGenerator,
+      eventUUIDGenerator: eventUUIDGenerator
+    )
+    return AppEnvironment(
+      catalog: snapshot.catalog,
+      scheduleRepository: PersistentScheduleRepository(store: store),
+      eventRepository: PersistentEventRepository(store: store, clock: clock),
+      clock: clock
+    )
+  }
 }
