@@ -11,10 +11,12 @@ struct MoyeobaApp: App {
   init() {
     let clock = Self.launchClock()
     preferredColorScheme = Self.launchColorScheme()
-    if Self.isUITesting {
+    if Self.isInMemoryUITesting {
       do {
         testingEnvironment = try AppEnvironment.demo(
           scenario: Self.launchScenario(clock: clock),
+          appleCalendarBusyProvider:
+            DisconnectedAppleCalendarBusyProvider(),
           clock: clock
         )
         _bootstrapModel = State(initialValue: nil)
@@ -25,18 +27,36 @@ struct MoyeobaApp: App {
       }
     } else {
       testingEnvironment = nil
+      let storeURL =
+        Self.isPersistenceUITesting
+        ? Self.persistenceUITestStoreURL()
+        : Self.productionStoreURL()
+      if Self.isPersistenceUITesting {
+        Self.installPersistenceUITestFixtureIfNeeded(at: storeURL)
+      }
       let persistence = AtomicAppSnapshotPersistence(
-        fileURL: Self.productionStoreURL()
+        fileURL: storeURL
       )
       let model = AppBootstrapModel(
         persistence: persistence,
         seedProvider: {
-          try Self.snapshot(
-            for: DemoScenarios.standard(relativeTo: clock.now())
-          )
+          let scenario =
+            Self.isPersistenceUITesting
+            ? Self.launchScenario(clock: clock)
+            : DemoScenarios.standard(relativeTo: clock.now())
+          return try Self.snapshot(for: scenario)
         },
         environmentBuilder: { snapshot in
-          AppEnvironment.persistent(
+          if Self.isPersistenceUITesting {
+            return AppEnvironment.persistent(
+              snapshot: snapshot,
+              persistence: persistence,
+              appleCalendarBusyProvider:
+                DisconnectedAppleCalendarBusyProvider(),
+              clock: clock
+            )
+          }
+          return AppEnvironment.persistent(
             snapshot: snapshot,
             persistence: persistence,
             clock: clock
@@ -63,18 +83,32 @@ struct MoyeobaApp: App {
     }
   }
 
-  private static var isUITesting: Bool {
+  private static var isInMemoryUITesting: Bool {
     #if DEBUG
-      ProcessInfo.processInfo.arguments.contains("--ui-testing")
+      let arguments = ProcessInfo.processInfo.arguments
+      return arguments.contains("--ui-testing")
+        && !arguments.contains("--ui-testing-persistence")
     #else
       false
     #endif
   }
 
+  private static var isPersistenceUITesting: Bool {
+    #if DEBUG
+      ProcessInfo.processInfo.arguments.contains("--ui-testing-persistence")
+    #else
+      false
+    #endif
+  }
+
+  private static var isAutomatedUITesting: Bool {
+    isInMemoryUITesting || isPersistenceUITesting
+  }
+
   private static func launchScenario(clock: AppClock) -> DemoScenario {
     #if DEBUG
       let processInfo = ProcessInfo.processInfo
-      if processInfo.arguments.contains("--ui-testing") {
+      if isAutomatedUITesting {
         switch processInfo.environment["MOYEOBA_SCENARIO"] {
         case "empty":
           return DemoScenarios.empty
@@ -100,7 +134,7 @@ struct MoyeobaApp: App {
 
   private static func launchClock() -> AppClock {
     #if DEBUG
-      guard ProcessInfo.processInfo.arguments.contains("--ui-testing") else {
+      guard isAutomatedUITesting else {
         return .system()
       }
       return .fixed(MoyeobaTime.testReferenceDate)
@@ -112,7 +146,7 @@ struct MoyeobaApp: App {
   private static func launchColorScheme() -> ColorScheme? {
     #if DEBUG
       let processInfo = ProcessInfo.processInfo
-      guard processInfo.arguments.contains("--ui-testing") else {
+      guard isAutomatedUITesting else {
         return nil
       }
       switch processInfo.environment["MOYEOBA_APPEARANCE"] {
@@ -140,6 +174,73 @@ struct MoyeobaApp: App {
   }
 
   private static func productionStoreURL() -> URL {
+    applicationSupportURL()
+      .appendingPathComponent("Moyeoba", isDirectory: true)
+      .appendingPathComponent("app-snapshot-v1.json", isDirectory: false)
+  }
+
+  private static func persistenceUITestStoreURL() -> URL {
+    #if DEBUG
+      guard
+        let rawStoreID = ProcessInfo.processInfo.environment[
+          "MOYEOBA_STORE_ID"
+        ],
+        let storeID = UUID(uuidString: rawStoreID)
+      else {
+        preconditionFailure(
+          "Persistence UI tests require a UUID MOYEOBA_STORE_ID"
+        )
+      }
+      return applicationSupportURL()
+        .appendingPathComponent("MoyeobaUITests", isDirectory: true)
+        .appendingPathComponent(
+          storeID.uuidString.lowercased(),
+          isDirectory: true
+        )
+        .appendingPathComponent("app-snapshot-v1.json", isDirectory: false)
+    #else
+      preconditionFailure("Persistence UI testing is DEBUG-only")
+    #endif
+  }
+
+  private static func installPersistenceUITestFixtureIfNeeded(
+    at storeURL: URL
+  ) {
+    #if DEBUG
+      let fileManager = FileManager.default
+      guard !fileManager.fileExists(atPath: storeURL.path),
+        let fixture = ProcessInfo.processInfo.environment[
+          "MOYEOBA_STORE_FIXTURE"
+        ]
+      else { return }
+
+      let data: Data
+      switch fixture {
+      case "corrupt":
+        data = Data(#"{"schemaVersion":"invalid"}"#.utf8)
+      case "unsupported":
+        data = Data(#"{"schemaVersion":999}"#.utf8)
+      default:
+        preconditionFailure(
+          "Unknown persistence UI test fixture: \(fixture)"
+        )
+      }
+
+      do {
+        try fileManager.createDirectory(
+          at: storeURL.deletingLastPathComponent(),
+          withIntermediateDirectories: true
+        )
+        try data.write(to: storeURL, options: .withoutOverwriting)
+      } catch {
+        preconditionFailure(
+          "Failed to install persistence UI test fixture: \(error)"
+        )
+      }
+    #endif
+  }
+
+  private static func applicationSupportURL() -> URL {
     guard
       let applicationSupportURL = FileManager.default.urls(
         for: .applicationSupportDirectory,
@@ -148,9 +249,6 @@ struct MoyeobaApp: App {
     else {
       preconditionFailure("Application Support must be available")
     }
-    return
-      applicationSupportURL
-      .appendingPathComponent("Moyeoba", isDirectory: true)
-      .appendingPathComponent("app-snapshot-v1.json", isDirectory: false)
+    return applicationSupportURL
   }
 }

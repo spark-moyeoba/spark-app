@@ -40,6 +40,7 @@
 		000000000000000000000199 /* AppBootstrapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000198 /* AppBootstrapView.swift */; };
 		000000000000000000000200 /* AppleCalendarIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000202 /* AppleCalendarIntegration.swift */; };
 		000000000000000000000201 /* AppleCalendarIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000203 /* AppleCalendarIntegrationTests.swift */; };
+		000000000000000000000204 /* P0_2ReleaseGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000205 /* P0_2ReleaseGateTests.swift */; };
 		000000000000000000000023 /* SchedulingEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000090 /* SchedulingEngine */; };
 /* End PBXBuildFile section */
 
@@ -98,6 +99,7 @@
 		000000000000000000000198 /* AppBootstrapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBootstrapView.swift; sourceTree = "<group>"; };
 		000000000000000000000202 /* AppleCalendarIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendarIntegration.swift; sourceTree = "<group>"; };
 		000000000000000000000203 /* AppleCalendarIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendarIntegrationTests.swift; sourceTree = "<group>"; };
+		000000000000000000000205 /* P0_2ReleaseGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P0_2ReleaseGateTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -189,6 +191,7 @@
 				000000000000000000000192 /* AppPersistenceTests.swift */,
 				000000000000000000000196 /* AppBootstrapTests.swift */,
 				000000000000000000000203 /* AppleCalendarIntegrationTests.swift */,
+				000000000000000000000205 /* P0_2ReleaseGateTests.swift */,
 			);
 			path = MoyeobaTests;
 			sourceTree = "<group>";
@@ -367,6 +370,7 @@
 				000000000000000000000193 /* AppPersistenceTests.swift in Sources */,
 				000000000000000000000197 /* AppBootstrapTests.swift in Sources */,
 				000000000000000000000201 /* AppleCalendarIntegrationTests.swift in Sources */,
+				000000000000000000000204 /* P0_2ReleaseGateTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

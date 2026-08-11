@@ -759,6 +759,75 @@ final class MoyeobaUITests: XCTestCase {
   }
 
   @MainActor
+  func testPersistedScheduleSurvivesRelaunchWithoutSeedMerge() {
+    let storeID = UUID().uuidString.lowercased()
+    let persistedTitle = "영속 UI 일정"
+    let app = launchPersistence(
+      scenario: "empty",
+      storeID: storeID
+    )
+
+    XCTAssertTrue(app.navigationBars["홈"].waitForExistence(timeout: 10))
+    app.tabBars.buttons["일정"].tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["schedule.empty"]
+        .waitForExistence(timeout: 5)
+    )
+    tap(app.buttons["schedule.add"], in: app)
+
+    let titleField = app.textFields["schedule.form.title"]
+    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    titleField.tap()
+    titleField.typeText(persistedTitle)
+    tap(app.buttons["schedule.form.save"], in: app)
+    XCTAssertTrue(
+      app.buttons[persistedTitle].waitForExistence(timeout: 5)
+    )
+    app.terminate()
+
+    let relaunchedApp = launchPersistence(
+      scenario: "standard",
+      storeID: storeID
+    )
+    XCTAssertTrue(
+      relaunchedApp.navigationBars["홈"].waitForExistence(timeout: 10)
+    )
+    relaunchedApp.tabBars.buttons["일정"].tap()
+    XCTAssertTrue(
+      relaunchedApp.buttons[persistedTitle]
+        .waitForExistence(timeout: 5)
+    )
+    assertDoesNotExist(relaunchedApp.buttons["자료구조"])
+
+    relaunchedApp.tabBars.buttons["모임"].tap()
+    XCTAssertTrue(
+      relaunchedApp.descendants(matching: .any)["events.empty"]
+        .waitForExistence(timeout: 5)
+    )
+    assertDoesNotExist(
+      relaunchedApp.descendants(matching: .any)[
+        "events.event.00000000-0000-4000-8000-000000000030"
+      ]
+    )
+  }
+
+  @MainActor
+  func testCorruptPersistenceRequiresResetAndReopensReady() {
+    assertPersistenceRecoveryResetAndRelaunch(
+      fixture: "corrupt",
+      expectedTitle: "저장된 데이터를 열 수 없어요"
+    )
+  }
+
+  @MainActor
+  func testUnsupportedPersistenceRequiresResetAndReopensReady() {
+    assertPersistenceRecoveryResetAndRelaunch(
+      fixture: "unsupported",
+      expectedTitle: "이 버전의 앱에서 지원하지 않는 데이터예요"
+    )
+  }
+
+  @MainActor
   private func launch(
     scenario: String,
     appearance: String? = nil
@@ -775,6 +844,111 @@ final class MoyeobaUITests: XCTestCase {
       app.wait(for: .runningForeground, timeout: 5)
     )
     return app
+  }
+
+  @MainActor
+  private func launchPersistence(
+    scenario: String,
+    storeID: String,
+    fixture: String? = nil
+  ) -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing-persistence"]
+    app.launchEnvironment["MOYEOBA_SCENARIO"] = scenario
+    app.launchEnvironment["MOYEOBA_STORE_ID"] = storeID
+    if let fixture {
+      app.launchEnvironment["MOYEOBA_STORE_FIXTURE"] = fixture
+    }
+    app.launch()
+
+    XCTAssertTrue(
+      app.wait(for: .runningForeground, timeout: 5)
+    )
+    return app
+  }
+
+  @MainActor
+  private func assertPersistenceRecoveryResetAndRelaunch(
+    fixture: String,
+    expectedTitle: String,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    let storeID = UUID().uuidString.lowercased()
+    let app = launchPersistence(
+      scenario: "empty",
+      storeID: storeID,
+      fixture: fixture
+    )
+
+    let recoveryScreen = app.descendants(matching: .any)["recovery.screen"]
+    XCTAssertTrue(
+      recoveryScreen.waitForExistence(timeout: 10),
+      file: file,
+      line: line
+    )
+    XCTAssertTrue(
+      app.staticTexts[expectedTitle].waitForExistence(timeout: 5),
+      file: file,
+      line: line
+    )
+
+    let resetButton = app.buttons["앱 데이터 초기화"].firstMatch
+    XCTAssertTrue(
+      resetButton.waitForExistence(timeout: 5),
+      file: file,
+      line: line
+    )
+    XCTAssertTrue(resetButton.isHittable, file: file, line: line)
+    resetButton.tap()
+    let confirmReset = app.buttons["recovery.reset.confirm"].firstMatch
+    XCTAssertTrue(
+      confirmReset.waitForExistence(timeout: 5),
+      file: file,
+      line: line
+    )
+    confirmReset.tap()
+    XCTAssertTrue(
+      app.navigationBars["홈"].waitForExistence(timeout: 10),
+      file: file,
+      line: line
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)["home.empty"]
+        .waitForExistence(timeout: 5),
+      file: file,
+      line: line
+    )
+    app.terminate()
+
+    let relaunchedApp = launchPersistence(
+      scenario: "standard",
+      storeID: storeID,
+      fixture: fixture
+    )
+    XCTAssertTrue(
+      relaunchedApp.navigationBars["홈"].waitForExistence(timeout: 10),
+      file: file,
+      line: line
+    )
+    assertDoesNotExist(
+      relaunchedApp.descendants(matching: .any)["recovery.screen"],
+      file: file,
+      line: line
+    )
+    XCTAssertTrue(
+      relaunchedApp.descendants(matching: .any)["home.empty"]
+        .waitForExistence(timeout: 5),
+      file: file,
+      line: line
+    )
+    relaunchedApp.tabBars.buttons["모임"].tap()
+    XCTAssertTrue(
+      relaunchedApp.descendants(matching: .any)["events.empty"]
+        .waitForExistence(timeout: 5),
+      file: file,
+      line: line
+    )
   }
 
   @MainActor
@@ -877,11 +1051,10 @@ final class MoyeobaUITests: XCTestCase {
       colorSpace: CGColorSpaceCreateDeviceRGB()
     )
 
-    return (
-      (0.2126 * Double(pixel[0]))
-        + (0.7152 * Double(pixel[1]))
-        + (0.0722 * Double(pixel[2]))
-    ) / 255
+    return
+      ((0.2126 * Double(pixel[0]))
+      + (0.7152 * Double(pixel[1]))
+      + (0.0722 * Double(pixel[2]))) / 255
   }
 
   @MainActor

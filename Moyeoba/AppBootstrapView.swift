@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 struct AppBootstrapRootView: View {
   @Bindable var model: AppBootstrapModel
+  @State private var isConfirmingReset = false
 
   var body: some View {
     content
@@ -15,7 +16,11 @@ struct AppBootstrapRootView: View {
         titleVisibility: .visible
       ) {
         Button("앱 데이터 초기화", role: .destructive) {
-          Task { await model.confirmReset() }
+          isConfirmingReset = true
+          Task {
+            await model.confirmReset()
+            isConfirmingReset = false
+          }
         }
         .accessibilityIdentifier("recovery.reset.confirm")
 
@@ -77,7 +82,7 @@ struct AppBootstrapRootView: View {
     Binding(
       get: { model.isResetConfirmationPresented },
       set: { isPresented in
-        if !isPresented {
+        if !isPresented, !isConfirmingReset {
           model.cancelReset()
         }
       }
