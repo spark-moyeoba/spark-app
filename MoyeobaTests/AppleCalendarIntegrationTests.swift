@@ -729,14 +729,31 @@ private final class SuspendedCalendarSaveEventRepository: EventRepository {
   func joinWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
     throw AppleCalendarTestError.fetchFailed
   }
 
   func leaveWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
+    throw AppleCalendarTestError.fetchFailed
+  }
+
+  func reviewWaitlist(
+    for eventID: UUID,
+    participantID: UUID,
+    decision: WaitlistReviewDecision,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw AppleCalendarTestError.fetchFailed
+  }
+
+  func respondToWaitlistOffer(
+    for eventID: UUID,
+    with response: WaitlistOfferResponse,
+    actingUserID: UUID
+  ) async throws -> WaitlistOfferResponseResult {
     throw AppleCalendarTestError.fetchFailed
   }
 }
