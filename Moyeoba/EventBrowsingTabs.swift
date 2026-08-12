@@ -2260,18 +2260,30 @@ private struct EventCreationRecommendationsView: View {
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier(model.accessibilityID("recommendations"))
     .safeAreaInset(edge: .bottom) {
-      Button {
-        createEvent()
-      } label: {
-        Label(confirmTitle, systemImage: "checkmark.circle.fill")
-          .font(.headline)
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, 4)
+      VStack(spacing: 8) {
+        if showsRescheduleResetNotice {
+          Text("시간을 변경하면 기존 참석 응답과 대기 상태가 초기화돼요.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier(
+              model.accessibilityID("reset-notice")
+            )
+        }
+
+        Button {
+          createEvent()
+        } label: {
+          Label(confirmTitle, systemImage: "checkmark.circle.fill")
+            .font(.headline)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(!canConfirm)
+        .accessibilityIdentifier(model.accessibilityID("confirm"))
       }
-      .buttonStyle(.borderedProminent)
-      .controlSize(.large)
-      .disabled(!canConfirm)
-      .accessibilityIdentifier(model.accessibilityID("confirm"))
       .padding(.horizontal, 16)
       .padding(.vertical, 10)
       .background(.bar)
@@ -2295,6 +2307,13 @@ private struct EventCreationRecommendationsView: View {
     default:
       return false
     }
+  }
+
+  // 새 시간 확정만 attendance/waitlist를 초기화하므로 baseline 유지에는
+  // 표시하지 않는다.
+  private var showsRescheduleResetNotice: Bool {
+    model.isRescheduling && model.selectedCandidate != nil
+      && !model.isBaselineSelected
   }
 
   private var confirmTitle: String {
