@@ -32,6 +32,15 @@
 		000000000000000000000168 /* EventBrowsingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000158 /* EventBrowsingTests.swift */; };
 		000000000000000000000169 /* EventCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000159 /* EventCreation.swift */; };
 		000000000000000000000180 /* EventCreationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000170 /* EventCreationTests.swift */; };
+		000000000000000000000181 /* EventSchedulingScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000171 /* EventSchedulingScope.swift */; };
+		000000000000000000000191 /* AppPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000190 /* AppPersistence.swift */; };
+		000000000000000000000193 /* AppPersistenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000192 /* AppPersistenceTests.swift */; };
+		000000000000000000000195 /* AppBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000194 /* AppBootstrap.swift */; };
+		000000000000000000000197 /* AppBootstrapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000196 /* AppBootstrapTests.swift */; };
+		000000000000000000000199 /* AppBootstrapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000198 /* AppBootstrapView.swift */; };
+		000000000000000000000200 /* AppleCalendarIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000202 /* AppleCalendarIntegration.swift */; };
+		000000000000000000000201 /* AppleCalendarIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000203 /* AppleCalendarIntegrationTests.swift */; };
+		000000000000000000000204 /* P0_2ReleaseGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000205 /* P0_2ReleaseGateTests.swift */; };
 		000000000000000000000023 /* SchedulingEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000090 /* SchedulingEngine */; };
 /* End PBXBuildFile section */
 
@@ -82,6 +91,15 @@
 		000000000000000000000158 /* EventBrowsingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventBrowsingTests.swift; sourceTree = "<group>"; };
 		000000000000000000000159 /* EventCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventCreation.swift; sourceTree = "<group>"; };
 		000000000000000000000170 /* EventCreationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventCreationTests.swift; sourceTree = "<group>"; };
+		000000000000000000000171 /* EventSchedulingScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventSchedulingScope.swift; sourceTree = "<group>"; };
+		000000000000000000000190 /* AppPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPersistence.swift; sourceTree = "<group>"; };
+		000000000000000000000192 /* AppPersistenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPersistenceTests.swift; sourceTree = "<group>"; };
+		000000000000000000000194 /* AppBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBootstrap.swift; sourceTree = "<group>"; };
+		000000000000000000000196 /* AppBootstrapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBootstrapTests.swift; sourceTree = "<group>"; };
+		000000000000000000000198 /* AppBootstrapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBootstrapView.swift; sourceTree = "<group>"; };
+		000000000000000000000202 /* AppleCalendarIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendarIntegration.swift; sourceTree = "<group>"; };
+		000000000000000000000203 /* AppleCalendarIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendarIntegrationTests.swift; sourceTree = "<group>"; };
+		000000000000000000000205 /* P0_2ReleaseGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P0_2ReleaseGateTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -145,6 +163,11 @@
 				000000000000000000000151 /* EventBrowsingTabs.swift */,
 				000000000000000000000157 /* EventDetail.swift */,
 				000000000000000000000159 /* EventCreation.swift */,
+				000000000000000000000171 /* EventSchedulingScope.swift */,
+				000000000000000000000190 /* AppPersistence.swift */,
+				000000000000000000000194 /* AppBootstrap.swift */,
+				000000000000000000000198 /* AppBootstrapView.swift */,
+				000000000000000000000202 /* AppleCalendarIntegration.swift */,
 				000000000000000000000152 /* ScheduleTab.swift */,
 				000000000000000000000155 /* ScheduleEditor.swift */,
 				000000000000000000000153 /* ProfileTab.swift */,
@@ -165,6 +188,10 @@
 				000000000000000000000156 /* ScheduleTabTests.swift */,
 				000000000000000000000158 /* EventBrowsingTests.swift */,
 				000000000000000000000170 /* EventCreationTests.swift */,
+				000000000000000000000192 /* AppPersistenceTests.swift */,
+				000000000000000000000196 /* AppBootstrapTests.swift */,
+				000000000000000000000203 /* AppleCalendarIntegrationTests.swift */,
+				000000000000000000000205 /* P0_2ReleaseGateTests.swift */,
 			);
 			path = MoyeobaTests;
 			sourceTree = "<group>";
@@ -315,6 +342,11 @@
 				000000000000000000000161 /* EventBrowsingTabs.swift in Sources */,
 				000000000000000000000167 /* EventDetail.swift in Sources */,
 				000000000000000000000169 /* EventCreation.swift in Sources */,
+				000000000000000000000181 /* EventSchedulingScope.swift in Sources */,
+				000000000000000000000191 /* AppPersistence.swift in Sources */,
+				000000000000000000000195 /* AppBootstrap.swift in Sources */,
+				000000000000000000000199 /* AppBootstrapView.swift in Sources */,
+				000000000000000000000200 /* AppleCalendarIntegration.swift in Sources */,
 				000000000000000000000162 /* ScheduleTab.swift in Sources */,
 				000000000000000000000165 /* ScheduleEditor.swift in Sources */,
 				000000000000000000000163 /* ProfileTab.swift in Sources */,
@@ -335,6 +367,10 @@
 				000000000000000000000166 /* ScheduleTabTests.swift in Sources */,
 				000000000000000000000168 /* EventBrowsingTests.swift in Sources */,
 				000000000000000000000180 /* EventCreationTests.swift in Sources */,
+				000000000000000000000193 /* AppPersistenceTests.swift in Sources */,
+				000000000000000000000197 /* AppBootstrapTests.swift in Sources */,
+				000000000000000000000201 /* AppleCalendarIntegrationTests.swift in Sources */,
+				000000000000000000000204 /* P0_2ReleaseGateTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -398,6 +434,8 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "가능한 모임 시간을 찾을 때 내 Calendar의 바쁜 시간만 반영합니다.";
+				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "확정한 모임을 Apple Calendar 편집기에 추가합니다.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -428,6 +466,8 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "가능한 모임 시간을 찾을 때 내 Calendar의 바쁜 시간만 반영합니다.";
+				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "확정한 모임을 Apple Calendar 편집기에 추가합니다.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (

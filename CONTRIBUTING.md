@@ -5,7 +5,8 @@ Spark는 프로젝트 및 팀 이름이고, Moyeoba는 iOS 앱의 제품명입�
 상세 기준은 다음 문서가 소유합니다.
 
 - 작업 흐름, review, 파일·폴더 구성, coding agent 규칙: [docs/WORKFLOW.md](docs/WORKFLOW.md)
-- P0.1의 통합 PR 범위와 작업 체크리스트: [docs/P0_1_IMPLEMENTATION_PLAN.md](docs/P0_1_IMPLEMENTATION_PLAN.md)
+- 완료된 P0.1 통합 PR 범위와 작업 체크리스트: [docs/P0_1_IMPLEMENTATION_PLAN.md](docs/P0_1_IMPLEMENTATION_PLAN.md)
+- 현재 P0.2 통합 PR 범위와 완료 기준: [docs/P0_2_IMPLEMENTATION_PLAN.md](docs/P0_2_IMPLEMENTATION_PLAN.md)
 - 제품·architecture·concurrency 결정과 보류 범위: [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md)
 
 ## 기본 작업 흐름
@@ -27,7 +28,7 @@ Issue 번호는 선택 사항입니다. 새로운 기능, domain·architecture �
 
 ### Commit과 PR 단위
 
-P0.1의 세부 책임과 순서는 작업 체크리스트로 유지하되 GitHub PR과 1:1로 대응시키지 않습니다. 새 작업의 기본 계획은 7개의 통합 PR이며, 독립적인 review 가치가 확인되면 6~8개 범위에서 조정할 수 있습니다. 이미 진행한 P0.1의 실제 5개 PR 묶음은 구현 계획의 현황 표를 따르며 숫자를 맞추려고 history를 다시 만들지 않습니다.
+P0.1의 세부 책임과 순서는 완료 기록으로 유지하고, P0.2는 A~G의 7개 통합 PR을 기본 실행 단위로 사용합니다. 작업 항목을 GitHub PR과 기계적으로 1:1 대응시키지 않으며 독립적인 review 가치가 확인될 때만 묶음을 조정합니다. 이미 진행한 P0.1의 실제 5개 PR 묶음은 구현 계획의 현황 표를 따르며 숫자를 맞추려고 history를 다시 만들지 않습니다.
 
 구현 과정은 되돌리거나 검토하기 쉬운 작은 local commit으로 남깁니다. 같은 수직 흐름의 구현과 test가 완료되면 한 번 push하고 하나의 PR을 만듭니다.
 
@@ -38,7 +39,7 @@ P0.1의 세부 책임과 순서는 작업 체크리스트로 유지하되 GitHub
 - 구현과 test를 함께 봐야 의미가 있는 변경
 - 독립적인 review 가치가 작고 같은 파일을 반복 수정하는 변경
 
-독립적으로 build·검증할 수 있는 architecture 변경이나 서로 관련 없는 기능은 별도 PR로 분리합니다. 세부 묶음과 dependency는 [P0.1 구현 계획](docs/P0_1_IMPLEMENTATION_PLAN.md)을 따릅니다.
+독립적으로 build·검증할 수 있는 architecture 변경이나 서로 관련 없는 기능은 별도 PR로 분리합니다. 현재 세부 묶음과 dependency는 [P0.2 구현 계획](docs/P0_2_IMPLEMENTATION_PLAN.md)을 따릅니다.
 
 ## Pull Request
 

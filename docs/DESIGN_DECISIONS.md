@@ -4,6 +4,7 @@
 
 - 작업과 coding agent 규칙: [WORKFLOW.md](WORKFLOW.md)
 - P0.1 통합 PR과 작업 체크리스트: [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md)
+- P0.2 통합 PR과 완료 기준: [P0_2_IMPLEMENTATION_PLAN.md](P0_2_IMPLEMENTATION_PLAN.md)
 - 빠른 참여 규범: [../CONTRIBUTING.md](../CONTRIBUTING.md)
 
 ## 1. 이름과 제품 관계
@@ -61,14 +62,30 @@ Substitute 요청과 대타 기능은 P1입니다.
 
 기본 범위는 다음과 같습니다.
 
-- Local persistence
+- App-owned single `schemaVersion: 1` JSON snapshot local persistence
 - Seed/reset
-- Schema versioning 준비
+- Atomic full-snapshot commit과 typed recovery
+- 당일의 미래 slot을 포함하는 추천 우선 scheduling, 전체 availability와 명시적인 검색 종료 상한
 - Organizer의 Event 수정·취소와 capacity 관리 확장
 - 운영자 승인, 순차 초대, 응답 만료와 자동 승급을 포함한 waitlist 확장
-- Calendar/share와 품질 확장
+- 현재 사용자의 Apple Calendar busy 반영, one-way Calendar export/share와 품질 확장
 
-실제 migration은 persisted schema가 변경되는 시점에 구현합니다. P0.2 시작과 동시에 사용되지 않는 migration 계층을 만들지 않습니다.
+P0.2의 scheduling과 외부 integration은 다음 경계를 지킵니다.
+
+- `candidateRanges`는 날짜별 hard search boundary이고 `latestCandidateEnd`는 모든 range에 적용하는 draft/request-level 종료 상한입니다.
+- Deadline preset은 Seoul 기준 오늘을 day 1로 포함합니다. 계산마다 현재 시각을 다음 30분 경계로 올려 오늘 range에서 과거 slot을 제거하고, 오늘이 비어도 horizon을 자동 연장하지 않습니다.
+- 이른·늦은 시간은 feasible candidate를 제거하지 않는 Seoul local-time ranking preference입니다.
+- `requiredParticipantIDs`는 생성 전 draft에서 확정되고 P0.2의 수정·시간 재조정·취소·waitlist operation으로 바뀌지 않는 Event의 immutable durable state입니다.
+- Event 취소는 active waitlist/offer를 모두 제거하고 `.waitlisted`만 `.pending`으로 정규화하는 atomic lifecycle transition입니다. 취소 중에는 다음 offer를 만들지 않습니다.
+- Production persistence는 Schedule/Event/waitlist를 담은 JSON root 하나만 사용하며 repository별 file이나 별도 durable index를 두지 않습니다.
+- P0.1의 immutable `DemoCatalog`는 P0.2 production에서는 최초 V1 snapshot을 만드는 seed 재료일 뿐이며, 첫 commit 뒤에는 snapshot의 local catalog records가 authoritative합니다.
+- Apple Calendar 입력은 현재 사용자 busy interval source이고 출력은 확정 Event의 사용자 주도 one-way copy입니다.
+- Calendar 원문 metadata, scheduling draft, recommendation과 현재 사용자 availability 예외는 Event schema에 저장하지 않습니다.
+- OCR/masking UI는 P1이지만 개인 일정 원문은 현재 사용자에게만 보이고 scheduling·공유에는 busy interval만 사용한다는 privacy 의미는 P0.2에서 고정합니다.
+
+P0.2의 첫 wire schema는 V1로 고정합니다. 실제 V2가 필요한 persisted schema 변경 시점에만 explicit migration을 구현하며 시작과 동시에 사용되지 않는 migration 계층을 만들지 않습니다.
+
+구체적인 A~G 순서, 포함·제외와 verification은 [P0.2 구현 계획](P0_2_IMPLEMENTATION_PLAN.md)이 소유합니다.
 
 ### P1
 

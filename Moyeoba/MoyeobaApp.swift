@@ -4,33 +4,110 @@ import SwiftUI
 @main
 @MainActor
 struct MoyeobaApp: App {
-  private let environment: AppEnvironment
+  private let testingEnvironment: AppEnvironment?
   private let preferredColorScheme: ColorScheme?
+  @State private var bootstrapModel: AppBootstrapModel?
 
   init() {
     let clock = Self.launchClock()
     preferredColorScheme = Self.launchColorScheme()
-    do {
-      environment = try AppEnvironment.demo(
-        scenario: Self.launchScenario(clock: clock),
-        clock: clock
+    if Self.isInMemoryUITesting {
+      do {
+        testingEnvironment = try AppEnvironment.demo(
+          scenario: Self.launchScenario(clock: clock),
+          appleCalendarBusyProvider: Self.launchAppleCalendarBusyProvider(),
+          clock: clock
+        )
+        _bootstrapModel = State(initialValue: nil)
+      } catch {
+        preconditionFailure(
+          "Failed to create the UI testing environment: \(error)"
+        )
+      }
+    } else {
+      testingEnvironment = nil
+      let storeURL =
+        Self.isPersistenceUITesting
+        ? Self.persistenceUITestStoreURL()
+        : Self.productionStoreURL()
+      if Self.isPersistenceUITesting {
+        Self.installPersistenceUITestFixtureIfNeeded(at: storeURL)
+      }
+      let persistence = AtomicAppSnapshotPersistence(
+        fileURL: storeURL
       )
-    } catch {
-      preconditionFailure("Failed to create the demo environment: \(error)")
+      let model = AppBootstrapModel(
+        persistence: persistence,
+        seedProvider: {
+          let scenario =
+            Self.isPersistenceUITesting
+            ? try Self.launchScenario(clock: clock)
+            : try DemoScenarios.standard(relativeTo: clock.now())
+          return try Self.snapshot(for: scenario)
+        },
+        environmentBuilder: { snapshot in
+          if Self.isPersistenceUITesting {
+            return AppEnvironment.persistent(
+              snapshot: snapshot,
+              persistence: persistence,
+              appleCalendarBusyProvider:
+                DisconnectedAppleCalendarBusyProvider(),
+              clock: clock
+            )
+          }
+          return AppEnvironment.persistent(
+            snapshot: snapshot,
+            persistence: persistence,
+            clock: clock
+          )
+        }
+      )
+      _bootstrapModel = State(initialValue: model)
     }
   }
 
   var body: some Scene {
     WindowGroup {
-      AppShell(environment: environment)
-        .preferredColorScheme(preferredColorScheme)
+      SwiftUI.Group {
+        if let testingEnvironment {
+          AppShell(environment: testingEnvironment)
+        } else if let bootstrapModel {
+          AppBootstrapRootView(model: bootstrapModel)
+        } else {
+          ProgressView("앱을 준비하는 중")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+      }
+      .preferredColorScheme(preferredColorScheme)
     }
   }
 
-  private static func launchScenario(clock: AppClock) -> DemoScenario {
+  private static var isInMemoryUITesting: Bool {
+    #if DEBUG
+      let arguments = ProcessInfo.processInfo.arguments
+      return arguments.contains("--ui-testing")
+        && !arguments.contains("--ui-testing-persistence")
+    #else
+      false
+    #endif
+  }
+
+  private static var isPersistenceUITesting: Bool {
+    #if DEBUG
+      ProcessInfo.processInfo.arguments.contains("--ui-testing-persistence")
+    #else
+      false
+    #endif
+  }
+
+  private static var isAutomatedUITesting: Bool {
+    isInMemoryUITesting || isPersistenceUITesting
+  }
+
+  private static func launchScenario(clock: AppClock) throws -> DemoScenario {
     #if DEBUG
       let processInfo = ProcessInfo.processInfo
-      if processInfo.arguments.contains("--ui-testing") {
+      if isAutomatedUITesting {
         switch processInfo.environment["MOYEOBA_SCENARIO"] {
         case "empty":
           return DemoScenarios.empty
@@ -38,6 +115,12 @@ struct MoyeobaApp: App {
           return DemoScenarios.capacityFull
         case "waitlisted":
           return DemoScenarios.currentUserWaitlisted
+        case "waitlist-management":
+          return DemoScenarios.waitlistManagement
+        case "offered":
+          return DemoScenarios.currentUserOffered
+        case "offer-expired":
+          return DemoScenarios.currentUserOfferExpired
         case "no-candidates":
           return DemoScenarios.noSchedulingCandidates
         default:
@@ -45,12 +128,12 @@ struct MoyeobaApp: App {
         }
       }
     #endif
-    return DemoScenarios.standard(relativeTo: clock.now())
+    return try DemoScenarios.standard(relativeTo: clock.now())
   }
 
   private static func launchClock() -> AppClock {
     #if DEBUG
-      guard ProcessInfo.processInfo.arguments.contains("--ui-testing") else {
+      guard isAutomatedUITesting else {
         return .system()
       }
       return .fixed(MoyeobaTime.testReferenceDate)
@@ -62,7 +145,7 @@ struct MoyeobaApp: App {
   private static func launchColorScheme() -> ColorScheme? {
     #if DEBUG
       let processInfo = ProcessInfo.processInfo
-      guard processInfo.arguments.contains("--ui-testing") else {
+      guard isAutomatedUITesting else {
         return nil
       }
       switch processInfo.environment["MOYEOBA_APPEARANCE"] {
@@ -77,4 +160,133 @@ struct MoyeobaApp: App {
       return nil
     #endif
   }
+
+  private static func launchAppleCalendarBusyProvider()
+    -> any AppleCalendarBusyProviding
+  {
+    #if DEBUG
+      if isAutomatedUITesting,
+        ProcessInfo.processInfo.environment["MOYEOBA_CALENDAR_SOURCE"]
+          == "fetch-failure"
+      {
+        return UITestFailingAppleCalendarBusyProvider()
+      }
+    #endif
+    return DisconnectedAppleCalendarBusyProvider()
+  }
+
+  private static func snapshot(
+    for scenario: DemoScenario
+  ) throws -> AppDomainSnapshot {
+    try AppDomainSnapshot(
+      catalog: scenario.catalog,
+      schedules: scenario.schedules,
+      participantBusyIntervals: scenario.participantBusyIntervals,
+      events: scenario.events
+    )
+  }
+
+  private static func productionStoreURL() -> URL {
+    applicationSupportURL()
+      .appendingPathComponent("Moyeoba", isDirectory: true)
+      .appendingPathComponent("app-snapshot-v1.json", isDirectory: false)
+  }
+
+  private static func persistenceUITestStoreURL() -> URL {
+    #if DEBUG
+      guard
+        let rawStoreID = ProcessInfo.processInfo.environment[
+          "MOYEOBA_STORE_ID"
+        ],
+        let storeID = UUID(uuidString: rawStoreID)
+      else {
+        preconditionFailure(
+          "Persistence UI tests require a UUID MOYEOBA_STORE_ID"
+        )
+      }
+      return applicationSupportURL()
+        .appendingPathComponent("MoyeobaUITests", isDirectory: true)
+        .appendingPathComponent(
+          storeID.uuidString.lowercased(),
+          isDirectory: true
+        )
+        .appendingPathComponent("app-snapshot-v1.json", isDirectory: false)
+    #else
+      preconditionFailure("Persistence UI testing is DEBUG-only")
+    #endif
+  }
+
+  private static func installPersistenceUITestFixtureIfNeeded(
+    at storeURL: URL
+  ) {
+    #if DEBUG
+      let fileManager = FileManager.default
+      guard !fileManager.fileExists(atPath: storeURL.path),
+        let fixture = ProcessInfo.processInfo.environment[
+          "MOYEOBA_STORE_FIXTURE"
+        ]
+      else { return }
+
+      let data: Data
+      switch fixture {
+      case "corrupt":
+        data = Data(#"{"schemaVersion":"invalid"}"#.utf8)
+      case "unsupported":
+        data = Data(#"{"schemaVersion":999}"#.utf8)
+      default:
+        preconditionFailure(
+          "Unknown persistence UI test fixture: \(fixture)"
+        )
+      }
+
+      do {
+        try fileManager.createDirectory(
+          at: storeURL.deletingLastPathComponent(),
+          withIntermediateDirectories: true
+        )
+        try data.write(to: storeURL, options: .withoutOverwriting)
+      } catch {
+        preconditionFailure(
+          "Failed to install persistence UI test fixture: \(error)"
+        )
+      }
+    #endif
+  }
+
+  private static func applicationSupportURL() -> URL {
+    guard
+      let applicationSupportURL = FileManager.default.urls(
+        for: .applicationSupportDirectory,
+        in: .userDomainMask
+      ).first
+    else {
+      preconditionFailure("Application Support must be available")
+    }
+    return applicationSupportURL
+  }
 }
+
+#if DEBUG
+  private enum UITestAppleCalendarError: Error {
+    case fetchFailed
+  }
+
+  @MainActor
+  private final class UITestFailingAppleCalendarBusyProvider:
+    AppleCalendarBusyProviding
+  {
+    func authorizationStatus() -> AppleCalendarAuthorization {
+      .fullAccess
+    }
+
+    func requestFullAccess() async throws -> AppleCalendarAuthorization {
+      .fullAccess
+    }
+
+    func busyIntervals(
+      in queryRanges: [AppleCalendarQueryRange]
+    ) async throws -> [BusyInterval] {
+      throw UITestAppleCalendarError.fetchFailed
+    }
+  }
+#endif

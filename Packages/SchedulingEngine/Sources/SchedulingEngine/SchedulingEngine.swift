@@ -18,22 +18,44 @@ public struct SchedulingEngine: Sendable {
     try validate(request)
 
     guard !request.candidateRanges.isEmpty else {
-      return .noCandidates(reasons: [.noCandidateRanges])
+      return FeasibilityResult(
+        evaluations: [],
+        selectableCandidates: [],
+        noCandidateReasons: [.noCandidateRanges]
+      )
     }
 
     let busyIntervals = normalizedBusyIntervals(
       from: request.availabilities
     )
+    let availabilityOverrides = Dictionary(
+      uniqueKeysWithValues: request.currentUserAvailabilityOverrides?.cells.map {
+        ($0.start, $0.status)
+      } ?? []
+    )
     let duration = TimeInterval(request.durationMinutes) * 60
-    var candidates: [FeasibleCandidate] = []
+    var evaluations: [CandidateEvaluation] = []
+    var selectableCandidates: [FeasibleCandidate] = []
     var noCandidateReasons: Set<NoCandidateReason> = []
     var rejectedForRequiredParticipant = false
 
     for candidateRange in request.candidateRanges {
-      guard candidateRange.interval.end.timeIntervalSince(
+      let originalRangeDuration = candidateRange.interval.end.timeIntervalSince(
         candidateRange.interval.start
-      ) >= duration else {
+      )
+      guard originalRangeDuration >= duration else {
         noCandidateReasons.insert(.candidateRangeTooShort)
+        continue
+      }
+
+      let effectiveEnd = min(
+        candidateRange.interval.end,
+        request.latestCandidateEnd
+      )
+      guard effectiveEnd.timeIntervalSince(candidateRange.interval.start)
+        >= duration
+      else {
+        noCandidateReasons.insert(.searchHorizonTooShort)
         continue
       }
 
@@ -50,7 +72,7 @@ public struct SchedulingEngine: Sendable {
             id: candidateRange.id
           )
         }
-        guard candidateEnd <= candidateRange.interval.end else {
+        guard candidateEnd <= effectiveEnd else {
           break
         }
 
@@ -60,24 +82,31 @@ public struct SchedulingEngine: Sendable {
         )
         let availableParticipantIDs = request.participantIDs.filter {
           participantID in
-          !(busyIntervals[participantID] ?? []).contains {
-            Self.overlaps(interval, $0)
-          }
+          isAvailable(
+            participantID: participantID,
+            during: interval,
+            busyIntervals: busyIntervals[participantID] ?? [],
+            overrideParticipantID:
+              request.currentUserAvailabilityOverrides?.participantID,
+            availabilityOverrides: availabilityOverrides
+          )
         }
         let availableParticipantIDSet = Set(availableParticipantIDs)
+        let unavailableRequiredParticipantIDs = request.requiredParticipantIDs
+          .subtracting(availableParticipantIDSet)
+          .sorted()
+        let evaluation = CandidateEvaluation(
+          interval: interval,
+          sourceRangeID: candidateRange.id,
+          availableParticipantIDs: availableParticipantIDs,
+          unavailableRequiredParticipantIDs: unavailableRequiredParticipantIDs,
+          totalParticipantCount: request.participantIDs.count,
+          requiredParticipantCount: request.requiredParticipantIDs.count
+        )
+        evaluations.append(evaluation)
 
-        if request.requiredParticipantIDs.isSubset(
-          of: availableParticipantIDSet
-        ) {
-          candidates.append(
-            FeasibleCandidate(
-              interval: interval,
-              sourceRangeID: candidateRange.id,
-              availableParticipantIDs: availableParticipantIDs,
-              totalParticipantCount: request.participantIDs.count,
-              requiredParticipantCount: request.requiredParticipantIDs.count
-            )
-          )
+        if let candidate = evaluation.feasibleCandidate {
+          selectableCandidates.append(candidate)
         } else {
           rejectedForRequiredParticipant = true
         }
@@ -98,14 +127,18 @@ public struct SchedulingEngine: Sendable {
       }
     }
 
-    if candidates.isEmpty {
+    if selectableCandidates.isEmpty {
       if rejectedForRequiredParticipant {
         noCandidateReasons.insert(.requiredParticipantUnavailable)
       }
-      return .noCandidates(reasons: noCandidateReasons)
     }
 
-    return .candidates(candidates)
+    return FeasibilityResult(
+      evaluations: evaluations,
+      selectableCandidates: selectableCandidates,
+      noCandidateReasons: selectableCandidates.isEmpty
+        ? noCandidateReasons : []
+    )
   }
 
   private func validate(_ request: FeasibilityRequest) throws {
@@ -115,6 +148,11 @@ public struct SchedulingEngine: Sendable {
       throw SchedulingInputError.invalidDuration(
         minutes: request.durationMinutes
       )
+    }
+
+    guard request.latestCandidateEnd.timeIntervalSinceReferenceDate.isFinite
+    else {
+      throw SchedulingInputError.invalidLatestCandidateEnd
     }
 
     var candidateRangeIDs: Set<String> = []
@@ -183,6 +221,65 @@ public struct SchedulingEngine: Sendable {
         )
       }
     }
+
+    if let overrides = request.currentUserAvailabilityOverrides {
+      guard selectedParticipantIDs.contains(overrides.participantID) else {
+        throw SchedulingInputError.availabilityOverrideParticipantNotSelected(
+          overrides.participantID
+        )
+      }
+      var cellStarts: Set<Date> = []
+      for (index, cell) in overrides.cells.enumerated() {
+        guard cell.start.timeIntervalSinceReferenceDate.isFinite,
+          Self.canAdvanceSlot(from: cell.start)
+        else {
+          throw SchedulingInputError.invalidAvailabilityOverrideCell(
+            index: index
+          )
+        }
+        guard Self.isSlotAligned(cell.start) else {
+          throw SchedulingInputError.unalignedAvailabilityOverrideCell(
+            index: index
+          )
+        }
+        guard cellStarts.insert(cell.start).inserted else {
+          throw SchedulingInputError.duplicateAvailabilityOverrideCell(
+            cell.start
+          )
+        }
+      }
+    }
+  }
+
+  private func isAvailable(
+    participantID: String,
+    during interval: SchedulingInterval,
+    busyIntervals: [SchedulingInterval],
+    overrideParticipantID: String?,
+    availabilityOverrides: [Date: AvailabilityOverrideStatus]
+  ) -> Bool {
+    guard participantID == overrideParticipantID else {
+      return !busyIntervals.contains { Self.overlaps(interval, $0) }
+    }
+
+    var cellStart = interval.start
+    while cellStart < interval.end {
+      let cellEnd = cellStart.addingTimeInterval(Self.slotSeconds)
+      let status = availabilityOverrides[cellStart] ?? .automatic
+      switch status {
+      case .available:
+        break
+      case .unavailable:
+        return false
+      case .automatic:
+        let cell = SchedulingInterval(start: cellStart, end: cellEnd)
+        if busyIntervals.contains(where: { Self.overlaps(cell, $0) }) {
+          return false
+        }
+      }
+      cellStart = cellEnd
+    }
+    return true
   }
 
   private func normalizedBusyIntervals(

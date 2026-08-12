@@ -2,6 +2,15 @@ import SwiftUI
 
 struct ProfileTabRoot: View {
   let catalog: DemoCatalog
+  let onResetRequest: (() -> Void)?
+
+  init(
+    catalog: DemoCatalog,
+    onResetRequest: (() -> Void)? = nil
+  ) {
+    self.catalog = catalog
+    self.onResetRequest = onResetRequest
+  }
 
   var body: some View {
     NavigationStack {
@@ -51,6 +60,19 @@ struct ProfileTabRoot: View {
             ForEach(currentUserGroups) { group in
               Label(group.name, systemImage: "person.3")
             }
+          }
+        }
+
+        if let onResetRequest {
+          Section {
+            Button("앱 데이터 초기화", role: .destructive) {
+              onResetRequest()
+            }
+            .accessibilityIdentifier("profile.reset")
+          } header: {
+            Text("앱 데이터")
+          } footer: {
+            Text("Apple Calendar 일정과 외부 공유 결과는 변경하지 않습니다.")
           }
         }
       }

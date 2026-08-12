@@ -4,6 +4,7 @@
 
 - 공통 작업·파일 구성·agent 규칙: [WORKFLOW.md](WORKFLOW.md)
 - 제품·architecture·domain 결정: [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)
+- 후속 P0.2 실행 계획: [P0_2_IMPLEMENTATION_PLAN.md](P0_2_IMPLEMENTATION_PLAN.md)
 - 기여자가 먼저 읽을 요약: [../CONTRIBUTING.md](../CONTRIBUTING.md)
 - 실행·검증과 현재 제한: [../README.md](../README.md)
 
@@ -303,4 +304,4 @@ P0.1은 파일 수나 PR 개수가 아니라 다음 세 기준으로 판정합�
 
 README에는 앱 재실행 시 data가 초기화되고 reminder가 실제 알림이 아니며 인증, OCR, 자연어·AI, backend, push와 persistence가 구현되지 않았음을 명시합니다.
 
-P0.2의 local persistence, Event 수정·취소와 확장 waitlist, P1의 인증·backend·실제 알림·OCR·AI는 P0.1 완료 조건에 포함하지 않습니다. 완료 과정에서 발견된 결함은 해당 책임의 작은 `fix/` 작업으로 처리하고 전체 gate를 다시 실행합니다.
+[P0.2 계획](P0_2_IMPLEMENTATION_PLAN.md)의 local persistence, Event 수정·취소와 확장 waitlist, P1의 인증·backend·실제 알림·OCR·AI는 P0.1 완료 조건에 포함하지 않습니다. 완료 과정에서 발견된 결함은 해당 책임의 작은 `fix/` 작업으로 처리하고 전체 gate를 다시 실행합니다.

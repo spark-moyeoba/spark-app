@@ -2,12 +2,6 @@ import Foundation
 import Observation
 import SchedulingEngine
 
-struct EventCandidateRangeDraft: Identifiable, Hashable, Sendable {
-  let id: UUID
-  var start: Date
-  var end: Date
-}
-
 enum EventAvoidancePreset: String, CaseIterable, Hashable, Sendable {
   case lunch
   case dinner
@@ -37,7 +31,7 @@ struct EventCreationDraft: Hashable, Sendable {
   var groupID: UUID
   var participantIDs: [UUID]
   var requiredParticipantIDs: Set<UUID>
-  var candidateRanges: [EventCandidateRangeDraft]
+  var schedulingScope: EventSchedulingScope
   var durationMinutes: Int
   var capacity: Int
   var minimumParticipants: Int
@@ -66,6 +60,7 @@ enum EventCreationInputError: Error, Equatable, Sendable {
 
 enum EventCreationFailure: Error, Equatable, Sendable {
   case input(EventCreationInputError)
+  case schedulingScope(EventSchedulingScopeError)
   case scheduling(SchedulingInputError)
   case availabilityUnavailable
   case creationUnavailable
@@ -74,11 +69,17 @@ enum EventCreationFailure: Error, Equatable, Sendable {
 enum EventCreationPhase: Equatable, Sendable {
   case editing
   case calculating
+  case calendarFetchFailed
   case recommendations
   case noCandidates(Set<NoCandidateReason>)
   case saving
   case created(Event)
   case failed(EventCreationFailure)
+}
+
+enum EventSchedulingOperation: Hashable, Sendable {
+  case create
+  case reschedule(Event)
 }
 
 struct EventSchedulingAdapter: Sendable {
@@ -92,7 +93,8 @@ struct EventSchedulingAdapter: Sendable {
     draft: EventCreationDraft,
     catalog: DemoCatalog,
     creatorID: UUID,
-    scheduleSnapshot: ScheduleSnapshot
+    scheduleSnapshot: ScheduleSnapshot,
+    materialization: EventSchedulingMaterialization
   ) throws -> FeasibilityRequest {
     try validateDraft(draft, catalog: catalog, creatorID: creatorID)
     let participantIDs = orderedParticipantIDs(
@@ -100,19 +102,6 @@ struct EventSchedulingAdapter: Sendable {
       catalog: catalog,
       creatorID: creatorID
     )
-
-    let candidateRanges = try draft.candidateRanges.map { range in
-      try validateSeoulInterval(
-        start: range.start,
-        end: range.end,
-        invalidError: .invalidCandidateRange(range.id),
-        crossingError: .candidateRangeCrossesSeoulDate(range.id)
-      )
-      return CandidateRange(
-        id: range.id.uuidString.lowercased(),
-        interval: SchedulingInterval(start: range.start, end: range.end)
-      )
-    }
 
     let availabilities = scheduleSnapshot.participantBusyIntervals.map {
       participantAvailability in
@@ -125,13 +114,18 @@ struct EventSchedulingAdapter: Sendable {
     }
 
     return FeasibilityRequest(
-      candidateRanges: candidateRanges,
+      candidateRanges: materialization.candidateRanges,
+      latestCandidateEnd: draft.schedulingScope.latestCandidateEnd,
       durationMinutes: draft.durationMinutes,
       participantIDs: participantIDs.map(Self.identifier),
       requiredParticipantIDs: Set(
         draft.requiredParticipantIDs.map(Self.identifier)
       ),
-      availabilities: availabilities
+      availabilities: availabilities,
+      currentUserAvailabilityOverrides: ParticipantAvailabilityOverrides(
+        participantID: Self.identifier(creatorID),
+        cells: materialization.availabilityOverrides
+      )
     )
   }
 
@@ -145,7 +139,8 @@ struct EventSchedulingAdapter: Sendable {
 
   func recommendationRequest(
     candidates: [FeasibleCandidate],
-    draft: EventCreationDraft
+    draft: EventCreationDraft,
+    materialization: EventSchedulingMaterialization
   ) -> RecommendationRequest {
     let rankingInputs = candidates.map { candidate in
       CandidateRankingInput(
@@ -155,7 +150,10 @@ struct EventSchedulingAdapter: Sendable {
     }
     return RecommendationRequest(
       candidates: rankingInputs,
-      avoidanceIntervals: avoidanceIntervals(for: draft),
+      avoidanceIntervals: avoidanceIntervals(
+        for: draft,
+        materialization: materialization
+      ),
       timeOrdering: draft.timeOrdering.schedulingValue
     )
   }
@@ -188,7 +186,8 @@ struct EventSchedulingAdapter: Sendable {
         for: draft,
         catalog: catalog,
         creatorID: creatorID
-      )
+      ),
+      requiredParticipantIDs: draft.requiredParticipantIDs
     )
   }
 
@@ -201,10 +200,13 @@ struct EventSchedulingAdapter: Sendable {
   }
 
   func avoidanceIntervals(
-    for draft: EventCreationDraft
+    for draft: EventCreationDraft,
+    materialization: EventSchedulingMaterialization
   ) -> [SchedulingInterval] {
     let days = Set(
-      draft.candidateRanges.map { calendar.startOfDay(for: $0.start) }
+      materialization.candidateRanges.map {
+        calendar.startOfDay(for: $0.interval.start)
+      }
     ).sorted()
 
     return days.flatMap { day in
@@ -294,14 +296,6 @@ struct EventSchedulingAdapter: Sendable {
     guard draft.minimumParticipants <= draft.capacity else {
       throw EventCreationInputError.minimumParticipantsExceedsCapacity
     }
-    for range in draft.candidateRanges {
-      try validateSeoulInterval(
-        start: range.start,
-        end: range.end,
-        invalidError: .invalidCandidateRange(range.id),
-        crossingError: .candidateRangeCrossesSeoulDate(range.id)
-      )
-    }
   }
 
   private func validateSeoulInterval(
@@ -379,51 +373,89 @@ private extension EventAvoidancePreset {
 @Observable
 final class EventCreationModel {
   @ObservationIgnored
+  private let operation: EventSchedulingOperation
+  @ObservationIgnored
   private let catalog: DemoCatalog
   @ObservationIgnored
   private let scheduleRepository: any ScheduleRepository
   @ObservationIgnored
   private let eventRepository: any EventRepository
   @ObservationIgnored
+  private let appleCalendarBusyProvider: any AppleCalendarBusyProviding
+  @ObservationIgnored
   private let engine: SchedulingEngine
   @ObservationIgnored
   private let adapter: EventSchedulingAdapter
   @ObservationIgnored
+  private let scopeMaterializer: EventSchedulingScopeMaterializer
+  @ObservationIgnored
+  private let clock: AppClock
+  @ObservationIgnored
   private var draftRevision = 0
+  @ObservationIgnored
+  private var recommendationClockTask: Task<Void, Never>?
+  @ObservationIgnored
+  private var calendarAuthorizationRevision = 0
+  @ObservationIgnored
+  private var calendarChangedDuringSave = false
 
   private var storedDraft: EventCreationDraft
 
   var draft: EventCreationDraft {
     get { storedDraft }
     set {
-      guard newValue != storedDraft else { return }
+      let canonicalDraft = Self.canonicalDraft(
+        newValue,
+        for: operation
+      )
+      guard canonicalDraft != storedDraft else { return }
       guard phase != .saving, !isCreated else { return }
-      storedDraft = newValue
+      storedDraft = canonicalDraft
       draftRevision += 1
       recommendationResult = nil
+      timelineEvaluations = []
+      evaluationMaterialization = nil
       selectedCandidate = nil
+      isBaselineSelected = false
+      markCalendarResultsStale()
       phase = .editing
     }
   }
 
   private(set) var phase: EventCreationPhase = .editing
   private(set) var recommendationResult: RecommendationResult?
+  private(set) var timelineEvaluations: [CandidateEvaluation] = []
+  private(set) var evaluationMaterialization: EventSchedulingMaterialization?
   private(set) var selectedCandidate: RankedCandidate?
+  private(set) var isBaselineSelected = false
+  private(set) var includesAppleCalendar = false
+  private(set) var appleCalendarSourceState: AppleCalendarSourceState =
+    .notIncluded
 
   init(
     draft: EventCreationDraft,
+    operation: EventSchedulingOperation = .create,
     catalog: DemoCatalog,
     scheduleRepository: any ScheduleRepository,
     eventRepository: any EventRepository,
+    appleCalendarBusyProvider: any AppleCalendarBusyProviding =
+      DisconnectedAppleCalendarBusyProvider(),
     engine: SchedulingEngine = SchedulingEngine(),
-    adapter: EventSchedulingAdapter = EventSchedulingAdapter()
+    adapter: EventSchedulingAdapter = EventSchedulingAdapter(),
+    scopeMaterializer: EventSchedulingScopeMaterializer =
+      EventSchedulingScopeMaterializer(),
+    clock: AppClock = .system()
   ) {
-    storedDraft = draft
+    storedDraft = Self.canonicalDraft(draft, for: operation)
+    self.operation = operation
     self.catalog = catalog
     self.scheduleRepository = scheduleRepository
     self.eventRepository = eventRepository
+    self.appleCalendarBusyProvider = appleCalendarBusyProvider
     self.engine = engine
     self.adapter = adapter
+    self.scopeMaterializer = scopeMaterializer
+    self.clock = clock
   }
 
   var topCandidates: [RankedCandidate] {
@@ -439,13 +471,256 @@ final class EventCreationModel {
     return false
   }
 
+  var isRescheduling: Bool {
+    if case .reschedule = operation { return true }
+    return false
+  }
+
+  var baselineEvent: Event? {
+    guard case .reschedule(let event) = operation else { return nil }
+    return event
+  }
+
+  var isCompleted: Bool { isCreated }
+
+  var isRequestingAppleCalendarAccess: Bool {
+    appleCalendarSourceState == .requestingAccess
+  }
+
+  var accessibilityPrefix: String {
+    isRescheduling ? "event.reschedule" : "event.creation"
+  }
+
+  func accessibilityID(_ component: String) -> String {
+    "\(accessibilityPrefix).\(component)"
+  }
+
+  var isSearchStartDayStale: Bool {
+    let today = scopeMaterializer.calendar.startOfDay(for: clock.now())
+    return draft.schedulingScope.searchStartDay != today
+  }
+
+  var availabilityOverrideCellStarts: [Date] {
+    let materialization = try? scopeMaterializer.materialize(
+      draft.schedulingScope,
+      evaluationNow: clock.now()
+    )
+    return materialization?.candidateRanges.flatMap { range in
+      var starts: [Date] = []
+      var start = range.interval.start
+      while start < range.interval.end,
+        start < draft.schedulingScope.latestCandidateEnd
+      {
+        starts.append(start)
+        start = start.addingTimeInterval(
+          TimeInterval(SchedulingEngine.slotMinutes * 60)
+        )
+      }
+      return starts
+    } ?? []
+  }
+
+  var searchHorizonDays: [Date] {
+    scopeMaterializer.horizonDays(for: draft.schedulingScope)
+  }
+
+  var maximumCustomLatestCandidateEnd: Date {
+    scopeMaterializer.maximumCustomLatestCandidateEnd(
+      searchStartDay: draft.schedulingScope.searchStartDay
+    )
+  }
+
+  func applySearchPreset(_ preset: EventSearchHorizonPreset) {
+    guard phase != .saving, !isCreated else { return }
+    var updatedDraft = draft
+    updatedDraft.schedulingScope = scopeMaterializer.applying(
+      preset: preset,
+      to: updatedDraft.schedulingScope
+    )
+    updatedDraft.schedulingScope = scopeMaterializer.pruningOutOfScopeValues(
+      updatedDraft.schedulingScope,
+      evaluationNow: clock.now()
+    )
+    draft = updatedDraft
+  }
+
+  func setCustomLatestCandidateEnd(_ latestCandidateEnd: Date) {
+    guard phase != .saving, !isCreated else { return }
+    var updatedDraft = draft
+    updatedDraft.schedulingScope.preset = .custom
+    updatedDraft.schedulingScope.latestCandidateEnd = min(
+      max(latestCandidateEnd, updatedDraft.schedulingScope.searchStartDay),
+      maximumCustomLatestCandidateEnd
+    )
+    updatedDraft.schedulingScope = scopeMaterializer.applying(
+      preset: .custom,
+      to: updatedDraft.schedulingScope
+    )
+    updatedDraft.schedulingScope = scopeMaterializer.pruningOutOfScopeValues(
+      updatedDraft.schedulingScope,
+      evaluationNow: clock.now()
+    )
+    draft = updatedDraft
+  }
+
+  func rangeOverride(on day: Date) -> EventCandidateDayOverride? {
+    draft.schedulingScope.rangeOverrides.first(where: { $0.day == day })
+  }
+
+  func setRangeOverride(
+    _ ranges: [EventCandidateRangeDraft]?,
+    on day: Date
+  ) {
+    guard phase != .saving, !isCreated else { return }
+    var updatedDraft = draft
+    updatedDraft.schedulingScope.rangeOverrides.removeAll { $0.day == day }
+    if let ranges {
+      updatedDraft.schedulingScope.rangeOverrides.append(
+        EventCandidateDayOverride(day: day, ranges: ranges)
+      )
+      updatedDraft.schedulingScope.rangeOverrides.sort { $0.day < $1.day }
+    }
+    updatedDraft.schedulingScope = scopeMaterializer.pruningOutOfScopeValues(
+      updatedDraft.schedulingScope,
+      evaluationNow: clock.now()
+    )
+    draft = updatedDraft
+  }
+
+  func continueWithToday() {
+    guard phase != .saving, !isCreated else { return }
+    var updatedDraft = draft
+    updatedDraft.schedulingScope = scopeMaterializer.refreshingForToday(
+      updatedDraft.schedulingScope,
+      now: clock.now()
+    )
+    draft = updatedDraft
+  }
+
+  func availabilityOverrideStatus(
+    at cellStart: Date
+  ) -> EventAvailabilityOverrideStatus {
+    draft.schedulingScope.availabilityOverrides.first(where: {
+      $0.cellStart == cellStart
+    })?.status ?? .automatic
+  }
+
+  func setAvailabilityOverride(
+    _ status: EventAvailabilityOverrideStatus,
+    at cellStart: Date
+  ) {
+    guard phase != .saving, !isCreated else { return }
+    var updatedDraft = draft
+    updatedDraft.schedulingScope.availabilityOverrides.removeAll {
+      $0.cellStart == cellStart
+    }
+    if status != .automatic {
+      updatedDraft.schedulingScope.availabilityOverrides.append(
+        EventAvailabilityOverride(cellStart: cellStart, status: status)
+      )
+      updatedDraft.schedulingScope.availabilityOverrides.sort {
+        $0.cellStart < $1.cellStart
+      }
+    }
+    draft = updatedDraft
+  }
+
+  func setAppleCalendarIncluded(_ isIncluded: Bool) async {
+    guard phase != .saving, !isCreated else { return }
+    calendarAuthorizationRevision += 1
+    let revision = calendarAuthorizationRevision
+    includesAppleCalendar = isIncluded
+    invalidateRecommendationsForCalendarChange()
+
+    guard isIncluded else {
+      appleCalendarSourceState = .notIncluded
+      return
+    }
+
+    var authorization = appleCalendarBusyProvider.authorizationStatus()
+    if authorization == .notDetermined {
+      appleCalendarSourceState = .requestingAccess
+      do {
+        authorization = try await appleCalendarBusyProvider.requestFullAccess()
+      } catch is CancellationError {
+        guard revision == calendarAuthorizationRevision else { return }
+        appleCalendarSourceState = .notIncluded
+        includesAppleCalendar = false
+        return
+      } catch {
+        guard revision == calendarAuthorizationRevision else { return }
+        authorization = appleCalendarBusyProvider.authorizationStatus()
+      }
+    }
+
+    guard revision == calendarAuthorizationRevision,
+      includesAppleCalendar
+    else { return }
+    appleCalendarSourceState = authorization == .fullAccess
+      ? .ready : .unavailable(authorization)
+  }
+
+  func appleCalendarDidChange() {
+    guard includesAppleCalendar, !isCreated else { return }
+    if phase == .saving {
+      calendarChangedDuringSave = true
+      return
+    }
+    let authorization = appleCalendarBusyProvider.authorizationStatus()
+    appleCalendarSourceState = authorization == .fullAccess
+      ? .ready : .unavailable(authorization)
+    invalidateRecommendationsForCalendarChange()
+  }
+
+  func refreshAppleCalendarAuthorization() {
+    guard includesAppleCalendar,
+      appleCalendarSourceState != .requestingAccess,
+      phase != .saving,
+      !isCreated
+    else { return }
+    let authorization = appleCalendarBusyProvider.authorizationStatus()
+    if authorization == .fullAccess {
+      guard case .unavailable = appleCalendarSourceState else { return }
+      appleCalendarSourceState = .ready
+      invalidateRecommendationsForCalendarChange()
+      return
+    }
+    let unavailableState = AppleCalendarSourceState.unavailable(authorization)
+    guard appleCalendarSourceState != unavailableState else { return }
+    appleCalendarSourceState = unavailableState
+    invalidateRecommendationsForCalendarChange()
+  }
+
   func findCandidates() async {
-    guard phase != .calculating, phase != .saving, !isCreated else { return }
+    await findCandidates(usingManualCalendarFallback: false)
+  }
+
+  func retryAppleCalendarFetch() async {
+    guard case .fetchFailed = appleCalendarSourceState else { return }
+    await findCandidates(usingManualCalendarFallback: false)
+  }
+
+  func continueWithoutAppleCalendarAfterFetchFailure() async {
+    guard case .fetchFailed = appleCalendarSourceState else { return }
+    await findCandidates(usingManualCalendarFallback: true)
+  }
+
+  private func findCandidates(
+    usingManualCalendarFallback: Bool
+  ) async {
+    guard phase != .calculating,
+      phase != .saving,
+      !isCreated,
+      !isRequestingAppleCalendarAccess
+    else { return }
 
     let requestedDraft = draft
     let requestedRevision = draftRevision
     recommendationResult = nil
+    timelineEvaluations = []
+    evaluationMaterialization = nil
     selectedCandidate = nil
+    isBaselineSelected = false
     phase = .calculating
 
     do {
@@ -454,28 +729,95 @@ final class EventCreationModel {
         catalog: catalog,
         creatorID: catalog.currentUser.id
       )
-      let snapshot = try await scheduleRepository.snapshot(
+      let evaluationNow = clock.now()
+      guard scopeMaterializer.calendar.startOfDay(for: evaluationNow)
+        == requestedDraft.schedulingScope.searchStartDay
+      else {
+        throw EventSchedulingScopeError.searchStartDayExpired
+      }
+      let materialization = try scopeMaterializer.materialize(
+        requestedDraft.schedulingScope,
+        evaluationNow: evaluationNow
+      )
+      var snapshot = try await scheduleRepository.snapshot(
         includingBusyIntervalsFor: Set(requestedDraft.participantIDs)
       )
       guard requestedRevision == draftRevision else { return }
+      if includesAppleCalendar {
+        let authorization = appleCalendarBusyProvider.authorizationStatus()
+        if authorization == .fullAccess {
+          if usingManualCalendarFallback {
+            appleCalendarSourceState = .fetchFailed(
+              usingManualFallback: true
+            )
+          } else {
+            appleCalendarSourceState = .fetching
+            let queryRanges = AppleCalendarQueryPlanner.queryRanges(
+              for: materialization.candidateRanges.map(\.interval)
+            )
+            do {
+              let calendarBusyIntervals = try await appleCalendarBusyProvider
+                .busyIntervals(in: queryRanges)
+              guard requestedRevision == draftRevision else { return }
+              snapshot = AppleCalendarAvailabilityMerger.merging(
+                calendarBusyIntervals,
+                into: snapshot,
+                currentUserID: catalog.currentUser.id
+              )
+              appleCalendarSourceState = .included
+            } catch is CancellationError {
+              throw CancellationError()
+            } catch AppleCalendarBusyProviderError.authorizationChanged {
+              guard requestedRevision == draftRevision else { return }
+              let currentAuthorization = appleCalendarBusyProvider
+                .authorizationStatus()
+              appleCalendarSourceState = .unavailable(currentAuthorization)
+            } catch {
+              guard requestedRevision == draftRevision else { return }
+              appleCalendarSourceState = .fetchFailed(
+                usingManualFallback: false
+              )
+              phase = .calendarFetchFailed
+              return
+            }
+          }
+        } else {
+          appleCalendarSourceState = .unavailable(authorization)
+        }
+      } else {
+        appleCalendarSourceState = .notIncluded
+      }
       let feasibilityRequest = try adapter.feasibilityRequest(
         draft: requestedDraft,
         catalog: catalog,
         creatorID: catalog.currentUser.id,
-        scheduleSnapshot: snapshot
+        scheduleSnapshot: snapshot,
+        materialization: materialization
       )
       let feasibilityResult = try engine.feasibleCandidates(
         for: feasibilityRequest
       )
       guard requestedRevision == draftRevision else { return }
 
-      switch feasibilityResult {
-      case .noCandidates(let reasons):
-        phase = .noCandidates(reasons)
-      case .candidates(let candidates):
+      guard isCurrent(materialization) else {
+        invalidateRecommendationsForClockChange()
+        return
+      }
+      timelineEvaluations = feasibilityResult.evaluations.filter {
+        !matchesBaseline($0.interval)
+      }
+      evaluationMaterialization = materialization
+
+      let selectableCandidates = feasibilityResult.selectableCandidates.filter {
+        !matchesBaseline($0.interval)
+      }
+      if selectableCandidates.isEmpty {
+        phase = .noCandidates(feasibilityResult.noCandidateReasons)
+      } else {
         let request = adapter.recommendationRequest(
-          candidates: candidates,
-          draft: requestedDraft
+          candidates: selectableCandidates,
+          draft: requestedDraft,
+          materialization: materialization
         )
         recommendationResult = try engine.recommendations(for: request)
         phase = .recommendations
@@ -483,6 +825,9 @@ final class EventCreationModel {
     } catch let error as EventCreationInputError {
       guard requestedRevision == draftRevision else { return }
       phase = .failed(.input(error))
+    } catch let error as EventSchedulingScopeError {
+      guard requestedRevision == draftRevision else { return }
+      phase = .failed(.schedulingScope(error))
     } catch let error as SchedulingInputError {
       guard requestedRevision == draftRevision else { return }
       phase = .failed(.scheduling(error))
@@ -501,56 +846,128 @@ final class EventCreationModel {
     else {
       return
     }
+    isBaselineSelected = false
     selectedCandidate = candidate
+  }
+
+  func selectBaseline() {
+    guard baselineEvent != nil else { return }
+    switch phase {
+    case .calendarFetchFailed, .recommendations, .noCandidates,
+      .failed(.creationUnavailable):
+      selectedCandidate = nil
+      isBaselineSelected = true
+    default:
+      return
+    }
+  }
+
+  /// Completes a reschedule by retaining the existing interval without
+  /// crossing an asynchronous boundary where clock invalidation could race.
+  @discardableResult
+  func keepBaseline() -> Event? {
+    guard let baselineEvent, canSaveBaseline else { return nil }
+    cancelRecommendationClockCheck()
+    selectedCandidate = nil
+    isBaselineSelected = true
+    phase = .created(baselineEvent)
+    return baselineEvent
+  }
+
+  func selectEvaluation(_ evaluation: CandidateEvaluation) {
+    guard evaluation.isSelectable,
+      let candidate = allCandidates.first(where: {
+        $0.candidate.interval == evaluation.interval
+          && $0.candidate.sourceRangeID == evaluation.sourceRangeID
+      })
+    else { return }
+    selectCandidate(candidate)
   }
 
   func returnToEditing() {
     guard phase != .saving, !isCreated else { return }
     draftRevision += 1
     recommendationResult = nil
+    timelineEvaluations = []
+    evaluationMaterialization = nil
     selectedCandidate = nil
+    isBaselineSelected = false
+    markCalendarResultsStale()
     phase = .editing
   }
 
   @discardableResult
   func createSelectedEvent() async -> Event? {
+    await saveSelectedEvent()
+  }
+
+  @discardableResult
+  func saveSelectedEvent() async -> Event? {
+    if isBaselineSelected {
+      return keepBaseline()
+    }
+
     guard canCreateFromCurrentRecommendations,
       let selectedCandidate,
       allCandidates.contains(selectedCandidate)
-    else {
-      return nil
-    }
+    else { return nil }
     guard !Task.isCancelled else { return nil }
-
-    let input: EventCreationInput
-    do {
-      input = try adapter.eventInput(
-        draft: draft,
-        catalog: catalog,
-        creatorID: catalog.currentUser.id,
-        candidate: selectedCandidate
-      )
-    } catch let error as EventCreationInputError {
-      phase = .failed(.input(error))
-      return nil
-    } catch {
-      phase = .failed(.creationUnavailable)
+    guard let evaluationMaterialization,
+      isCurrent(evaluationMaterialization),
+      selectedCandidate.candidate.interval.start
+        >= scopeMaterializer.ceilTo30Minutes(clock.now())
+    else {
+      invalidateRecommendationsForClockChange()
       return nil
     }
 
+    cancelRecommendationClockCheck()
+    calendarChangedDuringSave = false
     phase = .saving
     do {
-      let event = try await eventRepository.create(
-        input,
-        actingUserID: catalog.currentUser.id
-      )
+      let event: Event
+      switch operation {
+      case .create:
+        let input = try adapter.eventInput(
+          draft: draft,
+          catalog: catalog,
+          creatorID: catalog.currentUser.id,
+          candidate: selectedCandidate
+        )
+        event = try await eventRepository.create(
+          input,
+          actingUserID: catalog.currentUser.id
+        )
+      case .reschedule(let existingEvent):
+        try adapter.validateDraft(
+          draft,
+          catalog: catalog,
+          creatorID: catalog.currentUser.id
+        )
+        try adapter.validateSelectedCandidate(selectedCandidate)
+        event = try await eventRepository.reschedule(
+          eventID: existingEvent.id,
+          to: EventRescheduleInput(
+            start: selectedCandidate.candidate.interval.start,
+            end: selectedCandidate.candidate.interval.end
+          ),
+          actingUserID: catalog.currentUser.id
+        )
+      }
+      calendarChangedDuringSave = false
       phase = .created(event)
       return event
+    } catch let error as EventCreationInputError {
+      phase = .failed(.input(error))
+      resumeRecommendationClockCheckAfterSaveFailure()
+      return nil
     } catch is CancellationError {
       phase = .failed(.creationUnavailable)
+      resumeRecommendationClockCheckAfterSaveFailure()
       return nil
     } catch {
       phase = .failed(.creationUnavailable)
+      resumeRecommendationClockCheckAfterSaveFailure()
       return nil
     }
   }
@@ -564,30 +981,161 @@ final class EventCreationModel {
     }
   }
 
+  private var canSaveBaseline: Bool {
+    switch phase {
+    case .calendarFetchFailed, .recommendations, .noCandidates,
+      .failed(.creationUnavailable):
+      return true
+    default:
+      return false
+    }
+  }
+
+  private func matchesBaseline(_ interval: SchedulingInterval) -> Bool {
+    guard let baselineEvent else { return false }
+    return interval.start == baselineEvent.start && interval.end == baselineEvent.end
+  }
+
+  private static func canonicalDraft(
+    _ draft: EventCreationDraft,
+    for operation: EventSchedulingOperation
+  ) -> EventCreationDraft {
+    guard case .reschedule(let event) = operation else { return draft }
+    var canonicalDraft = draft
+    canonicalDraft.title = event.title
+    canonicalDraft.groupID = event.groupID
+    canonicalDraft.participantIDs = event.participants.map(\.userID)
+    canonicalDraft.requiredParticipantIDs = event.requiredParticipantIDs
+    canonicalDraft.capacity = event.capacity
+    return canonicalDraft
+  }
+
+  func recommendationScreenDidAppear() {
+    refreshClockState()
+    scheduleRecommendationClockCheck()
+  }
+
+  func recommendationScreenDidDisappear() {
+    recommendationClockTask?.cancel()
+    recommendationClockTask = nil
+  }
+
+  func refreshClockState() {
+    guard phase != .saving, !isCreated else { return }
+    guard let evaluationMaterialization else { return }
+    guard isCurrent(evaluationMaterialization) else {
+      invalidateRecommendationsForClockChange()
+      return
+    }
+  }
+
+  private func isCurrent(
+    _ materialization: EventSchedulingMaterialization
+  ) -> Bool {
+    let now = clock.now()
+    return scopeMaterializer.calendar.startOfDay(for: now)
+        == scopeMaterializer.calendar.startOfDay(
+          for: materialization.evaluationNow
+        )
+      && scopeMaterializer.ceilTo30Minutes(now) == materialization.notBefore
+  }
+
+  private func invalidateRecommendationsForClockChange() {
+    guard phase != .saving, !isCreated else { return }
+    cancelRecommendationClockCheck()
+    draftRevision += 1
+    recommendationResult = nil
+    timelineEvaluations = []
+    evaluationMaterialization = nil
+    selectedCandidate = nil
+    isBaselineSelected = false
+    phase = .editing
+  }
+
+  private func invalidateRecommendationsForCalendarChange() {
+    guard phase != .saving, !isCreated else { return }
+    cancelRecommendationClockCheck()
+    draftRevision += 1
+    recommendationResult = nil
+    timelineEvaluations = []
+    evaluationMaterialization = nil
+    selectedCandidate = nil
+    isBaselineSelected = false
+    phase = .editing
+  }
+
+  private func markCalendarResultsStale() {
+    guard includesAppleCalendar else { return }
+    switch appleCalendarSourceState {
+    case .included, .fetching:
+      appleCalendarSourceState = .ready
+    case .notIncluded, .requestingAccess, .ready, .unavailable, .fetchFailed:
+      break
+    }
+  }
+
+  private func cancelRecommendationClockCheck() {
+    recommendationClockTask?.cancel()
+    recommendationClockTask = nil
+  }
+
+  private func resumeRecommendationClockCheckAfterSaveFailure() {
+    if calendarChangedDuringSave {
+      calendarChangedDuringSave = false
+      let authorization = appleCalendarBusyProvider.authorizationStatus()
+      appleCalendarSourceState = authorization == .fullAccess
+        ? .ready : .unavailable(authorization)
+      invalidateRecommendationsForCalendarChange()
+      return
+    }
+    refreshClockState()
+    guard evaluationMaterialization != nil, phase != .editing else { return }
+    scheduleRecommendationClockCheck()
+  }
+
+  private func scheduleRecommendationClockCheck() {
+    recommendationClockTask?.cancel()
+    guard evaluationMaterialization != nil else { return }
+    let now = clock.now()
+    let currentBoundary = scopeMaterializer.ceilTo30Minutes(now)
+    let nextSlotBoundary: Date
+    if currentBoundary > now {
+      nextSlotBoundary = currentBoundary
+    } else {
+      nextSlotBoundary = currentBoundary.addingTimeInterval(
+        TimeInterval(SchedulingEngine.slotMinutes * 60)
+      )
+    }
+    let today = scopeMaterializer.calendar.startOfDay(for: now)
+    guard let nextMidnight = scopeMaterializer.calendar.date(
+      byAdding: .day,
+      value: 1,
+      to: today
+    ) else { return }
+    let wakeDate = min(nextSlotBoundary, nextMidnight)
+    let clock = clock
+    recommendationClockTask = Task { [weak self] in
+      do {
+        try await clock.sleep(until: wakeDate)
+      } catch {
+        return
+      }
+      guard !Task.isCancelled else { return }
+      self?.refreshClockState()
+    }
+  }
+
   static func defaultDraft(
     catalog: DemoCatalog,
     clock: AppClock = .system(),
-    rangeID: UUID = UUID()
+    rangeID _: UUID = UUID()
   ) -> EventCreationDraft {
-    let calendar = MoyeobaTime.seoulCalendar()
-    let today = calendar.startOfDay(for: clock.now())
-    guard let nextDay = calendar.date(byAdding: .day, value: 1, to: today),
-      let start = calendar.date(
-        bySettingHour: 9,
-        minute: 0,
-        second: 0,
-        of: nextDay
-      ),
-      let end = calendar.date(
-        bySettingHour: 18,
-        minute: 0,
-        second: 0,
-        of: nextDay
-      ),
-      let group = catalog.groups.first
-    else {
+    guard let group = catalog.groups.first else {
       preconditionFailure("The demo catalog must provide an initial event range")
     }
+    let schedulingScope = EventSchedulingScopeMaterializer().defaultScope(
+      capturedNow: clock.now()
+    )
     let participantIDs = group.memberIDs
     let capacity = max(1, participantIDs.count)
     return EventCreationDraft(
@@ -595,12 +1143,36 @@ final class EventCreationModel {
       groupID: group.id,
       participantIDs: participantIDs,
       requiredParticipantIDs: [catalog.currentUser.id],
-      candidateRanges: [
-        EventCandidateRangeDraft(id: rangeID, start: start, end: end),
-      ],
+      schedulingScope: schedulingScope,
       durationMinutes: 60,
       capacity: capacity,
       minimumParticipants: min(2, capacity),
+      avoidancePresets: [],
+      timeOrdering: .standard
+    )
+  }
+
+  static func rescheduleDraft(
+    for event: Event,
+    catalog: DemoCatalog,
+    clock: AppClock = .system()
+  ) -> EventCreationDraft {
+    let participantIDs = event.participants.map(\.userID)
+    let durationMinutes = max(
+      SchedulingEngine.slotMinutes,
+      Int(event.end.timeIntervalSince(event.start) / 60)
+    )
+    return EventCreationDraft(
+      title: event.title,
+      groupID: event.groupID,
+      participantIDs: participantIDs,
+      requiredParticipantIDs: event.requiredParticipantIDs,
+      schedulingScope: EventSchedulingScopeMaterializer().defaultScope(
+        capturedNow: clock.now()
+      ),
+      durationMinutes: durationMinutes,
+      capacity: event.capacity,
+      minimumParticipants: min(2, min(participantIDs.count, event.capacity)),
       avoidancePresets: [],
       timeOrdering: .standard
     )

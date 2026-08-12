@@ -1,7 +1,8 @@
 import Foundation
 
 enum MoyeobaTime {
-  static func seoulCalendar() -> Calendar {
+  // Calendar는 값 타입이라 호출자가 mutate해도 캐시가 오염되지 않는다.
+  private static let seoulCalendarValue: Calendar = {
     var calendar = Calendar(identifier: .gregorian)
     guard let timeZone = TimeZone(identifier: "Asia/Seoul") else {
       preconditionFailure("Asia/Seoul must be available")
@@ -10,6 +11,10 @@ enum MoyeobaTime {
     calendar.firstWeekday = 2
     calendar.minimumDaysInFirstWeek = 4
     return calendar
+  }()
+
+  static func seoulCalendar() -> Calendar {
+    seoulCalendarValue
   }
 
   static let testReferenceDate: Date = {
@@ -30,28 +35,43 @@ enum MoyeobaTime {
 }
 
 struct AppClock: Sendable {
-  private enum Storage: Sendable {
-    case system
-    case fixed(Date)
-  }
-
-  private let storage: Storage
+  private let nowValue: @Sendable () -> Date
+  private let sleepUntilValue: @Sendable (Date) async throws -> Void
 
   static func system() -> AppClock {
-    AppClock(storage: .system)
+    AppClock(
+      nowValue: { Date() },
+      sleepUntilValue: { deadline in
+        let nanoseconds = UInt64(
+          max(0, deadline.timeIntervalSinceNow) * 1_000_000_000
+        )
+        try await Task.sleep(nanoseconds: nanoseconds)
+      }
+    )
   }
 
   static func fixed(_ date: Date) -> AppClock {
-    AppClock(storage: .fixed(date))
+    AppClock(
+      nowValue: { date },
+      sleepUntilValue: { _ in
+        try await Task.sleep(nanoseconds: .max)
+      }
+    )
+  }
+
+  static func custom(
+    now: @escaping @Sendable () -> Date,
+    sleepUntil: @escaping @Sendable (Date) async throws -> Void
+  ) -> AppClock {
+    AppClock(nowValue: now, sleepUntilValue: sleepUntil)
   }
 
   func now() -> Date {
-    switch storage {
-    case .system:
-      Date()
-    case let .fixed(date):
-      date
-    }
+    nowValue()
+  }
+
+  func sleep(until deadline: Date) async throws {
+    try await sleepUntilValue(deadline)
   }
 }
 

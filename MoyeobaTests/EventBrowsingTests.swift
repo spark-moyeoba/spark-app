@@ -136,6 +136,87 @@ final class EventBrowsingTests: XCTestCase {
   }
 
   @MainActor
+  func testRefreshTodayAdvancesTodayAndPreservesExplicitSelection() {
+    let manualClock = ManualBrowsingTestClock(
+      date(year: 2026, month: 3, day: 2, hour: 9)
+    )
+    let repository = BrowsingEventRepositorySpy(responses: [])
+    let model = HomeTabModel(
+      eventRepository: repository,
+      clock: manualClock.clock
+    )
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-02")
+
+    model.refreshToday()
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-02")
+    XCTAssertEqual(
+      MoyeobaDateText.dateIdentifier(model.selectedDate),
+      "2026-03-02"
+    )
+
+    manualClock.set(date(year: 2026, month: 3, day: 3, hour: 0, minute: 5))
+    model.refreshToday()
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-03")
+    XCTAssertEqual(
+      MoyeobaDateText.dateIdentifier(model.selectedDate),
+      "2026-03-03"
+    )
+
+    model.selectDate(date(year: 2026, month: 3, day: 6, hour: 0))
+    manualClock.set(date(year: 2026, month: 3, day: 4, hour: 0, minute: 5))
+    model.refreshToday()
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-04")
+    XCTAssertEqual(
+      MoyeobaDateText.dateIdentifier(model.selectedDate),
+      "2026-03-06"
+    )
+  }
+
+  @MainActor
+  func testMidnightLoopRefiresAcrossConsecutiveSeoulMidnights() async throws {
+    let manualClock = ManualBrowsingTestClock(
+      date(year: 2026, month: 3, day: 2, hour: 23, minute: 59)
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [
+        .success(EventSnapshot(events: [])),
+        .success(EventSnapshot(events: [])),
+      ]
+    )
+    let model = HomeTabModel(
+      eventRepository: repository,
+      clock: manualClock.clock
+    )
+    let loop = Task { @MainActor in
+      await model.runMidnightRefreshLoop()
+    }
+
+    await manualClock.waitUntilSleeping()
+    manualClock.set(date(year: 2026, month: 3, day: 3, hour: 0))
+    await manualClock.waitUntilSleeping()
+
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-03")
+    XCTAssertEqual(
+      MoyeobaDateText.dateIdentifier(model.selectedDate),
+      "2026-03-03"
+    )
+    XCTAssertEqual(repository.snapshotCallCount, 1)
+
+    manualClock.set(date(year: 2026, month: 3, day: 4, hour: 0))
+    await manualClock.waitUntilSleeping()
+
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-04")
+    XCTAssertEqual(repository.snapshotCallCount, 2)
+
+    loop.cancel()
+    manualClock.set(date(year: 2026, month: 3, day: 5, hour: 0))
+    await loop.value
+
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-04")
+    XCTAssertEqual(repository.snapshotCallCount, 2)
+  }
+
+  @MainActor
   func testUpcomingEventsExcludeStartedEventsAndUseStableOrder()
     async throws
   {
@@ -250,11 +331,13 @@ final class EventBrowsingTests: XCTestCase {
       id: original.id,
       groupID: original.groupID,
       creatorID: original.creatorID,
+      lifecycle: original.lifecycle,
       title: "업데이트된 모임",
       start: original.start,
       end: original.end,
       capacity: original.capacity,
       participants: original.participants,
+      requiredParticipantIDs: original.requiredParticipantIDs,
       waitlist: original.waitlist
     )
     let repository = BrowsingEventRepositorySpy(
@@ -417,7 +500,10 @@ final class EventBrowsingTests: XCTestCase {
     let catalog = scenario.catalog
     let currentUserID = catalog.currentUser.id
     let event = try XCTUnwrap(scenario.events.first)
-    let environment = try AppEnvironment.demo(scenario: scenario)
+    let environment = try AppEnvironment.demo(
+      scenario: scenario,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
     var eventChangeNotificationCount = 0
     let model = EventDetailModel(
       eventID: event.id,
@@ -443,7 +529,12 @@ final class EventBrowsingTests: XCTestCase {
     XCTAssertEqual(model.currentAttendanceStatus, .waitlisted)
     XCTAssertEqual(
       model.currentEvent?.waitlist,
-      [WaitlistEntry(participantID: currentUserID)]
+      [
+        WaitlistEntry(
+          participantID: currentUserID,
+          requestedAt: MoyeobaTime.testReferenceDate
+        ),
+      ]
     )
     XCTAssertNil(model.actionNotice)
     XCTAssertEqual(eventChangeNotificationCount, 2)
@@ -494,6 +585,140 @@ final class EventBrowsingTests: XCTestCase {
   }
 
   @MainActor
+  func testCreatorReviewsWaitlistAndAppliesReturnedEvent() async throws {
+    let scenario = DemoScenarios.waitlistManagement
+    let catalog = scenario.catalog
+    let currentUserID = catalog.currentUser.id
+    let event = try XCTUnwrap(scenario.events.first)
+    let entry = try XCTUnwrap(event.waitlist.first)
+    let approved = try Event(
+      id: event.id,
+      groupID: event.groupID,
+      creatorID: event.creatorID,
+      lifecycle: event.lifecycle,
+      title: event.title,
+      start: event.start,
+      end: event.end,
+      capacity: event.capacity,
+      participants: event.participants,
+      requiredParticipantIDs: event.requiredParticipantIDs,
+      waitlist: event.waitlist.map { candidate in
+        guard candidate.participantID == entry.participantID else {
+          return candidate
+        }
+        return WaitlistEntry(
+          participantID: candidate.participantID,
+          requestedAt: candidate.requestedAt,
+          status: .approved
+        )
+      }
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [event]))],
+      reviewWaitlistResults: [.success(approved)]
+    )
+    var changeCount = 0
+    let model = EventDetailModel(
+      eventID: event.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate),
+      onEventChanged: { changeCount += 1 }
+    )
+
+    await model.reload()
+    await model.reviewWaitlist(
+      participantID: entry.participantID,
+      decision: .approve
+    )
+
+    XCTAssertEqual(model.currentEvent, approved)
+    XCTAssertEqual(model.mutationState, .idle)
+    XCTAssertNil(model.actionNotice)
+    XCTAssertEqual(changeCount, 1)
+    XCTAssertEqual(
+      repository.reviewWaitlistCalls,
+      [
+        DetailWaitlistReviewCall(
+          eventID: event.id,
+          participantID: entry.participantID,
+          decision: .approve,
+          actingUserID: currentUserID
+        ),
+      ]
+    )
+  }
+
+  @MainActor
+  func testParticipantRespondsToOfferAndAppliesTypedOutcome() async throws {
+    let scenario = DemoScenarios.currentUserOffered
+    let catalog = scenario.catalog
+    let currentUserID = catalog.currentUser.id
+    let event = try XCTUnwrap(scenario.events.first)
+    let acceptedEvent = try Event(
+      id: event.id,
+      groupID: event.groupID,
+      creatorID: event.creatorID,
+      lifecycle: event.lifecycle,
+      title: event.title,
+      start: event.start,
+      end: event.end,
+      capacity: event.capacity,
+      participants: event.participants.map { participant in
+        guard participant.userID == currentUserID else { return participant }
+        return EventParticipant(
+          userID: participant.userID,
+          status: .attending
+        )
+      },
+      requiredParticipantIDs: event.requiredParticipantIDs,
+      waitlist: event.waitlist.filter {
+        $0.participantID != currentUserID
+      }
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [event]))],
+      waitlistOfferResults: [
+        .success(
+          WaitlistOfferResponseResult(
+            resolution: .accepted,
+            event: acceptedEvent
+          )
+        ),
+      ]
+    )
+    var changeCount = 0
+    let model = EventDetailModel(
+      eventID: event.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository,
+      onEventChanged: { changeCount += 1 }
+    )
+
+    await model.reload()
+    await model.respondToWaitlistOffer(with: .accept)
+
+    XCTAssertEqual(model.currentEvent, acceptedEvent)
+    XCTAssertEqual(model.currentAttendanceStatus, .attending)
+    XCTAssertNil(model.currentWaitlistEntry)
+    XCTAssertEqual(model.mutationState, .idle)
+    XCTAssertNil(model.actionNotice)
+    XCTAssertEqual(changeCount, 1)
+    XCTAssertEqual(
+      repository.waitlistOfferCalls,
+      [
+        DetailWaitlistOfferCall(
+          eventID: event.id,
+          response: .accept,
+          actingUserID: currentUserID
+        ),
+      ]
+    )
+  }
+
+  @MainActor
   func testDetailMutationFailurePreservesLoadedEventAndRecordsRequest()
     async throws
   {
@@ -530,6 +755,196 @@ final class EventBrowsingTests: XCTestCase {
         ),
       ]
     )
+  }
+
+  @MainActor
+  func testCreatorUpdatesDetailsThenCancelsFromDetail() async throws {
+    let catalog = DemoCatalog.standard
+    let currentUserID = catalog.currentUser.id
+    let original = try XCTUnwrap(DemoScenarios.standard.events.first)
+    let updated = try Event(
+      id: original.id,
+      groupID: original.groupID,
+      creatorID: original.creatorID,
+      lifecycle: original.lifecycle,
+      title: "수정된 모임",
+      start: original.start,
+      end: original.end,
+      capacity: original.capacity + 1,
+      participants: original.participants,
+      requiredParticipantIDs: original.requiredParticipantIDs,
+      waitlist: original.waitlist
+    )
+    let cancelled = try Event(
+      id: updated.id,
+      groupID: updated.groupID,
+      creatorID: updated.creatorID,
+      lifecycle: .cancelled,
+      title: updated.title,
+      start: updated.start,
+      end: updated.end,
+      capacity: updated.capacity,
+      participants: updated.participants,
+      requiredParticipantIDs: updated.requiredParticipantIDs
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [original]))],
+      updateDetailsResults: [.success(updated)],
+      cancelResults: [.success(cancelled)]
+    )
+    var changeCount = 0
+    let model = EventDetailModel(
+      eventID: original.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate),
+      onEventChanged: { changeCount += 1 }
+    )
+
+    await model.reload()
+    XCTAssertTrue(model.canManageEvent)
+
+    let didUpdate = await model.updateDetails(
+      title: updated.title,
+      capacity: updated.capacity
+    )
+    XCTAssertTrue(didUpdate)
+    XCTAssertEqual(model.currentEvent, updated)
+    XCTAssertEqual(
+      repository.updateDetailsCalls,
+      [
+        DetailUpdateCall(
+          eventID: original.id,
+          input: EventDetailsUpdateInput(
+            title: updated.title,
+            capacity: updated.capacity
+          ),
+          actingUserID: currentUserID
+        ),
+      ]
+    )
+
+    let didCancel = await model.cancelEvent()
+    XCTAssertTrue(didCancel)
+    XCTAssertEqual(model.currentEvent, cancelled)
+    XCTAssertFalse(model.canManageEvent)
+    XCTAssertFalse(model.canJoinWaitlist)
+    XCTAssertFalse(model.hasPendingReminderTargets)
+    XCTAssertEqual(
+      repository.cancelCalls,
+      [DetailActorCall(eventID: original.id, actingUserID: currentUserID)]
+    )
+    XCTAssertEqual(repository.mutationCallCount, 2)
+    XCTAssertEqual(changeCount, 2)
+  }
+
+  @MainActor
+  func testExternalRescheduleClearsStaleDetailFeedback() async throws {
+    let catalog = DemoCatalog.standard
+    let currentUserID = catalog.currentUser.id
+    let original = try XCTUnwrap(DemoScenarios.standard.events.first)
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [original]))],
+      respondResults: [.failure(EventBrowsingTestError.loadFailed)]
+    )
+    var changeCount = 0
+    let model = EventDetailModel(
+      eventID: original.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository,
+      onEventChanged: { changeCount += 1 }
+    )
+
+    await model.reload()
+    await model.respond(with: .declined)
+    XCTAssertEqual(model.actionNotice, .actionFailed)
+    model.beginReminder()
+    XCTAssertNotNil(model.reminderFlow)
+
+    let rescheduled = try Event(
+      id: original.id,
+      groupID: original.groupID,
+      creatorID: original.creatorID,
+      lifecycle: original.lifecycle,
+      title: original.title,
+      start: original.start.addingTimeInterval(3_600),
+      end: original.end.addingTimeInterval(3_600),
+      capacity: original.capacity,
+      participants: original.participants.map {
+        EventParticipant(
+          userID: $0.userID,
+          status: $0.userID == original.creatorID ? .attending : .pending
+        )
+      },
+      requiredParticipantIDs: original.requiredParticipantIDs
+    )
+
+    model.applyExternalMutation(rescheduled)
+
+    XCTAssertEqual(model.currentEvent, rescheduled)
+    XCTAssertNil(model.actionNotice)
+    XCTAssertNil(model.reminderFlow)
+    XCTAssertEqual(changeCount, 2)
+  }
+
+  @MainActor
+  func testCancelledDetailBlocksAllParticipantAndOrganizerCommands()
+    async throws
+  {
+    let catalog = DemoCatalog.standard
+    let currentUserID = catalog.currentUser.id
+    let active = try XCTUnwrap(DemoScenarios.standard.events.first)
+    let cancelled = try Event(
+      id: active.id,
+      groupID: active.groupID,
+      creatorID: active.creatorID,
+      lifecycle: .cancelled,
+      title: active.title,
+      start: active.start,
+      end: active.end,
+      capacity: active.capacity,
+      participants: active.participants,
+      requiredParticipantIDs: active.requiredParticipantIDs
+    )
+    let otherParticipantID = try XCTUnwrap(
+      cancelled.participants.first(where: {
+        $0.userID != currentUserID
+      })?.userID
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [cancelled]))]
+    )
+    let model = EventDetailModel(
+      eventID: cancelled.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
+
+    await model.reload()
+    await model.respond(with: .declined)
+    await model.joinWaitlist()
+    await model.leaveWaitlist()
+    await model.reviewWaitlist(
+      participantID: otherParticipantID,
+      decision: .approve
+    )
+    await model.respondToWaitlistOffer(with: .accept)
+    model.beginReminder()
+    let didUpdate = await model.updateDetails(title: "변경", capacity: 5)
+    let didCancel = await model.cancelEvent()
+
+    XCTAssertEqual(model.currentEvent, cancelled)
+    XCTAssertFalse(model.canManageEvent)
+    XCTAssertFalse(model.canJoinWaitlist)
+    XCTAssertFalse(model.hasPendingReminderTargets)
+    XCTAssertNil(model.reminderFlow)
+    XCTAssertFalse(didUpdate)
+    XCTAssertFalse(didCancel)
+    XCTAssertEqual(repository.mutationCallCount, 0)
   }
 
   @MainActor
@@ -642,6 +1057,20 @@ final class EventBrowsingTests: XCTestCase {
       (.maybe, "미정"),
       (.waitlisted, "대기 중"),
     ]
+    XCTAssertEqual(
+      EventPresentation.waitlistStateText(.requested),
+      "승인 대기"
+    )
+    XCTAssertEqual(
+      EventPresentation.waitlistStateText(.approved),
+      "승인됨 · 좌석 대기"
+    )
+    XCTAssertEqual(
+      EventPresentation.waitlistStateText(
+        .offered(expiresAt: MoyeobaTime.testReferenceDate)
+      ),
+      "참석 제안 중, 응답 기한 3월 2일 (월) 09:00"
+    )
 
     for (offset, statusCase) in statusCases.enumerated() {
       let event = try event(
@@ -709,7 +1138,8 @@ final class EventBrowsingTests: XCTestCase {
       capacity: 1,
       participants: [
         EventParticipant(userID: unknownCreatorID, status: .attending),
-      ]
+      ],
+      requiredParticipantIDs: [unknownCreatorID]
     )
     XCTAssertEqual(
       EventPresentation.creatorName(for: unknownEvent, catalog: catalog),
@@ -718,6 +1148,21 @@ final class EventBrowsingTests: XCTestCase {
     XCTAssertEqual(
       EventPresentation.groupName(for: unknownEvent, catalog: catalog),
       "알 수 없는 그룹"
+    )
+
+    let offeredEvent = try XCTUnwrap(
+      DemoScenarios.currentUserOffered.events.first
+    )
+    XCTAssertEqual(
+      EventPresentation.capacityText(for: offeredEvent),
+      "참석 1명, 제안 예약 1명, 정원 2명"
+    )
+    XCTAssertTrue(
+      EventPresentation.accessibilitySummary(
+        for: offeredEvent,
+        catalog: catalog,
+        currentUserID: currentUserID
+      ).contains("대기 상태 참석 제안 중")
     )
   }
 
@@ -731,7 +1176,7 @@ final class EventBrowsingTests: XCTestCase {
       hour: 15
     )
     let baseline = DemoScenarios.standard
-    let shifted = DemoScenarios.standard(relativeTo: referenceDate)
+    let shifted = try DemoScenarios.standard(relativeTo: referenceDate)
     let baselineSchedule = try XCTUnwrap(baseline.schedules.first)
     let shiftedSchedule = try XCTUnwrap(shifted.schedules.first)
     let baselineEvent = try XCTUnwrap(baseline.events.first)
@@ -768,7 +1213,7 @@ final class EventBrowsingTests: XCTestCase {
       "2026-03-02"
     )
     XCTAssertEqual(
-      DemoScenarios.standard(relativeTo: MoyeobaTime.testReferenceDate),
+      try DemoScenarios.standard(relativeTo: MoyeobaTime.testReferenceDate),
       baseline
     )
   }
@@ -805,7 +1250,8 @@ final class EventBrowsingTests: XCTestCase {
         start: eventStart,
         end: date(year: 2026, month: 3, day: 3, hour: 19),
         capacity: 4,
-        participantIDs: [catalog.currentUser.id]
+        participantIDs: [catalog.currentUser.id],
+        requiredParticipantIDs: [catalog.currentUser.id]
       ),
       actingUserID: catalog.currentUser.id
     )
@@ -843,7 +1289,12 @@ final class EventBrowsingTests: XCTestCase {
       )
     }
     let waitlist = currentUserStatus == .waitlisted
-      ? [WaitlistEntry(participantID: currentUserID)]
+      ? [
+        WaitlistEntry(
+          participantID: currentUserID,
+          requestedAt: start.addingTimeInterval(-3_600)
+        ),
+      ]
       : []
 
     return try Event(
@@ -855,6 +1306,7 @@ final class EventBrowsingTests: XCTestCase {
       end: end,
       capacity: 4,
       participants: participants,
+      requiredParticipantIDs: [creatorID],
       waitlist: waitlist
     )
   }
@@ -906,35 +1358,89 @@ private struct DetailActorCall: Equatable {
   let actingUserID: UUID
 }
 
+private struct DetailWaitlistReviewCall: Equatable {
+  let eventID: UUID
+  let participantID: UUID
+  let decision: WaitlistReviewDecision
+  let actingUserID: UUID
+}
+
+private struct DetailWaitlistOfferCall: Equatable {
+  let eventID: UUID
+  let response: WaitlistOfferResponse
+  let actingUserID: UUID
+}
+
+private struct DetailUpdateCall: Equatable {
+  let eventID: UUID
+  let input: EventDetailsUpdateInput
+  let actingUserID: UUID
+}
+
+private struct DetailRescheduleCall: Equatable {
+  let eventID: UUID
+  let input: EventRescheduleInput
+  let actingUserID: UUID
+}
+
 @MainActor
 private final class BrowsingEventRepositorySpy: EventRepository {
   private var responses: [Result<EventSnapshot, Error>]
   private var respondResults: [Result<AttendanceChangeResult, Error>]
-  private var joinWaitlistResults: [Result<Void, Error>]
-  private var leaveWaitlistResults: [Result<Void, Error>]
+  private var joinWaitlistResults: [Result<Event, Error>]
+  private var leaveWaitlistResults: [Result<Event, Error>]
+  private var reviewWaitlistResults: [Result<Event, Error>]
+  private var waitlistOfferResults: [
+    Result<WaitlistOfferResponseResult, Error>
+  ]
+  private var updateDetailsResults: [Result<Event, Error>]
+  private var rescheduleResults: [Result<Event, Error>]
+  private var cancelResults: [Result<Event, Error>]
   private(set) var snapshotCallCount = 0
   private(set) var createCallCount = 0
   private(set) var respondCalls: [DetailRespondCall] = []
   private(set) var joinWaitlistCalls: [DetailActorCall] = []
   private(set) var leaveWaitlistCalls: [DetailActorCall] = []
+  private(set) var reviewWaitlistCalls: [DetailWaitlistReviewCall] = []
+  private(set) var waitlistOfferCalls: [DetailWaitlistOfferCall] = []
+  private(set) var updateDetailsCalls: [DetailUpdateCall] = []
+  private(set) var rescheduleCalls: [DetailRescheduleCall] = []
+  private(set) var cancelCalls: [DetailActorCall] = []
 
   var mutationCallCount: Int {
     createCallCount
       + respondCalls.count
       + joinWaitlistCalls.count
       + leaveWaitlistCalls.count
+      + reviewWaitlistCalls.count
+      + waitlistOfferCalls.count
+      + updateDetailsCalls.count
+      + rescheduleCalls.count
+      + cancelCalls.count
   }
 
   init(
     responses: [Result<EventSnapshot, Error>],
     respondResults: [Result<AttendanceChangeResult, Error>] = [],
-    joinWaitlistResults: [Result<Void, Error>] = [],
-    leaveWaitlistResults: [Result<Void, Error>] = []
+    joinWaitlistResults: [Result<Event, Error>] = [],
+    leaveWaitlistResults: [Result<Event, Error>] = [],
+    reviewWaitlistResults: [Result<Event, Error>] = [],
+    waitlistOfferResults: [
+      Result<WaitlistOfferResponseResult, Error>
+    ] = [],
+    updateDetailsResults: [Result<Event, Error>] = [],
+    rescheduleResults: [Result<Event, Error>] = [],
+    cancelResults: [Result<Event, Error>] = []
   ) {
     self.responses = responses
     self.respondResults = respondResults
     self.joinWaitlistResults = joinWaitlistResults
     self.leaveWaitlistResults = leaveWaitlistResults
+    self.reviewWaitlistResults = reviewWaitlistResults
+    self.waitlistOfferResults = waitlistOfferResults
+    self.updateDetailsResults = updateDetailsResults
+    self.rescheduleResults = rescheduleResults
+    self.cancelResults = cancelResults
   }
 
   func snapshot() async throws -> EventSnapshot {
@@ -971,30 +1477,117 @@ private final class BrowsingEventRepositorySpy: EventRepository {
     return try respondResults.removeFirst().get()
   }
 
+  func updateDetails(
+    for eventID: UUID,
+    with input: EventDetailsUpdateInput,
+    actingUserID: UUID
+  ) async throws -> Event {
+    updateDetailsCalls.append(
+      DetailUpdateCall(
+        eventID: eventID,
+        input: input,
+        actingUserID: actingUserID
+      )
+    )
+    guard !updateDetailsResults.isEmpty else {
+      throw EventBrowsingTestError.unsupportedMutation
+    }
+    return try updateDetailsResults.removeFirst().get()
+  }
+
+  func reschedule(
+    eventID: UUID,
+    to input: EventRescheduleInput,
+    actingUserID: UUID
+  ) async throws -> Event {
+    rescheduleCalls.append(
+      DetailRescheduleCall(
+        eventID: eventID,
+        input: input,
+        actingUserID: actingUserID
+      )
+    )
+    guard !rescheduleResults.isEmpty else {
+      throw EventBrowsingTestError.unsupportedMutation
+    }
+    return try rescheduleResults.removeFirst().get()
+  }
+
+  func cancel(
+    eventID: UUID,
+    actingUserID: UUID
+  ) async throws -> Event {
+    cancelCalls.append(
+      DetailActorCall(eventID: eventID, actingUserID: actingUserID)
+    )
+    guard !cancelResults.isEmpty else {
+      throw EventBrowsingTestError.unsupportedMutation
+    }
+    return try cancelResults.removeFirst().get()
+  }
+
   func joinWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
     joinWaitlistCalls.append(
       DetailActorCall(eventID: eventID, actingUserID: actingUserID)
     )
     guard !joinWaitlistResults.isEmpty else {
       throw EventBrowsingTestError.unsupportedMutation
     }
-    try joinWaitlistResults.removeFirst().get()
+    return try joinWaitlistResults.removeFirst().get()
   }
 
   func leaveWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
     leaveWaitlistCalls.append(
       DetailActorCall(eventID: eventID, actingUserID: actingUserID)
     )
     guard !leaveWaitlistResults.isEmpty else {
       throw EventBrowsingTestError.unsupportedMutation
     }
-    try leaveWaitlistResults.removeFirst().get()
+    return try leaveWaitlistResults.removeFirst().get()
+  }
+
+  func reviewWaitlist(
+    for eventID: UUID,
+    participantID: UUID,
+    decision: WaitlistReviewDecision,
+    actingUserID: UUID
+  ) async throws -> Event {
+    reviewWaitlistCalls.append(
+      DetailWaitlistReviewCall(
+        eventID: eventID,
+        participantID: participantID,
+        decision: decision,
+        actingUserID: actingUserID
+      )
+    )
+    guard !reviewWaitlistResults.isEmpty else {
+      throw EventBrowsingTestError.unsupportedMutation
+    }
+    return try reviewWaitlistResults.removeFirst().get()
+  }
+
+  func respondToWaitlistOffer(
+    for eventID: UUID,
+    with response: WaitlistOfferResponse,
+    actingUserID: UUID
+  ) async throws -> WaitlistOfferResponseResult {
+    waitlistOfferCalls.append(
+      DetailWaitlistOfferCall(
+        eventID: eventID,
+        response: response,
+        actingUserID: actingUserID
+      )
+    )
+    guard !waitlistOfferResults.isEmpty else {
+      throw EventBrowsingTestError.unsupportedMutation
+    }
+    return try waitlistOfferResults.removeFirst().get()
   }
 }
 
@@ -1054,6 +1647,29 @@ private final class ControlledBrowsingEventRepository: EventRepository {
     throw EventBrowsingTestError.unsupportedMutation
   }
 
+  func updateDetails(
+    for eventID: UUID,
+    with input: EventDetailsUpdateInput,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw EventBrowsingTestError.unsupportedMutation
+  }
+
+  func reschedule(
+    eventID: UUID,
+    to input: EventRescheduleInput,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw EventBrowsingTestError.unsupportedMutation
+  }
+
+  func cancel(
+    eventID: UUID,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw EventBrowsingTestError.unsupportedMutation
+  }
+
   func respond(
     to eventID: UUID,
     with response: AttendanceResponse,
@@ -1065,14 +1681,99 @@ private final class ControlledBrowsingEventRepository: EventRepository {
   func joinWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
     throw EventBrowsingTestError.unsupportedMutation
   }
 
   func leaveWaitlist(
     for eventID: UUID,
     actingUserID: UUID
-  ) async throws {
+  ) async throws -> Event {
     throw EventBrowsingTestError.unsupportedMutation
+  }
+
+  func reviewWaitlist(
+    for eventID: UUID,
+    participantID: UUID,
+    decision: WaitlistReviewDecision,
+    actingUserID: UUID
+  ) async throws -> Event {
+    throw EventBrowsingTestError.unsupportedMutation
+  }
+
+  func respondToWaitlistOffer(
+    for eventID: UUID,
+    with response: WaitlistOfferResponse,
+    actingUserID: UUID
+  ) async throws -> WaitlistOfferResponseResult {
+    throw EventBrowsingTestError.unsupportedMutation
+  }
+}
+
+private final class ManualBrowsingTestClock: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: Date
+  private var sleepers:
+    [(
+      deadline: Date,
+      continuation: CheckedContinuation<Void, Never>
+    )] = []
+  private var sleepWaiters: [CheckedContinuation<Void, Never>] = []
+
+  init(_ value: Date) {
+    self.value = value
+  }
+
+  var clock: AppClock {
+    AppClock.custom(
+      now: { [self] in current() },
+      sleepUntil: { [self] deadline in
+        await sleep(until: deadline)
+      }
+    )
+  }
+
+  func set(_ value: Date) {
+    let continuations: [CheckedContinuation<Void, Never>] = lock.withLock {
+      self.value = value
+      let ready = sleepers.filter { $0.deadline <= value }
+      sleepers.removeAll { $0.deadline <= value }
+      return ready.map(\.continuation)
+    }
+    for continuation in continuations {
+      continuation.resume()
+    }
+  }
+
+  func waitUntilSleeping() async {
+    let alreadySleeping = lock.withLock { !sleepers.isEmpty }
+    guard !alreadySleeping else { return }
+    await withCheckedContinuation { continuation in
+      lock.withLock {
+        sleepWaiters.append(continuation)
+      }
+    }
+  }
+
+  private func sleep(until deadline: Date) async {
+    await withCheckedContinuation { continuation in
+      let waiters: [CheckedContinuation<Void, Never>] = lock.withLock {
+        guard value < deadline else {
+          continuation.resume()
+          return []
+        }
+        sleepers.append((deadline, continuation))
+        let waiters = sleepWaiters
+        sleepWaiters.removeAll()
+        return waiters
+      }
+      for waiter in waiters {
+        waiter.resume()
+      }
+    }
+  }
+
+  private func current() -> Date {
+    lock.withLock { value }
   }
 }

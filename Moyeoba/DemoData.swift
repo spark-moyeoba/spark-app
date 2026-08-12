@@ -66,18 +66,33 @@ enum DemoScenarios {
   static let capacityFull = DemoDataFactory.makeCapacityFullScenario()
   static let currentUserWaitlisted =
     DemoDataFactory.makeCurrentUserWaitlistedScenario()
+  static let waitlistManagement =
+    DemoDataFactory.makeWaitlistManagementScenario()
+  static let currentUserOffered =
+    DemoDataFactory.makeCurrentUserOfferedScenario(offerExpiresAtNow: false)
+  static let currentUserOfferExpired =
+    DemoDataFactory.makeCurrentUserOfferedScenario(offerExpiresAtNow: true)
   static let noSchedulingCandidates =
     DemoDataFactory.makeNoSchedulingCandidatesScenario()
 
-  static let noSchedulingCandidateRange = DemoDataFactory.interval(
-    dayOffset: 1,
-    startHour: 9,
-    endHour: 18
-  )
-
-  static func standard(relativeTo referenceDate: Date) -> DemoScenario {
-    DemoDataFactory.makeStandardScenario(relativeTo: referenceDate)
+  static let noSchedulingCandidateRanges = (0..<3).map {
+    DemoDataFactory.interval(
+      dayOffset: $0,
+      startHour: 9,
+      endHour: 18
+    )
   }
+
+  static func standard(relativeTo referenceDate: Date) throws -> DemoScenario {
+    try DemoDataFactory.makeStandardScenario(relativeTo: referenceDate)
+  }
+}
+
+// 기기 시계가 입력되는 relativeTo 경로는 production seed에서 실행되므로
+// crash 대신 throw로 bootstrap의 seedConstructionFailure recovery에 전파한다.
+// 고정 데이터만 다루는 나머지 factory의 실패는 프로그래머 오류로 남긴다.
+enum DemoDataError: Error, Equatable {
+  case invalidReferenceDate
 }
 
 private enum DemoDataFactory {
@@ -145,7 +160,8 @@ private enum DemoDataFactory {
           EventParticipant(userID: currentUserID, status: .attending),
           EventParticipant(userID: userTwoID, status: .pending),
           EventParticipant(userID: userThreeID, status: .maybe),
-        ]
+        ],
+        requiredParticipantIDs: [currentUserID]
       )
       return DemoScenario(
         catalog: catalog,
@@ -157,7 +173,7 @@ private enum DemoDataFactory {
   }
 
   static func makeStandardScenario(relativeTo referenceDate: Date)
-    -> DemoScenario
+    throws -> DemoScenario
   {
     let scenario = makeStandardScenario()
     let calendar = MoyeobaTime.seoulCalendar()
@@ -170,63 +186,63 @@ private enum DemoDataFactory {
       from: baselineDay,
       to: referenceDay
     ).day else {
-      preconditionFailure("Demo reference dates must have a day offset")
+      throw DemoDataError.invalidReferenceDate
     }
     guard dayOffset != 0 else { return scenario }
 
-    func shifted(_ date: Date) -> Date {
+    func shifted(_ date: Date) throws -> Date {
       guard let shiftedDate = calendar.date(
         byAdding: .day,
         value: dayOffset,
         to: date
       ) else {
-        preconditionFailure("Demo dates must be shiftable by whole days")
+        throw DemoDataError.invalidReferenceDate
       }
       return shiftedDate
     }
 
-    return checked {
-      let schedules = try scenario.schedules.map { schedule in
-        try ScheduleBlock(
-          id: schedule.id,
-          ownerID: schedule.ownerID,
-          title: schedule.title,
-          start: shifted(schedule.start),
-          end: shifted(schedule.end)
-        )
-      }
-      let participantBusyIntervals = try scenario.participantBusyIntervals
-        .map { participantIntervals in
-          ParticipantBusyIntervals(
-            participantID: participantIntervals.participantID,
-            intervals: try participantIntervals.intervals.map { interval in
-              try BusyInterval(
-                start: shifted(interval.start),
-                end: shifted(interval.end)
-              )
-            }
-          )
-        }
-      let events = try scenario.events.map { event in
-        try Event(
-          id: event.id,
-          groupID: event.groupID,
-          creatorID: event.creatorID,
-          title: event.title,
-          start: shifted(event.start),
-          end: shifted(event.end),
-          capacity: event.capacity,
-          participants: event.participants,
-          waitlist: event.waitlist
-        )
-      }
-      return DemoScenario(
-        catalog: scenario.catalog,
-        schedules: schedules,
-        participantBusyIntervals: participantBusyIntervals,
-        events: events
+    let schedules = try scenario.schedules.map { schedule in
+      try ScheduleBlock(
+        id: schedule.id,
+        ownerID: schedule.ownerID,
+        title: schedule.title,
+        start: shifted(schedule.start),
+        end: shifted(schedule.end)
       )
     }
+    let participantBusyIntervals = try scenario.participantBusyIntervals
+      .map { participantIntervals in
+        ParticipantBusyIntervals(
+          participantID: participantIntervals.participantID,
+          intervals: try participantIntervals.intervals.map { interval in
+            try BusyInterval(
+              start: shifted(interval.start),
+              end: shifted(interval.end)
+            )
+          }
+        )
+      }
+    let events = try scenario.events.map { event in
+      try Event(
+        id: event.id,
+        groupID: event.groupID,
+        creatorID: event.creatorID,
+        lifecycle: event.lifecycle,
+        title: event.title,
+        start: shifted(event.start),
+        end: shifted(event.end),
+        capacity: event.capacity,
+        participants: event.participants,
+        requiredParticipantIDs: event.requiredParticipantIDs,
+        waitlist: event.waitlist
+      )
+    }
+    return DemoScenario(
+      catalog: scenario.catalog,
+      schedules: schedules,
+      participantBusyIntervals: participantBusyIntervals,
+      events: events
+    )
   }
 
   static func makeEmptyScenario() -> DemoScenario {
@@ -253,7 +269,8 @@ private enum DemoDataFactory {
         participants: [
           EventParticipant(userID: currentUserID, status: .pending),
           EventParticipant(userID: userTwoID, status: .attending),
-        ]
+        ],
+        requiredParticipantIDs: [userTwoID]
       )
       return DemoScenario(
         catalog: makeCatalog(),
@@ -278,7 +295,93 @@ private enum DemoDataFactory {
           EventParticipant(userID: currentUserID, status: .waitlisted),
           EventParticipant(userID: userTwoID, status: .attending),
         ],
-        waitlist: [WaitlistEntry(participantID: currentUserID)]
+        requiredParticipantIDs: [userTwoID],
+        waitlist: [
+          WaitlistEntry(
+            participantID: currentUserID,
+            requestedAt: date(dayOffset: 0, hour: 8)
+          ),
+        ]
+      )
+      return DemoScenario(
+        catalog: makeCatalog(),
+        schedules: [try currentUserSchedule()],
+        participantBusyIntervals: standardBusyIntervals(),
+        events: [event]
+      )
+    }
+  }
+
+  static func makeWaitlistManagementScenario() -> DemoScenario {
+    checked {
+      let event = try Event(
+        id: eventID,
+        groupID: groupID,
+        creatorID: currentUserID,
+        title: "대기 운영 모임",
+        start: date(dayOffset: 1, hour: 18),
+        end: date(dayOffset: 1, hour: 19),
+        capacity: 1,
+        participants: [
+          EventParticipant(userID: currentUserID, status: .attending),
+          EventParticipant(userID: userTwoID, status: .waitlisted),
+          EventParticipant(userID: userThreeID, status: .waitlisted),
+          EventParticipant(userID: userFourID, status: .pending),
+        ],
+        requiredParticipantIDs: [currentUserID],
+        waitlist: [
+          WaitlistEntry(
+            participantID: userTwoID,
+            requestedAt: date(dayOffset: 0, hour: 7)
+          ),
+          WaitlistEntry(
+            participantID: userThreeID,
+            requestedAt: date(dayOffset: 0, hour: 8)
+          ),
+        ]
+      )
+      return DemoScenario(
+        catalog: makeCatalog(),
+        schedules: [try currentUserSchedule()],
+        participantBusyIntervals: standardBusyIntervals(),
+        events: [event]
+      )
+    }
+  }
+
+  static func makeCurrentUserOfferedScenario(
+    offerExpiresAtNow: Bool
+  ) -> DemoScenario {
+    checked {
+      let offerExpiresAt = offerExpiresAtNow
+        ? MoyeobaTime.testReferenceDate
+        : date(dayOffset: 1, hour: 9)
+      let event = try Event(
+        id: eventID,
+        groupID: groupID,
+        creatorID: userTwoID,
+        title: offerExpiresAtNow ? "만료 경계 모임" : "참석 제안 모임",
+        start: date(dayOffset: 1, hour: 18),
+        end: date(dayOffset: 1, hour: 19),
+        capacity: 2,
+        participants: [
+          EventParticipant(userID: currentUserID, status: .waitlisted),
+          EventParticipant(userID: userTwoID, status: .attending),
+          EventParticipant(userID: userThreeID, status: .waitlisted),
+        ],
+        requiredParticipantIDs: [userTwoID],
+        waitlist: [
+          WaitlistEntry(
+            participantID: currentUserID,
+            requestedAt: date(dayOffset: 0, hour: 7),
+            status: .offered(expiresAt: offerExpiresAt)
+          ),
+          WaitlistEntry(
+            participantID: userThreeID,
+            requestedAt: date(dayOffset: 0, hour: 8),
+            status: .approved
+          ),
+        ]
       )
       return DemoScenario(
         catalog: makeCatalog(),
@@ -291,20 +394,25 @@ private enum DemoDataFactory {
 
   static func makeNoSchedulingCandidatesScenario() -> DemoScenario {
     checked {
-      let range = DemoScenarios.noSchedulingCandidateRange
+      let ranges = DemoScenarios.noSchedulingCandidateRanges
+      let scheduleIDs = [
+        scheduleID,
+        uuid("00000000-0000-4000-8000-000000000021"),
+        uuid("00000000-0000-4000-8000-000000000022"),
+      ]
       return DemoScenario(
         catalog: makeCatalog(),
-        schedules: [
+        schedules: try zip(scheduleIDs, ranges).map { id, range in
           try ScheduleBlock(
-            id: scheduleID,
+            id: id,
             ownerID: currentUserID,
             title: "종일 일정",
             start: range.start,
             end: range.end
-          ),
-        ],
+          )
+        },
         participantBusyIntervals: otherUserIDs.map {
-          ParticipantBusyIntervals(participantID: $0, intervals: [range])
+          ParticipantBusyIntervals(participantID: $0, intervals: ranges)
         },
         events: []
       )
