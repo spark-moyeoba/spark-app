@@ -954,6 +954,145 @@ final class EventRepositoryTests: XCTestCase {
   }
 
   @MainActor
+  func testEndedEventRejectsParticipantAndWaitlistCommands() async throws {
+    let currentUserID = DemoCatalog.standard.currentUser.id
+    let endedEvent = try Event(
+      id: uuid(494),
+      groupID: DemoCatalog.standard.groups[0].id,
+      creatorID: currentUserID,
+      title: "지난 모임",
+      start: date(dayOffset: -1, hour: 18),
+      end: date(dayOffset: -1, hour: 19),
+      capacity: 1,
+      participants: [
+        EventParticipant(userID: currentUserID, status: .attending),
+        EventParticipant(userID: otherUserID(), status: .pending),
+      ],
+      requiredParticipantIDs: [currentUserID]
+    )
+    let repository = try InMemoryEventRepository(
+      currentUserID: currentUserID,
+      events: [endedEvent],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
+    let before = try await repository.snapshot()
+
+    await XCTAssertThrowsErrorAsync(
+      try await repository.respond(
+        to: endedEvent.id,
+        with: .maybe,
+        actingUserID: currentUserID
+      )
+    ) {
+      XCTAssertEqual($0 as? EventRepositoryError, .eventEnded(endedEvent.id))
+    }
+    await XCTAssertThrowsErrorAsync(
+      try await repository.joinWaitlist(
+        for: endedEvent.id,
+        actingUserID: currentUserID
+      )
+    ) {
+      XCTAssertEqual($0 as? EventRepositoryError, .eventEnded(endedEvent.id))
+    }
+    await XCTAssertThrowsErrorAsync(
+      try await repository.leaveWaitlist(
+        for: endedEvent.id,
+        actingUserID: currentUserID
+      )
+    ) {
+      XCTAssertEqual($0 as? EventRepositoryError, .eventEnded(endedEvent.id))
+    }
+    await XCTAssertThrowsErrorAsync(
+      try await repository.reviewWaitlist(
+        for: endedEvent.id,
+        participantID: otherUserID(),
+        decision: .approve,
+        actingUserID: currentUserID
+      )
+    ) {
+      XCTAssertEqual($0 as? EventRepositoryError, .eventEnded(endedEvent.id))
+    }
+    await XCTAssertThrowsErrorAsync(
+      try await repository.respondToWaitlistOffer(
+        for: endedEvent.id,
+        with: .accept,
+        actingUserID: currentUserID
+      )
+    ) {
+      XCTAssertEqual($0 as? EventRepositoryError, .eventEnded(endedEvent.id))
+    }
+
+    let after = try await repository.snapshot()
+    XCTAssertEqual(after, before)
+  }
+
+  @MainActor
+  func testEventEndBoundaryRejectsExactEndAndAllowsInProgress() async throws {
+    let currentUserID = DemoCatalog.standard.currentUser.id
+    let boundaryEvent = try Event(
+      id: uuid(495),
+      groupID: DemoCatalog.standard.groups[0].id,
+      creatorID: currentUserID,
+      title: "방금 끝난 모임",
+      start: date(dayOffset: 0, hour: 8),
+      end: date(dayOffset: 0, hour: 9),
+      capacity: 2,
+      participants: [
+        EventParticipant(userID: currentUserID, status: .pending),
+        EventParticipant(userID: otherUserID(), status: .attending),
+      ],
+      requiredParticipantIDs: [currentUserID]
+    )
+    let inProgressEvent = try Event(
+      id: uuid(496),
+      groupID: DemoCatalog.standard.groups[0].id,
+      creatorID: currentUserID,
+      title: "진행 중 모임",
+      start: date(dayOffset: 0, hour: 8),
+      end: date(dayOffset: 0, hour: 10),
+      capacity: 2,
+      participants: [
+        EventParticipant(userID: currentUserID, status: .pending),
+        EventParticipant(userID: otherUserID(), status: .attending),
+      ],
+      requiredParticipantIDs: [currentUserID]
+    )
+    let repository = try InMemoryEventRepository(
+      currentUserID: currentUserID,
+      events: [boundaryEvent, inProgressEvent],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
+
+    await XCTAssertThrowsErrorAsync(
+      try await repository.respond(
+        to: boundaryEvent.id,
+        with: .attending,
+        actingUserID: currentUserID
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? EventRepositoryError,
+        .eventEnded(boundaryEvent.id)
+      )
+    }
+
+    let result = try await repository.respond(
+      to: inProgressEvent.id,
+      with: .attending,
+      actingUserID: currentUserID
+    )
+    XCTAssertEqual(result, .updated)
+    let snapshot = try await repository.snapshot()
+    let updated = try XCTUnwrap(
+      snapshot.events.first(where: { $0.id == inProgressEvent.id })
+    )
+    XCTAssertEqual(
+      updated.participant(withID: currentUserID)?.status,
+      .attending
+    )
+  }
+
+  @MainActor
   func testWaitlistRequestsUseTimestampThenUUIDQueueOrder() async throws {
     let users = DemoCatalog.standard.users
     let creatorID = users[0].id

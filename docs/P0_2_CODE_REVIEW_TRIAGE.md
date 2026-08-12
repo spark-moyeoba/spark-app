@@ -598,6 +598,9 @@ min(now + 24h, event.start)
 
 B1에서 이미 종료 Event mutation을 차단하면 심각성은 줄어든다.
 
+참고: B1(`event.end > now` guard) 적용 이후, event 종료를 넘겨 살아 있는 offer에
+대한 응답은 `.expired` 결과 대신 `eventEnded` 오류로 거부된다.
+
 ### 결정
 
 **현재 P0.2에서는 유지 가능. 이후 실제 UX 보고 정책 결정**

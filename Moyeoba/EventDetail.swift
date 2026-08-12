@@ -218,6 +218,9 @@ final class EventDetailModel {
       guard !Task.isCancelled else { return }
       if error as? EventRepositoryError == .waitlistCancellationRequired {
         actionNotice = .cancelWaitlistFirst
+      } else if case .eventEnded? = error as? EventRepositoryError {
+        actionNotice = .actionFailed
+        await reload()
       } else {
         actionNotice = .actionFailed
       }
@@ -255,6 +258,9 @@ final class EventDetailModel {
           actionNotice = .capacityAvailable
           await reload()
         case .alreadyWaitlisted, .eventNotFound:
+          await reload()
+        case .eventEnded:
+          actionNotice = .actionFailed
           await reload()
         default:
           actionNotice = .actionFailed
@@ -295,6 +301,9 @@ final class EventDetailModel {
       if let repositoryError = error as? EventRepositoryError {
         switch repositoryError {
         case .notWaitlisted, .eventNotFound:
+          await reload()
+        case .eventEnded:
+          actionNotice = .actionFailed
           await reload()
         default:
           actionNotice = .actionFailed
@@ -341,6 +350,9 @@ final class EventDetailModel {
     } catch {
       guard !Task.isCancelled else { return }
       actionNotice = .actionFailed
+      if case .eventEnded? = error as? EventRepositoryError {
+        await reload()
+      }
     }
   }
 
@@ -374,6 +386,9 @@ final class EventDetailModel {
     } catch {
       guard !Task.isCancelled else { return }
       actionNotice = .actionFailed
+      if case .eventEnded? = error as? EventRepositoryError {
+        await reload()
+      }
     }
   }
 

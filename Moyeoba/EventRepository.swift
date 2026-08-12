@@ -64,6 +64,7 @@ enum EventRepositoryError: Error, Equatable, Sendable {
   case creatorNotRequired
   case eventNotFound(UUID)
   case eventNotUpcoming(UUID)
+  case eventEnded(UUID)
   case eventCancelled(UUID)
   case eventCapacityExceeded
   case currentUserNotParticipant
@@ -395,10 +396,12 @@ final class InMemoryEventRepository: EventRepository {
     let index = try eventIndex(for: eventID)
     let event = events[index]
     try requireActive(event)
+    let now = clock.now()
+    try requireNotEnded(event, at: now)
     var result = AttendanceChangeResult.updated
     let updatedEvent = try Self.applyingWaitlistLifecycle(
       to: event,
-      at: clock.now()
+      at: now
     ) { reconciledEvent in
       guard let participant = reconciledEvent.participant(
         withID: currentUserID
@@ -448,6 +451,7 @@ final class InMemoryEventRepository: EventRepository {
     let event = events[index]
     try requireActive(event)
     let now = clock.now()
+    try requireNotEnded(event, at: now)
     let updatedEvent = try Self.applyingWaitlistLifecycle(
       to: event,
       at: now
@@ -507,9 +511,11 @@ final class InMemoryEventRepository: EventRepository {
     let index = try eventIndex(for: eventID)
     let event = events[index]
     try requireActive(event)
+    let now = clock.now()
+    try requireNotEnded(event, at: now)
     let updatedEvent = try Self.applyingWaitlistLifecycle(
       to: event,
-      at: clock.now()
+      at: now
     ) { reconciledEvent in
       guard let participant = reconciledEvent.participant(
         withID: currentUserID
@@ -559,10 +565,12 @@ final class InMemoryEventRepository: EventRepository {
     let event = events[index]
     try authorizeCreator(of: event, actingUserID: actingUserID)
     try requireActive(event)
+    let now = clock.now()
+    try requireNotEnded(event, at: now)
 
     let updatedEvent = try Self.applyingWaitlistLifecycle(
       to: event,
-      at: clock.now()
+      at: now
     ) { reconciledEvent in
       guard reconciledEvent.participant(withID: participantID) != nil else {
         throw EventRepositoryError.currentUserNotParticipant
@@ -632,6 +640,7 @@ final class InMemoryEventRepository: EventRepository {
     let event = events[index]
     try requireActive(event)
     let now = clock.now()
+    try requireNotEnded(event, at: now)
     let originalEntry = event.waitlistEntry(for: currentUserID)
     var resolution: WaitlistOfferResolution?
 
@@ -733,6 +742,13 @@ final class InMemoryEventRepository: EventRepository {
   private func requireUpcoming(_ event: Event, at now: Date) throws {
     guard event.start >= now else {
       throw EventRepositoryError.eventNotUpcoming(event.id)
+    }
+  }
+
+  // 참가자/waitlist command는 진행 중 Event까지 허용하고 종료 후만 차단한다.
+  private func requireNotEnded(_ event: Event, at now: Date) throws {
+    guard event.end > now else {
+      throw EventRepositoryError.eventEnded(event.id)
     }
   }
 
