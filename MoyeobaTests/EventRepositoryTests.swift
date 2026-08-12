@@ -223,7 +223,8 @@ final class EventRepositoryTests: XCTestCase {
     let event = try fullEvent(id: uuid(430), currentUserStatus: .pending)
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
-      events: [event]
+      events: [event],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
     let before = try await repository.snapshot()
 
@@ -251,7 +252,8 @@ final class EventRepositoryTests: XCTestCase {
     )
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
-      events: [event]
+      events: [event],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
 
     let result = try await repository.respond(
@@ -344,7 +346,8 @@ final class EventRepositoryTests: XCTestCase {
     let event = try fullEvent(id: uuid(460), currentUserStatus: .pending)
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
-      events: [event]
+      events: [event],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
     try await repository.joinWaitlist(
       for: event.id,
@@ -404,7 +407,8 @@ final class EventRepositoryTests: XCTestCase {
     )
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
-      events: [availableEvent]
+      events: [availableEvent],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
     let before = try await repository.snapshot()
 
@@ -445,7 +449,8 @@ final class EventRepositoryTests: XCTestCase {
     )
     let availableRepository = try InMemoryEventRepository(
       currentUserID: currentUserID,
-      events: [availableEvent]
+      events: [availableEvent],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
     let availableBefore = try await availableRepository.snapshot()
 
@@ -466,7 +471,8 @@ final class EventRepositoryTests: XCTestCase {
     )
     let fullRepository = try InMemoryEventRepository(
       currentUserID: currentUserID,
-      events: [fullEvent]
+      events: [fullEvent],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
     try await fullRepository.joinWaitlist(
       for: fullEvent.id,
@@ -494,7 +500,8 @@ final class EventRepositoryTests: XCTestCase {
     let event = try fullEvent(id: uuid(480), currentUserStatus: .pending)
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
-      events: [event]
+      events: [event],
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
     let before = try await repository.snapshot()
 
