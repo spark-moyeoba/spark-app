@@ -29,6 +29,18 @@ struct AppBootstrapRecovery {
     self.reason = reason
     self.resetFailure = resetFailure
   }
+
+  // readFailure는 손상이 아니라 일시적 접근 실패일 수 있으므로
+  // 정상 snapshot을 지울 수 있는 destructive reset을 노출하지 않는다.
+  var allowsDestructiveReset: Bool {
+    switch reason {
+    case .readFailure:
+      false
+    case .corrupt, .unsupportedVersion, .seedConstructionFailure,
+      .seedWriteFailure, .environmentConstructionFailure, .catchUpFailure:
+      true
+    }
+  }
 }
 
 enum AppBootstrapPhase {
@@ -93,7 +105,10 @@ final class AppBootstrapModel {
   func requestReset() {
     guard !isOperating else { return }
     switch phase {
-    case .ready, .recovery:
+    case .ready:
+      isResetConfirmationPresented = true
+    case .recovery(let recovery):
+      guard recovery.allowsDestructiveReset else { return }
       isResetConfirmationPresented = true
     case .idle, .busy:
       break
@@ -218,6 +233,7 @@ final class AppBootstrapModel {
       guard let environment else { return nil }
       return .ready(environment: environment, generation: generation)
     case .recovery(let recovery):
+      guard recovery.allowsDestructiveReset else { return nil }
       return .recovery(recovery)
     case .idle, .busy:
       return nil

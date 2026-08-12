@@ -345,6 +345,76 @@ final class AppBootstrapTests: XCTestCase {
   }
 
   @MainActor
+  func testReadFailureRecoveryDisallowsResetButKeepsRetry() async throws {
+    let loaded = try snapshot(for: DemoScenarios.empty)
+    let unusedSeed = try snapshot(for: DemoScenarios.standard)
+    var seedCallCount = 0
+    let persistence = BootstrapPersistenceSpy(
+      outcomes: [.readFailure(.io), .loaded(loaded)]
+    )
+    let model = AppBootstrapModel(
+      persistence: persistence,
+      seedProvider: {
+        seedCallCount += 1
+        return unusedSeed
+      },
+      environmentBuilder: { _ in
+        try AppEnvironment.demo(scenario: DemoScenarios.empty)
+      },
+      waitlistCatchUp: { _ in }
+    )
+
+    await model.startIfNeeded()
+
+    guard case .recovery(let recovery) = model.phase else {
+      return XCTFail("Read failure must enter recovery")
+    }
+    XCTAssertFalse(recovery.allowsDestructiveReset)
+
+    model.requestReset()
+    XCTAssertFalse(model.isResetConfirmationPresented)
+    await model.confirmReset()
+    XCTAssertEqual(seedCallCount, 0)
+    XCTAssertTrue(persistence.replacedSnapshots.isEmpty)
+
+    await model.retryRecovery()
+
+    XCTAssertEqual(persistence.loadCallCount, 2)
+    XCTAssertEqual(seedCallCount, 0)
+    assertReady(model.phase, generation: 1)
+  }
+
+  @MainActor
+  func testCorruptRecoveryAllowsConfirmedDestructiveReset() async throws {
+    let seed = try snapshot(for: DemoScenarios.standard)
+    let persistence = BootstrapPersistenceSpy(
+      outcomes: [.corrupt(.malformedRecord)]
+    )
+    let model = AppBootstrapModel(
+      persistence: persistence,
+      seedProvider: { seed },
+      environmentBuilder: { _ in
+        try AppEnvironment.demo(scenario: DemoScenarios.empty)
+      },
+      waitlistCatchUp: { _ in }
+    )
+
+    await model.startIfNeeded()
+
+    guard case .recovery(let recovery) = model.phase else {
+      return XCTFail("Corrupt store must enter recovery")
+    }
+    XCTAssertTrue(recovery.allowsDestructiveReset)
+
+    model.requestReset()
+    XCTAssertTrue(model.isResetConfirmationPresented)
+    await model.confirmReset()
+
+    XCTAssertEqual(persistence.replacedSnapshots, [seed])
+    assertReady(model.phase, generation: 1)
+  }
+
+  @MainActor
   func testBusyCatchUpSerializesRepeatedStartRetryAndReset() async throws {
     let loaded = try snapshot(for: DemoScenarios.empty)
     let persistence = BootstrapPersistenceSpy(outcomes: [.loaded(loaded)])

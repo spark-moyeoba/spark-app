@@ -137,9 +137,11 @@ private struct AppRecoveryView: View {
         .buttonStyle(.borderedProminent)
         .accessibilityIdentifier("recovery.retry")
 
-      Button("앱 데이터 초기화", role: .destructive, action: requestReset)
-        .buttonStyle(.bordered)
-        .accessibilityIdentifier("recovery.reset")
+      if recovery.allowsDestructiveReset {
+        Button("앱 데이터 초기화", role: .destructive, action: requestReset)
+          .buttonStyle(.bordered)
+          .accessibilityIdentifier("recovery.reset")
+      }
     }
     .padding()
     .accessibilityIdentifier("recovery.screen")
