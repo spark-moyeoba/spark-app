@@ -404,7 +404,7 @@ final class InMemoryEventRepository: EventRepository {
       at: now
     ) { reconciledEvent in
       guard let participant = reconciledEvent.participant(
-        withID: currentUserID
+        withID: actingUserID
       ) else {
         throw EventRepositoryError.currentUserNotParticipant
       }
@@ -422,7 +422,7 @@ final class InMemoryEventRepository: EventRepository {
 
       return try Self.replacingParticipant(
         in: reconciledEvent,
-        participantID: currentUserID,
+        participantID: actingUserID,
         status: response.status,
         waitlist: reconciledEvent.waitlist
       )
@@ -457,7 +457,7 @@ final class InMemoryEventRepository: EventRepository {
       at: now
     ) { reconciledEvent in
       guard let participant = reconciledEvent.participant(
-        withID: currentUserID
+        withID: actingUserID
       ) else {
         throw EventRepositoryError.currentUserNotParticipant
       }
@@ -475,7 +475,7 @@ final class InMemoryEventRepository: EventRepository {
       }
 
       let entry = WaitlistEntry(
-        participantID: currentUserID,
+        participantID: actingUserID,
         requestedAt: now
       )
       let waitlist = (reconciledEvent.waitlist + [entry]).sorted(
@@ -483,7 +483,7 @@ final class InMemoryEventRepository: EventRepository {
       )
       return try Self.replacingParticipant(
         in: reconciledEvent,
-        participantID: currentUserID,
+        participantID: actingUserID,
         status: .waitlisted,
         waitlist: waitlist
       )
@@ -518,7 +518,7 @@ final class InMemoryEventRepository: EventRepository {
       at: now
     ) { reconciledEvent in
       guard let participant = reconciledEvent.participant(
-        withID: currentUserID
+        withID: actingUserID
       ) else {
         throw EventRepositoryError.currentUserNotParticipant
       }
@@ -528,10 +528,10 @@ final class InMemoryEventRepository: EventRepository {
 
       return try Self.replacingParticipant(
         in: reconciledEvent,
-        participantID: currentUserID,
+        participantID: actingUserID,
         status: .pending,
         waitlist: reconciledEvent.waitlist.filter {
-          $0.participantID != currentUserID
+          $0.participantID != actingUserID
         }
       )
     }
@@ -641,7 +641,7 @@ final class InMemoryEventRepository: EventRepository {
     try requireActive(event)
     let now = clock.now()
     try requireNotEnded(event, at: now)
-    let originalEntry = event.waitlistEntry(for: currentUserID)
+    let originalEntry = event.waitlistEntry(for: actingUserID)
     var resolution: WaitlistOfferResolution?
 
     let updatedEvent = try Self.applyingWaitlistLifecycle(
@@ -649,7 +649,7 @@ final class InMemoryEventRepository: EventRepository {
       at: now
     ) { reconciledEvent in
       guard let participant = reconciledEvent.participant(
-        withID: currentUserID
+        withID: actingUserID
       ) else {
         throw EventRepositoryError.currentUserNotParticipant
       }
@@ -662,7 +662,7 @@ final class InMemoryEventRepository: EventRepository {
       }
 
       guard let entry = reconciledEvent.waitlistEntry(
-        for: currentUserID
+        for: actingUserID
       ), case .offered = entry.status else {
         switch (response, participant.status) {
         case (.accept, .attending):
@@ -687,10 +687,10 @@ final class InMemoryEventRepository: EventRepository {
       }
       return try Self.replacingParticipant(
         in: reconciledEvent,
-        participantID: currentUserID,
+        participantID: actingUserID,
         status: status,
         waitlist: reconciledEvent.waitlist.filter {
-          $0.participantID != currentUserID
+          $0.participantID != actingUserID
         }
       )
     }
