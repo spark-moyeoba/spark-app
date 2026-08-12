@@ -1,6 +1,6 @@
 # P0.2 Release Gate
 
-이 문서는 2026-08-12에 `fix/p0-2-review-triage` 브랜치(코드리뷰 트리아지 반영 후)에서 실제로 실행한 G 자동 검증과 아직 남은 수동 판정을 분리해 기록합니다. 실행하지 않은 항목은 통과로 간주하지 않습니다. 직전 기록(2026-08-11, `6d98aaa` 이전)은 이 실행 결과로 대체합니다.
+이 문서는 2026-08-12에 `fix/p0-2-review-triage` 브랜치(코드리뷰 트리아지 반영 후)에서 실제로 실행한 G 자동 검증과 아직 남은 수동 판정을 분리해 기록합니다. 실행하지 않은 항목은 통과로 간주하지 않습니다. 직전 기록(2026-08-11, `6d98aaa` 이전)은 이 실행 결과로 대체합니다. UI 실패 2건은 2026-08-13에 원인을 수정하고 전체 suite를 재실행해 해소했습니다(아래 참고).
 
 ## 검증 환경
 
@@ -16,13 +16,20 @@
 | `git diff --check` | 통과 |
 | Debug clean build | 통과 |
 | App unit test | 167/167 통과 |
-| 기존 InMemory UI regression | 15개 중 13 통과, **2 실패** (아래 참고) |
+| 기존 InMemory UI regression | 15/15 통과 (2026-08-13 재실행) |
 | 신규 persistence/recovery UI targeted test | 3/3 통과 |
-| 최종 통합 UI suite | 18개 중 16 통과, **2 실패** |
+| 최종 통합 UI suite | 18/18 통과 (2026-08-13 재실행) |
 
-### UI 실패 2건 — 기존 결함 (이번 fix branch의 회귀 아님)
+### UI 실패 2건 — 기존 결함, 2026-08-13 해소
 
-`testAppleCalendarFetchFailureOffersExplicitManualFallback`과 `testSchedulingFormHorizonAndAvailabilityTimelineInteraction`이 공용 `tap` 헬퍼에서 `Unable to perform work on main run loop, process main thread busy for 30.0s`로 실패합니다. 두 테스트는 직전 gate 기록(16/16) **이후**의 `6d98aaa`에서 추가되었고, `6d98aaa` 자체에서 단독 실행해도 동일하게 실패함을 확인했습니다(2026-08-12 재현 2회 + base 재현 1회). 즉 문서의 16개와 정적 집계 18개의 차이가 이 두 테스트이며, 이 환경에서 통과 이력이 없습니다. 원인 진단과 수정은 별도 후속 작업으로 다룹니다.
+`testAppleCalendarFetchFailureOffersExplicitManualFallback`과 `testSchedulingFormHorizonAndAvailabilityTimelineInteraction`이 공용 `tap` 헬퍼에서 `Unable to perform work on main run loop, process main thread busy for 30.0s`로 실패했습니다. 두 테스트는 직전 gate 기록(16/16) **이후**의 `6d98aaa`에서 추가되었고, `6d98aaa` 자체에서 단독 실행해도 동일하게 실패함을 확인했습니다(2026-08-12 재현 2회 + base 재현 1회). 즉 이번 fix branch의 회귀가 아니라 이 환경에서 통과 이력이 없는 기존 결함이었습니다.
+
+2026-08-13 진단·수정 내역:
+
+- **주 원인 — 생성 form의 무한 레이아웃 루프.** 두 테스트만 생성 form에서 `swipeUp()`으로 스크롤하는데, 스크롤 직후 앱 메인 스레드가 CPU 99%로 레이아웃 루프에 갇히는 것을 process sample로 확인했습니다(`LazyVStackLayout`/`setContentSize:`/`_updateSafeAreaInsets` 반복). `ScrollView` 안의 `LazyVStack`이 하단 `safeAreaInset` CTA와 콘텐츠 크기 재계산을 서로 무효화하는 구조였고, form은 고정 카드 몇 장뿐이라 `VStack`으로 교체해 해소했습니다(`EventCreationFormView`).
+- **부 원인 — Calendar toggle 탭이 라벨에 떨어짐.** 루프 해소 후 `testAppleCalendarFetchFailureOffersExplicitManualFallback`이 toggle 탭 뒤 상태 문구에서 실패했습니다. SwiftUI Form의 `Toggle`은 행 라벨이 아닌 트레일링 스위치에만 반응하는데 `XCUIElement.tap()`은 행 중앙(라벨)을 탭해 no-op이었습니다(synthesized event 좌표로 확인). 테스트에서 스위치 쪽 좌표를 탭하도록 수정했습니다.
+
+수정 후 두 테스트 단독 실행과 최종 통합 UI suite 18개 전체, app unit test 167개를 같은 환경에서 재실행해 모두 통과를 확인했습니다.
 
 ## 코드리뷰 트리아지 반영으로 추가된 자동 검증
 
@@ -61,4 +68,4 @@
 - [ ] Home, Events와 Event Detail에서 핵심 정보 및 현재 primary action이 관리·Calendar·share 같은 secondary action보다 먼저 인지됨
 - [ ] 생성, availability 수정, 추천, 전체 가능 시간, Home, Events와 Event Detail 주요 화면을 실제 device 또는 Simulator에서 visual check함
 
-자동 gate와 문서 일치는 G branch에서 관리하지만, 위 UI 실패 2건의 해결과 수동 항목을 실제 실행해 기록하기 전에는 P0.2 전체 release-ready로 판정하지 않습니다.
+자동 gate와 문서 일치는 G branch에서 관리하지만, 수동 항목을 실제 실행해 기록하기 전에는 P0.2 전체 release-ready로 판정하지 않습니다. (UI 실패 2건은 2026-08-13에 해소되어 자동 gate는 모두 통과 상태입니다.)

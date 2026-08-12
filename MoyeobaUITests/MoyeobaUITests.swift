@@ -634,7 +634,11 @@ final class MoyeobaUITests: XCTestCase {
 
     let calendarToggle = app.switches["event.creation.calendar.toggle"]
     XCTAssertTrue(calendarToggle.waitForExistence(timeout: 5))
-    calendarToggle.tap()
+    // SwiftUI Form의 Toggle은 행 라벨이 아니라 트레일링 스위치에만 반응하므로
+    // 요소 중앙 대신 스위치가 있는 오른쪽 끝을 탭한다.
+    calendarToggle
+      .coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+      .tap()
     XCTAssertTrue(
       app.staticTexts["다음 계산에 Calendar 반영"]
         .waitForExistence(timeout: 5)

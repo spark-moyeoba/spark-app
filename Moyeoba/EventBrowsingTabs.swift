@@ -875,7 +875,10 @@ private struct EventCreationFormView: View {
 
   var body: some View {
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 16) {
+      // 고정된 카드 몇 장뿐이라 lazy가 필요 없고, ScrollView 안의
+      // LazyVStack은 하단 safeAreaInset과 콘텐츠 크기 재계산이 맞물려
+      // 스크롤 직후 메인 스레드가 레이아웃 루프에 갇힌다.
+      VStack(alignment: .leading, spacing: 16) {
         VStack(alignment: .leading, spacing: 6) {
           Text(model.isRescheduling ? "새 시간을 함께 찾아볼게요" : "약속 시간을 빠르게 정해 보세요")
             .font(.title2.bold())
