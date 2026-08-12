@@ -106,7 +106,10 @@ public struct CandidateEvaluation: Hashable, Sendable {
     unavailableRequiredParticipantIDs.isEmpty
   }
 
-  public init(
+  // 평가 결과는 engine의 enumeration만 만들 수 있다. 외부 생성이 열리면
+  // required 검증을 거치지 않은 candidate로 거짓 recommendation fact가
+  // 만들어질 수 있다.
+  init(
     interval: SchedulingInterval,
     sourceRangeID: String,
     availableParticipantIDs: [String],
@@ -145,7 +148,8 @@ public struct FeasibleCandidate: Hashable, Sendable {
     availableParticipantIDs.count
   }
 
-  public init(
+  // selectable 평가에서만 파생되도록 생성 경계를 module 내부로 좁힌다.
+  init(
     interval: SchedulingInterval,
     sourceRangeID: String,
     availableParticipantIDs: [String],
