@@ -157,20 +157,69 @@ final class HomeTabModel {
   @ObservationIgnored
   private let calendar: Calendar
   @ObservationIgnored
+  private let clock: AppClock
+  @ObservationIgnored
   private var reloadGeneration = 0
   @ObservationIgnored
   private var settledPhase: SnapshotPhase<[Event]> = .idle
 
   private(set) var phase: SnapshotPhase<[Event]> = .idle
   private(set) var selectedDate: Date
+  private(set) var today: Date
 
   init(
     eventRepository: any EventRepository,
     clock: AppClock = .system()
   ) {
     self.eventRepository = eventRepository
+    self.clock = clock
     calendar = MoyeobaTime.seoulCalendar()
-    selectedDate = calendar.startOfDay(for: clock.now())
+    today = calendar.startOfDay(for: clock.now())
+    selectedDate = today
+  }
+
+  private var nextSeoulMidnight: Date {
+    guard
+      let next = calendar.date(
+        byAdding: .day,
+        value: 1,
+        to: calendar.startOfDay(for: clock.now())
+      )
+    else {
+      preconditionFailure("A Seoul midnight must be constructible")
+    }
+    return next
+  }
+
+  // 앱을 켜둔 채 자정을 넘겨도 "오늘"이 어제에 머물지 않도록 한다.
+  // 사용자가 다른 날짜를 탐색 중이었다면 선택은 보존한다.
+  func refreshToday() {
+    let newToday = calendar.startOfDay(for: clock.now())
+    guard newToday != today else { return }
+    let wasViewingToday = calendar.isDate(
+      selectedDate,
+      inSameDayAs: today
+    )
+    today = newToday
+    if wasViewingToday {
+      selectedDate = newToday
+    }
+  }
+
+  // 화면이 살아 있는 동안 서울 자정마다 다시 발화한다. 호출한 Task가
+  // 취소되면 루프도 함께 끝나고, 늦게 깨어난 경우는 foreground 복귀의
+  // refreshToday()가 보완한다.
+  func runMidnightRefreshLoop() async {
+    while !Task.isCancelled {
+      do {
+        try await clock.sleep(until: nextSeoulMidnight)
+      } catch {
+        return
+      }
+      guard !Task.isCancelled else { return }
+      refreshToday()
+      await reload()
+    }
   }
 
   var weekDates: [Date] {
@@ -349,6 +398,7 @@ struct HomeTabRoot: View {
   private let environment: AppEnvironment
   private let isSelected: Bool
   @State private var model: HomeTabModel
+  @Environment(\.scenePhase) private var scenePhase
 
   init(environment: AppEnvironment, isSelected: Bool) {
     self.environment = environment
@@ -372,6 +422,12 @@ struct HomeTabRoot: View {
     .task(id: isSelected) {
       guard isSelected else { return }
       await model.reload()
+      await model.runMidnightRefreshLoop()
+    }
+    .onChange(of: scenePhase) { _, newPhase in
+      guard newPhase == .active, isSelected else { return }
+      model.refreshToday()
+      Task { await model.reload() }
     }
   }
 

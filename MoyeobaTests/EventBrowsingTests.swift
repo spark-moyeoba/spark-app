@@ -136,6 +136,87 @@ final class EventBrowsingTests: XCTestCase {
   }
 
   @MainActor
+  func testRefreshTodayAdvancesTodayAndPreservesExplicitSelection() {
+    let manualClock = ManualBrowsingTestClock(
+      date(year: 2026, month: 3, day: 2, hour: 9)
+    )
+    let repository = BrowsingEventRepositorySpy(responses: [])
+    let model = HomeTabModel(
+      eventRepository: repository,
+      clock: manualClock.clock
+    )
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-02")
+
+    model.refreshToday()
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-02")
+    XCTAssertEqual(
+      MoyeobaDateText.dateIdentifier(model.selectedDate),
+      "2026-03-02"
+    )
+
+    manualClock.set(date(year: 2026, month: 3, day: 3, hour: 0, minute: 5))
+    model.refreshToday()
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-03")
+    XCTAssertEqual(
+      MoyeobaDateText.dateIdentifier(model.selectedDate),
+      "2026-03-03"
+    )
+
+    model.selectDate(date(year: 2026, month: 3, day: 6, hour: 0))
+    manualClock.set(date(year: 2026, month: 3, day: 4, hour: 0, minute: 5))
+    model.refreshToday()
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-04")
+    XCTAssertEqual(
+      MoyeobaDateText.dateIdentifier(model.selectedDate),
+      "2026-03-06"
+    )
+  }
+
+  @MainActor
+  func testMidnightLoopRefiresAcrossConsecutiveSeoulMidnights() async throws {
+    let manualClock = ManualBrowsingTestClock(
+      date(year: 2026, month: 3, day: 2, hour: 23, minute: 59)
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [
+        .success(EventSnapshot(events: [])),
+        .success(EventSnapshot(events: [])),
+      ]
+    )
+    let model = HomeTabModel(
+      eventRepository: repository,
+      clock: manualClock.clock
+    )
+    let loop = Task { @MainActor in
+      await model.runMidnightRefreshLoop()
+    }
+
+    await manualClock.waitUntilSleeping()
+    manualClock.set(date(year: 2026, month: 3, day: 3, hour: 0))
+    await manualClock.waitUntilSleeping()
+
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-03")
+    XCTAssertEqual(
+      MoyeobaDateText.dateIdentifier(model.selectedDate),
+      "2026-03-03"
+    )
+    XCTAssertEqual(repository.snapshotCallCount, 1)
+
+    manualClock.set(date(year: 2026, month: 3, day: 4, hour: 0))
+    await manualClock.waitUntilSleeping()
+
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-04")
+    XCTAssertEqual(repository.snapshotCallCount, 2)
+
+    loop.cancel()
+    manualClock.set(date(year: 2026, month: 3, day: 5, hour: 0))
+    await loop.value
+
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-04")
+    XCTAssertEqual(repository.snapshotCallCount, 2)
+  }
+
+  @MainActor
   func testUpcomingEventsExcludeStartedEventsAndUseStableOrder()
     async throws
   {
@@ -1626,5 +1707,73 @@ private final class ControlledBrowsingEventRepository: EventRepository {
     actingUserID: UUID
   ) async throws -> WaitlistOfferResponseResult {
     throw EventBrowsingTestError.unsupportedMutation
+  }
+}
+
+private final class ManualBrowsingTestClock: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: Date
+  private var sleepers:
+    [(
+      deadline: Date,
+      continuation: CheckedContinuation<Void, Never>
+    )] = []
+  private var sleepWaiters: [CheckedContinuation<Void, Never>] = []
+
+  init(_ value: Date) {
+    self.value = value
+  }
+
+  var clock: AppClock {
+    AppClock.custom(
+      now: { [self] in current() },
+      sleepUntil: { [self] deadline in
+        await sleep(until: deadline)
+      }
+    )
+  }
+
+  func set(_ value: Date) {
+    let continuations: [CheckedContinuation<Void, Never>] = lock.withLock {
+      self.value = value
+      let ready = sleepers.filter { $0.deadline <= value }
+      sleepers.removeAll { $0.deadline <= value }
+      return ready.map(\.continuation)
+    }
+    for continuation in continuations {
+      continuation.resume()
+    }
+  }
+
+  func waitUntilSleeping() async {
+    let alreadySleeping = lock.withLock { !sleepers.isEmpty }
+    guard !alreadySleeping else { return }
+    await withCheckedContinuation { continuation in
+      lock.withLock {
+        sleepWaiters.append(continuation)
+      }
+    }
+  }
+
+  private func sleep(until deadline: Date) async {
+    await withCheckedContinuation { continuation in
+      let waiters: [CheckedContinuation<Void, Never>] = lock.withLock {
+        guard value < deadline else {
+          continuation.resume()
+          return []
+        }
+        sleepers.append((deadline, continuation))
+        let waiters = sleepWaiters
+        sleepWaiters.removeAll()
+        return waiters
+      }
+      for waiter in waiters {
+        waiter.resume()
+      }
+    }
+  }
+
+  private func current() -> Date {
+    lock.withLock { value }
   }
 }
