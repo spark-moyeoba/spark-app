@@ -41,8 +41,8 @@ struct MoyeobaApp: App {
         seedProvider: {
           let scenario =
             Self.isPersistenceUITesting
-            ? Self.launchScenario(clock: clock)
-            : DemoScenarios.standard(relativeTo: clock.now())
+            ? try Self.launchScenario(clock: clock)
+            : try DemoScenarios.standard(relativeTo: clock.now())
           return try Self.snapshot(for: scenario)
         },
         environmentBuilder: { snapshot in
@@ -104,7 +104,7 @@ struct MoyeobaApp: App {
     isInMemoryUITesting || isPersistenceUITesting
   }
 
-  private static func launchScenario(clock: AppClock) -> DemoScenario {
+  private static func launchScenario(clock: AppClock) throws -> DemoScenario {
     #if DEBUG
       let processInfo = ProcessInfo.processInfo
       if isAutomatedUITesting {
@@ -128,7 +128,7 @@ struct MoyeobaApp: App {
         }
       }
     #endif
-    return DemoScenarios.standard(relativeTo: clock.now())
+    return try DemoScenarios.standard(relativeTo: clock.now())
   }
 
   private static func launchClock() -> AppClock {

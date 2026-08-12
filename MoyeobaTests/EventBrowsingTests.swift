@@ -1176,7 +1176,7 @@ final class EventBrowsingTests: XCTestCase {
       hour: 15
     )
     let baseline = DemoScenarios.standard
-    let shifted = DemoScenarios.standard(relativeTo: referenceDate)
+    let shifted = try DemoScenarios.standard(relativeTo: referenceDate)
     let baselineSchedule = try XCTUnwrap(baseline.schedules.first)
     let shiftedSchedule = try XCTUnwrap(shifted.schedules.first)
     let baselineEvent = try XCTUnwrap(baseline.events.first)
@@ -1213,7 +1213,7 @@ final class EventBrowsingTests: XCTestCase {
       "2026-03-02"
     )
     XCTAssertEqual(
-      DemoScenarios.standard(relativeTo: MoyeobaTime.testReferenceDate),
+      try DemoScenarios.standard(relativeTo: MoyeobaTime.testReferenceDate),
       baseline
     )
   }
