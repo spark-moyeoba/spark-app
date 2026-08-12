@@ -131,6 +131,7 @@ enum AppSnapshotCorruption: Error, Equatable, Sendable {
   case invalidVersionHeader
   case malformedRecord
   case domainInvalid
+  case oversizedSnapshot
 }
 
 enum AppSnapshotReadFailure: Error, Equatable, Sendable {
@@ -661,6 +662,7 @@ private struct PersistedWaitlistEntryV1: Codable {
 // MARK: - Sibling temporary file + atomic replace
 
 protocol AppSnapshotFileSystem {
+  func fileSize(at url: URL) throws -> Int
   func read(from url: URL) throws -> Data
   func writeTemporary(_ data: Data, to url: URL) throws
   func replaceAtomically(itemAt temporaryURL: URL, targetURL: URL) throws
@@ -668,6 +670,13 @@ protocol AppSnapshotFileSystem {
 }
 
 struct FoundationAppSnapshotFileSystem: AppSnapshotFileSystem {
+  func fileSize(at url: URL) throws -> Int {
+    let attributes = try FileManager.default.attributesOfItem(
+      atPath: url.path
+    )
+    return (attributes[.size] as? NSNumber)?.intValue ?? 0
+  }
+
   func read(from url: URL) throws -> Data {
     try Data(contentsOf: url)
   }
@@ -726,31 +735,26 @@ final class AtomicAppSnapshotPersistence: AppSnapshotPersistence {
     self.temporaryName = temporaryName
   }
 
+  // 비정상적으로 큰 파일이 typed recovery에 도달하기 전에 memory pressure로
+  // process를 죽이지 못하도록 read 전에 크기를 검사한다.
+  static let maximumSnapshotByteCount = 32 * 1024 * 1024
+
   func load() -> AppSnapshotLoadOutcome {
+    let byteCount: Int
+    do {
+      byteCount = try fileSystem.fileSize(at: fileURL)
+    } catch {
+      return Self.readFailureOutcome(for: error)
+    }
+    guard byteCount <= Self.maximumSnapshotByteCount else {
+      return .corrupt(.oversizedSnapshot)
+    }
+
     let data: Data
     do {
       data = try fileSystem.read(from: fileURL)
     } catch {
-      let nsError = error as NSError
-      if nsError.domain == NSCocoaErrorDomain,
-        nsError.code == NSFileReadNoSuchFileError
-      {
-        return .missing
-      }
-      if nsError.domain == NSPOSIXErrorDomain, nsError.code == ENOENT {
-        return .missing
-      }
-      if nsError.domain == NSCocoaErrorDomain,
-        nsError.code == NSFileReadNoPermissionError
-      {
-        return .readFailure(.permissionDenied)
-      }
-      if nsError.domain == NSPOSIXErrorDomain,
-        nsError.code == EACCES || nsError.code == EPERM
-      {
-        return .readFailure(.permissionDenied)
-      }
-      return .readFailure(.io)
+      return Self.readFailureOutcome(for: error)
     }
 
     switch codec.decode(data) {
@@ -761,6 +765,32 @@ final class AtomicAppSnapshotPersistence: AppSnapshotPersistence {
     case .unsupportedVersion(let version):
       return .unsupportedVersion(version)
     }
+  }
+
+  private static func readFailureOutcome(
+    for error: any Error
+  ) -> AppSnapshotLoadOutcome {
+    let nsError = error as NSError
+    if nsError.domain == NSCocoaErrorDomain,
+      nsError.code == NSFileReadNoSuchFileError
+        || nsError.code == NSFileNoSuchFileError
+    {
+      return .missing
+    }
+    if nsError.domain == NSPOSIXErrorDomain, nsError.code == ENOENT {
+      return .missing
+    }
+    if nsError.domain == NSCocoaErrorDomain,
+      nsError.code == NSFileReadNoPermissionError
+    {
+      return .readFailure(.permissionDenied)
+    }
+    if nsError.domain == NSPOSIXErrorDomain,
+      nsError.code == EACCES || nsError.code == EPERM
+    {
+      return .readFailure(.permissionDenied)
+    }
+    return .readFailure(.io)
   }
 
   func replace(with snapshot: AppDomainSnapshot) throws {

@@ -271,6 +271,54 @@ final class AppPersistenceTests: XCTestCase {
     XCTAssertEqual(persistence.load(), .loaded(snapshot))
   }
 
+  func testOversizedSnapshotBecomesTypedCorruptionWithoutReading() throws {
+    let snapshot = try minimalSnapshot()
+    let codec = AppSnapshotV1Codec()
+    let target = URL(fileURLWithPath: "/virtual/app.json")
+    let fileSystem = PersistenceFileSystemSpy(
+      files: [target: try codec.encode(snapshot)]
+    )
+    let persistence = AtomicAppSnapshotPersistence(
+      fileURL: target,
+      fileSystem: fileSystem,
+      temporaryName: { "candidate.tmp" }
+    )
+
+    fileSystem.fileSizeOverrides[target] =
+      AtomicAppSnapshotPersistence.maximumSnapshotByteCount + 1
+    XCTAssertEqual(persistence.load(), .corrupt(.oversizedSnapshot))
+    XCTAssertEqual(fileSystem.readCallCount, 0)
+
+    fileSystem.fileSizeOverrides[target] =
+      AtomicAppSnapshotPersistence.maximumSnapshotByteCount
+    XCTAssertEqual(persistence.load(), .loaded(snapshot))
+    XCTAssertEqual(fileSystem.readCallCount, 1)
+  }
+
+  func testFoundationFileSystemReportsOversizedFileAsCorrupt() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(
+        "moyeoba-oversize-\(UUID().uuidString.lowercased())",
+        isDirectory: true
+      )
+    try FileManager.default.createDirectory(
+      at: directory,
+      withIntermediateDirectories: true
+    )
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let target = directory.appendingPathComponent("snapshot.json")
+    let oversizedData = Data(
+      count: AtomicAppSnapshotPersistence.maximumSnapshotByteCount + 1
+    )
+    try oversizedData.write(to: target)
+
+    XCTAssertEqual(
+      AtomicAppSnapshotPersistence(fileURL: target).load(),
+      .corrupt(.oversizedSnapshot)
+    )
+    XCTAssertEqual(try Data(contentsOf: target), oversizedData)
+  }
+
   func testEncodeWriteAndReplaceFailuresPreserveAuthoritativeFile()
     throws
   {
@@ -717,14 +765,26 @@ private final class PersistenceFileSystemSpy: AppSnapshotFileSystem {
   var readError: (any Error)?
   var writeError: (any Error)?
   var replaceError: (any Error)?
+  var fileSizeOverrides: [URL: Int] = [:]
   var writeCallCount = 0
+  var readCallCount = 0
   var removedURLs: [URL] = []
 
   init(files: [URL: Data] = [:]) {
     self.files = files
   }
 
+  func fileSize(at url: URL) throws -> Int {
+    if let override = fileSizeOverrides[url] { return override }
+    if let readError { throw readError }
+    guard let data = files[url] else {
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+    }
+    return data.count
+  }
+
   func read(from url: URL) throws -> Data {
+    readCallCount += 1
     if let readError { throw readError }
     guard let data = files[url] else {
       throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))

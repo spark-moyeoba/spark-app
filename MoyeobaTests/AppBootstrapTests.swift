@@ -84,6 +84,7 @@ final class AppBootstrapTests: XCTestCase {
     let unusedSeed = try snapshot(for: DemoScenarios.standard)
     let outcomes: [AppSnapshotLoadOutcome] = [
       .corrupt(.malformedRecord),
+      .corrupt(.oversizedSnapshot),
       .unsupportedVersion(7),
       .readFailure(.permissionDenied),
     ]
