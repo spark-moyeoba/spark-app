@@ -1,7 +1,8 @@
 import Foundation
 
 enum MoyeobaTime {
-  static func seoulCalendar() -> Calendar {
+  // Calendar는 값 타입이라 호출자가 mutate해도 캐시가 오염되지 않는다.
+  private static let seoulCalendarValue: Calendar = {
     var calendar = Calendar(identifier: .gregorian)
     guard let timeZone = TimeZone(identifier: "Asia/Seoul") else {
       preconditionFailure("Asia/Seoul must be available")
@@ -10,6 +11,10 @@ enum MoyeobaTime {
     calendar.firstWeekday = 2
     calendar.minimumDaysInFirstWeek = 4
     return calendar
+  }()
+
+  static func seoulCalendar() -> Calendar {
+    seoulCalendarValue
   }
 
   static let testReferenceDate: Date = {

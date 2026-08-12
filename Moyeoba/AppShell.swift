@@ -94,23 +94,23 @@ enum MoyeobaDateText {
   }
 
   static func dateAndTime(_ date: Date) -> String {
-    formatter("M월 d일 (E) HH:mm").string(from: date)
+    dateAndTimeFormatter.string(from: date)
   }
 
   static func monthYear(_ date: Date) -> String {
-    formatter("yyyy년 M월").string(from: date)
+    monthYearFormatter.string(from: date)
   }
 
   static func fullDate(_ date: Date) -> String {
-    formatter("M월 d일 EEEE").string(from: date)
+    fullDateFormatter.string(from: date)
   }
 
   static func shortWeekday(_ date: Date) -> String {
-    formatter("E").string(from: date)
+    shortWeekdayFormatter.string(from: date)
   }
 
   static func dayNumber(_ date: Date) -> String {
-    formatter("d").string(from: date)
+    dayNumberFormatter.string(from: date)
   }
 
   static func dateIdentifier(_ date: Date) -> String {
@@ -128,10 +128,25 @@ enum MoyeobaDateText {
   }
 
   private static func time(_ date: Date) -> String {
-    formatter("HH:mm").string(from: date)
+    timeFormatter.string(from: date)
   }
 
-  private static func formatter(_ format: String) -> DateFormatter {
+  // 생성 후 다시 mutate하지 않으며, DateFormatter의 formatting은 iOS 7+에서
+  // thread-safe이므로 공유 캐시가 안전하다.
+  nonisolated(unsafe) private static let dateAndTimeFormatter =
+    makeFormatter("M월 d일 (E) HH:mm")
+  nonisolated(unsafe) private static let monthYearFormatter =
+    makeFormatter("yyyy년 M월")
+  nonisolated(unsafe) private static let fullDateFormatter =
+    makeFormatter("M월 d일 EEEE")
+  nonisolated(unsafe) private static let shortWeekdayFormatter =
+    makeFormatter("E")
+  nonisolated(unsafe) private static let dayNumberFormatter =
+    makeFormatter("d")
+  nonisolated(unsafe) private static let timeFormatter =
+    makeFormatter("HH:mm")
+
+  private static func makeFormatter(_ format: String) -> DateFormatter {
     let formatter = DateFormatter()
     formatter.calendar = MoyeobaTime.seoulCalendar()
     formatter.locale = Locale(identifier: "ko_KR")
