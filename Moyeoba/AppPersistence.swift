@@ -156,6 +156,11 @@ enum AppSnapshotCommitError: Error, Equatable, Sendable {
 protocol AppSnapshotPersistence: AnyObject {
   func load() -> AppSnapshotLoadOutcome
   func replace(with snapshot: AppDomainSnapshot) throws
+  func removeOrphanedTemporaryFiles()
+}
+
+extension AppSnapshotPersistence {
+  func removeOrphanedTemporaryFiles() {}
 }
 
 enum AppSnapshotDecodingOutcome: Equatable, Sendable {
@@ -831,6 +836,24 @@ final class AtomicAppSnapshotPersistence: AppSnapshotPersistence {
     } catch {
       fileSystem.removeIfPresent(at: temporaryURL)
       throw AppSnapshotCommitError.atomicReplace
+    }
+  }
+
+  // Boot-time maintenance. replace() 도중 process가 죽어 남은 sibling
+  // temporary만 지우며, authoritative snapshot과 패턴이 다른 파일은
+  // 건드리지 않는다. replace() 내부에서는 다른 temporary를 지우지 않는다.
+  func removeOrphanedTemporaryFiles() {
+    let directory = fileURL.deletingLastPathComponent()
+    let contents = (try? FileManager.default.contentsOfDirectory(
+      at: directory,
+      includingPropertiesForKeys: nil
+    )) ?? []
+    for url in contents {
+      let name = url.lastPathComponent
+      guard name.hasPrefix(".moyeoba-snapshot-"), name.hasSuffix(".tmp"),
+        name != fileURL.lastPathComponent
+      else { continue }
+      try? FileManager.default.removeItem(at: url)
     }
   }
 }

@@ -163,6 +163,7 @@ final class AppBootstrapModel {
     phase = .busy(.loading)
     defer { isOperating = false }
 
+    persistence.removeOrphanedTemporaryFiles()
     switch persistence.load() {
     case .missing:
       phase = .busy(.bootstrapping)

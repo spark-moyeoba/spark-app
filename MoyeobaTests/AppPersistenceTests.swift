@@ -430,6 +430,38 @@ final class AppPersistenceTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: orphan), Data("partial".utf8))
   }
 
+  func testBootMaintenanceRemovesOnlyOrphanedSnapshotTemporaries() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(
+        "moyeoba-maintenance-\(UUID().uuidString.lowercased())",
+        isDirectory: true
+      )
+    try FileManager.default.createDirectory(
+      at: directory,
+      withIntermediateDirectories: true
+    )
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let target = directory.appendingPathComponent("snapshot.json")
+    let persistence = AtomicAppSnapshotPersistence(fileURL: target)
+    let snapshot = try minimalSnapshot()
+    try persistence.replace(with: snapshot)
+
+    let orphanedTemporary = directory.appendingPathComponent(
+      ".moyeoba-snapshot-orphan.tmp"
+    )
+    try Data("partial".utf8).write(to: orphanedTemporary)
+    let unrelatedFile = directory.appendingPathComponent("orphan.tmp")
+    try Data("keep".utf8).write(to: unrelatedFile)
+
+    persistence.removeOrphanedTemporaryFiles()
+
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: orphanedTemporary.path)
+    )
+    XCTAssertEqual(try Data(contentsOf: unrelatedFile), Data("keep".utf8))
+    XCTAssertEqual(persistence.load(), .loaded(snapshot))
+  }
+
   @MainActor
   func testSharedStorePreservesOtherRepositoryStateAcrossTransactions()
     async throws

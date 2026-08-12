@@ -41,6 +41,7 @@ final class AppBootstrapTests: XCTestCase {
     XCTAssertEqual(seedCallCount, 1)
     XCTAssertEqual(persistence.replacedSnapshots, [seed])
     XCTAssertEqual(builtSnapshots, [seed])
+    XCTAssertEqual(persistence.maintenanceCallCount, 1)
     XCTAssertNotNil(model.environment)
     assertReady(model.phase, generation: 1)
   }
@@ -527,6 +528,7 @@ private final class BootstrapPersistenceSpy: AppSnapshotPersistence {
   private let onReplace: (AppDomainSnapshot) -> Void
 
   private(set) var loadCallCount = 0
+  private(set) var maintenanceCallCount = 0
   private(set) var replacedSnapshots: [AppDomainSnapshot] = []
 
   init(
@@ -548,6 +550,10 @@ private final class BootstrapPersistenceSpy: AppSnapshotPersistence {
       preconditionFailure("A bootstrap load outcome must be configured")
     }
     return outcomes.removeFirst()
+  }
+
+  func removeOrphanedTemporaryFiles() {
+    maintenanceCallCount += 1
   }
 
   func replace(with snapshot: AppDomainSnapshot) throws {
