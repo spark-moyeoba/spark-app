@@ -120,7 +120,7 @@ struct ScheduleEditorView: View {
       .accessibilityIdentifier("schedule.delete.confirm")
       Button("취소", role: .cancel) {}
     } message: {
-      Text("삭제한 일정은 현재 앱 실행 중에 복구할 수 없어요.")
+      Text("삭제한 일정은 복구할 수 없어요.")
     }
   }
 
