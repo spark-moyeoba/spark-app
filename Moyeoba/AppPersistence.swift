@@ -686,12 +686,27 @@ struct FoundationAppSnapshotFileSystem: AppSnapshotFileSystem {
     try Data(contentsOf: url)
   }
 
+  // 개인 일정이 담기므로 Data Protection을 명시한다. complete 대신
+  // untilFirstUserAuthentication을 쓰는 이유: 잠금 중 read failure를
+  // 늘리면 A1이 막은 destructive recovery 경로가 다시 자주 노출된다.
+  // rename이 속성을 보존하므로 temporary에 건 protection이 target으로
+  // 승계된다.
   func writeTemporary(_ data: Data, to url: URL) throws {
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(),
-      withIntermediateDirectories: true
+      withIntermediateDirectories: true,
+      attributes: [
+        .protectionKey:
+          FileProtectionType.completeUntilFirstUserAuthentication,
+      ]
     )
-    try data.write(to: url, options: .withoutOverwriting)
+    try data.write(
+      to: url,
+      options: [
+        .withoutOverwriting,
+        .completeFileProtectionUntilFirstUserAuthentication,
+      ]
+    )
   }
 
   func replaceAtomically(

@@ -430,6 +430,28 @@ final class AppPersistenceTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: orphan), Data("partial".utf8))
   }
 
+  func testTemporaryWriteAppliesFileProtectionWhenSupported() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(
+        "moyeoba-protection-\(UUID().uuidString.lowercased())",
+        isDirectory: true
+      )
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let target = directory.appendingPathComponent("snapshot.json")
+    let persistence = AtomicAppSnapshotPersistence(fileURL: target)
+
+    try persistence.replace(with: try minimalSnapshot())
+
+    let attributes = try FileManager.default.attributesOfItem(
+      atPath: target.path
+    )
+    // Simulator는 Data Protection을 강제하지 않으므로 attribute가 있을
+    // 때만 class를 단언하고, locked-state 동작은 실기기 수동 gate로 확인한다.
+    if let protection = attributes[.protectionKey] as? FileProtectionType {
+      XCTAssertEqual(protection, .completeUntilFirstUserAuthentication)
+    }
+  }
+
   func testBootMaintenanceRemovesOnlyOrphanedSnapshotTemporaries() throws {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(
