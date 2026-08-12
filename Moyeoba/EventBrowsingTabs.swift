@@ -173,9 +173,11 @@ final class HomeTabModel {
   ) {
     self.eventRepository = eventRepository
     self.clock = clock
-    calendar = MoyeobaTime.seoulCalendar()
-    today = calendar.startOfDay(for: clock.now())
-    selectedDate = today
+    let calendar = MoyeobaTime.seoulCalendar()
+    self.calendar = calendar
+    let startOfToday = calendar.startOfDay(for: clock.now())
+    today = startOfToday
+    selectedDate = startOfToday
   }
 
   private var nextSeoulMidnight: Date {
