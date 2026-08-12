@@ -310,6 +310,41 @@ final class AppleCalendarIntegrationTests: XCTestCase {
   }
 
   @MainActor
+  func testAuthorizationChangeDuringFetchIgnoresStaleTaskAfterDraftEdit()
+    async throws
+  {
+    let provider = SuspendedCalendarFetchProvider(status: .fullAccess)
+    let model = try makeModel(provider: provider)
+    await model.setAppleCalendarIncluded(true)
+
+    let findTask = Task { @MainActor in
+      await model.findCandidates()
+    }
+    await provider.waitUntilFetchIsPending()
+    XCTAssertEqual(model.phase, .calculating)
+
+    var editedDraft = model.draft
+    editedDraft.title = "수정된 제목"
+    model.draft = editedDraft
+    XCTAssertEqual(model.phase, .editing)
+
+    provider.setStatus(.denied)
+    provider.failPendingFetch(
+      with: AppleCalendarBusyProviderError.authorizationChanged
+    )
+    await findTask.value
+
+    XCTAssertEqual(model.phase, .editing)
+    XCTAssertEqual(model.appleCalendarSourceState, .ready)
+    XCTAssertNil(model.recommendationResult)
+
+    await model.findCandidates()
+
+    XCTAssertEqual(model.phase, .recommendations)
+    XCTAssertEqual(model.appleCalendarSourceState, .unavailable(.denied))
+  }
+
+  @MainActor
   func testCalendarChangeInvalidatesRecommendationsAndRefetchesOnDemand()
     async throws
   {
@@ -450,7 +485,7 @@ final class AppleCalendarIntegrationTests: XCTestCase {
 
   @MainActor
   private func makeModel(
-    provider: AppleCalendarBusyProviderSpy,
+    provider: any AppleCalendarBusyProviding,
     rescheduling event: Event? = nil,
     eventRepository suppliedEventRepository: (any EventRepository)? = nil
   ) throws -> EventCreationModel {
@@ -658,6 +693,55 @@ private final class AppleCalendarBusyProviderSpy:
     queryCalls.append(queryRanges)
     guard !fetchResults.isEmpty else { return [] }
     return try fetchResults.removeFirst().get()
+  }
+}
+
+@MainActor
+private final class SuspendedCalendarFetchProvider:
+  AppleCalendarBusyProviding
+{
+  private var pendingFetch: CheckedContinuation<[BusyInterval], any Error>?
+  private var pendingWaiters: [CheckedContinuation<Void, Never>] = []
+  private var status: AppleCalendarAuthorization
+
+  init(status: AppleCalendarAuthorization) {
+    self.status = status
+  }
+
+  func waitUntilFetchIsPending() async {
+    guard pendingFetch == nil else { return }
+    await withCheckedContinuation { continuation in
+      pendingWaiters.append(continuation)
+    }
+  }
+
+  func failPendingFetch(with error: any Error) {
+    guard let pendingFetch else { return }
+    self.pendingFetch = nil
+    pendingFetch.resume(throwing: error)
+  }
+
+  func setStatus(_ status: AppleCalendarAuthorization) {
+    self.status = status
+  }
+
+  func authorizationStatus() -> AppleCalendarAuthorization {
+    status
+  }
+
+  func requestFullAccess() async throws -> AppleCalendarAuthorization {
+    status
+  }
+
+  func busyIntervals(
+    in queryRanges: [AppleCalendarQueryRange]
+  ) async throws -> [BusyInterval] {
+    try await withCheckedThrowingContinuation { continuation in
+      pendingFetch = continuation
+      let waiters = pendingWaiters
+      pendingWaiters.removeAll()
+      waiters.forEach { $0.resume() }
+    }
   }
 }
 

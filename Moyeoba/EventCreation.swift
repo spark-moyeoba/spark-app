@@ -768,6 +768,7 @@ final class EventCreationModel {
             } catch is CancellationError {
               throw CancellationError()
             } catch AppleCalendarBusyProviderError.authorizationChanged {
+              guard requestedRevision == draftRevision else { return }
               let currentAuthorization = appleCalendarBusyProvider
                 .authorizationStatus()
               appleCalendarSourceState = .unavailable(currentAuthorization)
