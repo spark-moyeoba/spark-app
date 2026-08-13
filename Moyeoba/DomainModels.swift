@@ -12,10 +12,9 @@ enum DomainValidationError: Error, Equatable, Sendable {
   case emptyEventTitle
   case invalidEventInterval
   case invalidEventCapacity
-  case eventHasNoParticipants
   case duplicateEventParticipant(UUID)
-  case creatorNotParticipant
   case eventCapacityExceeded
+  case unlimitedEventHasWaitlist
   case waitlistParticipantNotFound(UUID)
   case duplicateWaitlistEntry(UUID)
   case waitlistStatusMismatch(UUID)
@@ -162,28 +161,8 @@ struct ScheduleBlock: Identifiable, Hashable, Sendable {
 }
 
 enum AttendanceStatus: Hashable, Sendable {
-  case pending
   case attending
-  case declined
-  case maybe
   case waitlisted
-}
-
-enum AttendanceResponse: Hashable, Sendable {
-  case attending
-  case declined
-  case maybe
-
-  var status: AttendanceStatus {
-    switch self {
-    case .attending:
-      .attending
-    case .declined:
-      .declined
-    case .maybe:
-      .maybe
-    }
-  }
 }
 
 struct EventParticipant: Identifiable, Hashable, Sendable {
@@ -236,9 +215,10 @@ struct Event: Identifiable, Hashable, Sendable {
   let creatorID: UUID
   let lifecycle: EventLifecycle
   let title: String
+  let location: String?
   let start: Date
   let end: Date
-  let capacity: Int
+  let capacity: Int?
   let participants: [EventParticipant]
   let waitlist: [WaitlistEntry]
 
@@ -248,9 +228,10 @@ struct Event: Identifiable, Hashable, Sendable {
     creatorID: UUID,
     lifecycle: EventLifecycle = .active,
     title: String,
+    location: String? = nil,
     start: Date,
     end: Date,
-    capacity: Int,
+    capacity: Int? = nil,
     participants: [EventParticipant],
     waitlist: [WaitlistEntry] = []
   ) throws {
@@ -263,30 +244,30 @@ struct Event: Identifiable, Hashable, Sendable {
     else {
       throw DomainValidationError.invalidEventInterval
     }
-    guard capacity > 0 else {
+    if let capacity, capacity <= 0 {
       throw DomainValidationError.invalidEventCapacity
-    }
-    guard !participants.isEmpty else {
-      throw DomainValidationError.eventHasNoParticipants
     }
 
     var participantsByID: [UUID: EventParticipant] = [:]
     for participant in participants {
-      guard participantsByID.updateValue(
-        participant,
-        forKey: participant.userID
-      ) == nil else {
+      guard
+        participantsByID.updateValue(
+          participant,
+          forKey: participant.userID
+        ) == nil
+      else {
         throw DomainValidationError.duplicateEventParticipant(
           participant.userID
         )
       }
     }
-    guard participantsByID[creatorID] != nil else {
-      throw DomainValidationError.creatorNotParticipant
-    }
-    guard participants.count(where: { $0.status == .attending }) <= capacity
-    else {
+    if let capacity,
+      participants.count(where: { $0.status == .attending }) > capacity
+    {
       throw DomainValidationError.eventCapacityExceeded
+    }
+    if capacity == nil, !waitlist.isEmpty {
+      throw DomainValidationError.unlimitedEventHasWaitlist
     }
 
     if lifecycle == .cancelled {
@@ -347,9 +328,10 @@ struct Event: Identifiable, Hashable, Sendable {
     }
 
     let activeOfferCount = waitlist.count(where: { $0.status.isOffered })
-    guard participants.count(where: { $0.status == .attending })
-      + activeOfferCount <= capacity
-    else {
+    if let capacity,
+      participants.count(where: { $0.status == .attending })
+        + activeOfferCount > capacity
+    {
       throw DomainValidationError.eventCapacityReservationsExceeded
     }
 
@@ -358,6 +340,7 @@ struct Event: Identifiable, Hashable, Sendable {
     self.creatorID = creatorID
     self.lifecycle = lifecycle
     self.title = title
+    self.location = Self.normalizedLocation(location)
     self.start = start
     self.end = end
     self.capacity = capacity
@@ -377,12 +360,13 @@ struct Event: Identifiable, Hashable, Sendable {
     attendingCount + activeOfferCount
   }
 
-  var availableSeatCount: Int {
-    max(0, capacity - reservedSeatCount)
+  var availableSeatCount: Int? {
+    capacity.map { max(0, $0 - reservedSeatCount) }
   }
 
   var isAtCapacity: Bool {
-    reservedSeatCount >= capacity
+    guard let capacity else { return false }
+    return reservedSeatCount >= capacity
   }
 
   func participant(withID userID: UUID) -> EventParticipant? {
@@ -402,10 +386,16 @@ struct Event: Identifiable, Hashable, Sendable {
     }
     return lhs.participantID.uuidString < rhs.participantID.uuidString
   }
+
+  private static func normalizedLocation(_ location: String?) -> String? {
+    guard let location else { return nil }
+    let normalized = location.trimmingCharacters(in: .whitespacesAndNewlines)
+    return normalized.isEmpty ? nil : normalized
+  }
 }
 
-private extension String {
-  var isBlank: Bool {
+extension String {
+  fileprivate var isBlank: Bool {
     trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
 }

@@ -107,11 +107,17 @@ private final class ShellEventRepositorySpy: EventRepository {
     throw ShellRepositorySpyError.unsupportedMutation
   }
 
-  func respond(
-    to eventID: UUID,
-    with response: AttendanceResponse,
+  func join(
+    eventID: UUID,
     actingUserID: UUID
-  ) async throws -> AttendanceChangeResult {
+  ) async throws -> EventJoinResult {
+    throw ShellRepositorySpyError.unsupportedMutation
+  }
+
+  func leave(
+    eventID: UUID,
+    actingUserID: UUID
+  ) async throws -> Event {
     throw ShellRepositorySpyError.unsupportedMutation
   }
 

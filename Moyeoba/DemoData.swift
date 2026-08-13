@@ -158,13 +158,12 @@ private enum DemoDataFactory {
         groupID: groupID,
         creatorID: currentUserID,
         title: "프로젝트 킥오프",
+        location: "학생회관 2층",
         start: date(dayOffset: 1, hour: 18),
         end: date(dayOffset: 1, hour: 19),
-        capacity: 4,
         participants: [
           EventParticipant(userID: currentUserID, status: .attending),
-          EventParticipant(userID: userTwoID, status: .pending),
-          EventParticipant(userID: userThreeID, status: .maybe),
+          EventParticipant(userID: userTwoID, status: .attending),
         ]
       )
       return DemoScenario(
@@ -185,21 +184,25 @@ private enum DemoDataFactory {
       for: MoyeobaTime.testReferenceDate
     )
     let referenceDay = calendar.startOfDay(for: referenceDate)
-    guard let dayOffset = calendar.dateComponents(
-      [.day],
-      from: baselineDay,
-      to: referenceDay
-    ).day else {
+    guard
+      let dayOffset = calendar.dateComponents(
+        [.day],
+        from: baselineDay,
+        to: referenceDay
+      ).day
+    else {
       throw DemoDataError.invalidReferenceDate
     }
     guard dayOffset != 0 else { return scenario }
 
     func shifted(_ date: Date) throws -> Date {
-      guard let shiftedDate = calendar.date(
-        byAdding: .day,
-        value: dayOffset,
-        to: date
-      ) else {
+      guard
+        let shiftedDate = calendar.date(
+          byAdding: .day,
+          value: dayOffset,
+          to: date
+        )
+      else {
         throw DemoDataError.invalidReferenceDate
       }
       return shiftedDate
@@ -233,6 +236,7 @@ private enum DemoDataFactory {
         creatorID: event.creatorID,
         lifecycle: event.lifecycle,
         title: event.title,
+        location: event.location,
         start: shifted(event.start),
         end: shifted(event.end),
         capacity: event.capacity,
@@ -270,8 +274,7 @@ private enum DemoDataFactory {
         end: date(dayOffset: 1, hour: 19),
         capacity: 1,
         participants: [
-          EventParticipant(userID: currentUserID, status: .pending),
-          EventParticipant(userID: userTwoID, status: .attending),
+          EventParticipant(userID: userTwoID, status: .attending)
         ]
       )
       return DemoScenario(
@@ -301,7 +304,7 @@ private enum DemoDataFactory {
           WaitlistEntry(
             participantID: currentUserID,
             requestedAt: date(dayOffset: 0, hour: 8)
-          ),
+          )
         ]
       )
       return DemoScenario(
@@ -327,7 +330,6 @@ private enum DemoDataFactory {
           EventParticipant(userID: currentUserID, status: .attending),
           EventParticipant(userID: userTwoID, status: .waitlisted),
           EventParticipant(userID: userThreeID, status: .waitlisted),
-          EventParticipant(userID: userFourID, status: .pending),
         ],
         waitlist: [
           WaitlistEntry(
@@ -353,7 +355,8 @@ private enum DemoDataFactory {
     offerExpiresAtNow: Bool
   ) -> DemoScenario {
     checked {
-      let offerExpiresAt = offerExpiresAtNow
+      let offerExpiresAt =
+        offerExpiresAtNow
         ? MoyeobaTime.testReferenceDate
         : date(dayOffset: 1, hour: 9)
       let event = try Event(
@@ -442,7 +445,7 @@ private enum DemoDataFactory {
             startHour: 13,
             endHour: 14,
             endMinute: 30
-          ),
+          )
         ]
       ),
       ParticipantBusyIntervals(participantID: userFourID, intervals: []),
@@ -482,11 +485,12 @@ private enum DemoDataFactory {
     minute: Int = 0
   ) -> Date {
     let calendar = MoyeobaTime.seoulCalendar()
-    guard let day = calendar.date(
-      byAdding: .day,
-      value: dayOffset,
-      to: MoyeobaTime.testReferenceDate
-    ),
+    guard
+      let day = calendar.date(
+        byAdding: .day,
+        value: dayOffset,
+        to: MoyeobaTime.testReferenceDate
+      ),
       let date = calendar.date(
         bySettingHour: hour,
         minute: minute,

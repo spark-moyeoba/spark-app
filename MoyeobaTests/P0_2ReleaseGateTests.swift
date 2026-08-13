@@ -64,12 +64,12 @@ final class P0_2ReleaseGateTests: XCTestCase {
         groupID: group.id,
         creatorID: currentUserID,
         title: "취소 수명주기 검증",
+        location: nil,
         start: MoyeobaTime.testReferenceDate.addingTimeInterval(2 * 24 * 60 * 60),
         end: MoyeobaTime.testReferenceDate.addingTimeInterval(
           2 * 24 * 60 * 60 + 60 * 60
         ),
-        capacity: group.memberIDs.count,
-        participantIDs: group.memberIDs,
+        capacity: group.memberIDs.count
       ),
       actingUserID: currentUserID
     )
@@ -192,10 +192,7 @@ final class P0_2ReleaseGateTests: XCTestCase {
     XCTAssertEqual(persisted.events, caughtUp.events)
 
     let event = try XCTUnwrap(caughtUp.events.first)
-    XCTAssertEqual(
-      event.participant(withID: initial.catalog.currentUser.id)?.status,
-      .pending
-    )
+    XCTAssertNil(event.participant(withID: initial.catalog.currentUser.id))
     XCTAssertEqual(event.waitlist.count, 1)
     guard case .offered(let expiration) = event.waitlist[0].status else {
       return XCTFail("The next approved entry must receive the released seat")

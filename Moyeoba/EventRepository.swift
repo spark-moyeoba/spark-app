@@ -4,15 +4,16 @@ struct EventCreationInput: Hashable, Sendable {
   let groupID: UUID
   let creatorID: UUID
   let title: String
+  let location: String?
   let start: Date
   let end: Date
-  let capacity: Int
-  let participantIDs: [UUID]
+  let capacity: Int?
 }
 
 struct EventDetailsUpdateInput: Hashable, Sendable {
   let title: String
-  let capacity: Int
+  let location: String?
+  let capacity: Int?
 }
 
 struct EventRescheduleInput: Hashable, Sendable {
@@ -24,9 +25,16 @@ struct EventSnapshot: Hashable, Sendable {
   let events: [Event]
 }
 
-enum AttendanceChangeResult: Hashable, Sendable {
-  case updated
-  case capacityFull
+enum EventJoinResult: Hashable, Sendable {
+  case joined(Event)
+  case capacityFull(Event)
+
+  var event: Event {
+    switch self {
+    case .joined(let event), .capacityFull(let event):
+      event
+    }
+  }
 }
 
 enum WaitlistReviewDecision: Hashable, Sendable {
@@ -54,10 +62,12 @@ enum EventRepositoryError: Error, Equatable, Sendable {
   case permissionDenied
   case emptyTitle
   case invalidInterval
+  case startNotFuture
   case invalidCapacity
-  case eventHasNoParticipants
-  case duplicateParticipant(UUID)
-  case creatorNotParticipant
+  case duplicateGroupID(UUID)
+  case groupNotFound(UUID)
+  case currentUserNotGroupMember(UUID)
+  case participantNotGroupMember(eventID: UUID, participantID: UUID)
   case eventNotFound(UUID)
   case eventNotUpcoming(UUID)
   case eventEnded(UUID)
@@ -110,11 +120,16 @@ protocol EventRepository: AnyObject {
     actingUserID: UUID
   ) async throws -> Event
 
-  func respond(
-    to eventID: UUID,
-    with response: AttendanceResponse,
+  func join(
+    eventID: UUID,
     actingUserID: UUID
-  ) async throws -> AttendanceChangeResult
+  ) async throws -> EventJoinResult
+
+  @discardableResult
+  func leave(
+    eventID: UUID,
+    actingUserID: UUID
+  ) async throws -> Event
 
   @discardableResult
   func joinWaitlist(
@@ -146,24 +161,47 @@ protocol EventRepository: AnyObject {
 @MainActor
 final class InMemoryEventRepository: EventRepository {
   private let currentUserID: UUID
+  private let groupsByID: [UUID: Group]
   private var events: [Event]
   private var uuidGenerator: UUIDGenerator
   private let clock: AppClock
 
   init(
     currentUserID: UUID,
+    groups: [Group],
     events: [Event] = [],
     uuidGenerator: UUIDGenerator = .system(),
     clock: AppClock = .system()
   ) throws {
+    var groupsByID: [UUID: Group] = [:]
+    for group in groups {
+      guard groupsByID.updateValue(group, forKey: group.id) == nil else {
+        throw EventRepositoryError.duplicateGroupID(group.id)
+      }
+    }
     var eventIDs: Set<UUID> = []
     for event in events {
       guard eventIDs.insert(event.id).inserted else {
         throw EventRepositoryError.duplicateEventID(event.id)
       }
+      guard let group = groupsByID[event.groupID] else {
+        throw EventRepositoryError.groupNotFound(event.groupID)
+      }
+      guard group.memberIDs.contains(event.creatorID) else {
+        throw EventRepositoryError.currentUserNotGroupMember(event.groupID)
+      }
+      if let participant = event.participants.first(where: {
+        !group.memberIDs.contains($0.userID)
+      }) {
+        throw EventRepositoryError.participantNotGroupMember(
+          eventID: event.id,
+          participantID: participant.userID
+        )
+      }
     }
 
     self.currentUserID = currentUserID
+    self.groupsByID = groupsByID
     self.events = events
     self.uuidGenerator = uuidGenerator
     self.clock = clock
@@ -199,26 +237,32 @@ final class InMemoryEventRepository: EventRepository {
       throw EventRepositoryError.permissionDenied
     }
     try Self.validate(input)
+    guard let group = groupsByID[input.groupID] else {
+      throw EventRepositoryError.groupNotFound(input.groupID)
+    }
+    guard group.memberIDs.contains(actingUserID) else {
+      throw EventRepositoryError.currentUserNotGroupMember(input.groupID)
+    }
+    guard input.start >= clock.now() else {
+      throw EventRepositoryError.startNotFuture
+    }
 
     let id = try uuidGenerator.next()
     guard !events.contains(where: { $0.id == id }) else {
       throw EventRepositoryError.generatedEventIDCollision(id)
-    }
-    let participants = input.participantIDs.map { participantID in
-      EventParticipant(
-        userID: participantID,
-        status: participantID == input.creatorID ? .attending : .pending
-      )
     }
     let event = try Event(
       id: id,
       groupID: input.groupID,
       creatorID: input.creatorID,
       title: input.title,
+      location: input.location,
       start: input.start,
       end: input.end,
       capacity: input.capacity,
-      participants: participants
+      participants: [
+        EventParticipant(userID: input.creatorID, status: .attending)
+      ]
     )
     events.append(event)
     return event
@@ -255,13 +299,32 @@ final class InMemoryEventRepository: EventRepository {
       to: event,
       at: now
     ) { reconciledEvent in
-      guard input.capacity >= reconciledEvent.reservedSeatCount else {
-        throw EventRepositoryError.eventCapacityExceeded
+      if let capacity = input.capacity {
+        guard capacity >= reconciledEvent.reservedSeatCount else {
+          throw EventRepositoryError.eventCapacityExceeded
+        }
+        return try Self.replacingState(
+          in: reconciledEvent,
+          title: input.title,
+          location: .some(input.location),
+          capacity: .some(capacity)
+        )
+      }
+
+      let participants = reconciledEvent.participants.map { participant in
+        guard participant.status == .waitlisted else { return participant }
+        return EventParticipant(
+          userID: participant.userID,
+          status: .attending
+        )
       }
       return try Self.replacingState(
         in: reconciledEvent,
         title: input.title,
-        capacity: input.capacity
+        location: .some(input.location),
+        capacity: .some(nil),
+        participants: participants,
+        waitlist: []
       )
     }
     events[index] = updatedEvent
@@ -302,18 +365,14 @@ final class InMemoryEventRepository: EventRepository {
       return event
     }
 
-    let participants = event.participants.map { participant in
-      EventParticipant(
-        userID: participant.userID,
-        status: participant.userID == event.creatorID ? .attending : .pending
-      )
-    }
+    let participants = event.participants.filter { $0.status == .attending }
     let updatedEvent = try Event(
       id: event.id,
       groupID: event.groupID,
       creatorID: event.creatorID,
       lifecycle: event.lifecycle,
       title: event.title,
+      location: event.location,
       start: input.start,
       end: input.end,
       capacity: event.capacity,
@@ -348,16 +407,14 @@ final class InMemoryEventRepository: EventRepository {
     }
     try requireUpcoming(event, at: clock.now())
 
-    let participants = event.participants.map { participant in
-      guard participant.status == .waitlisted else { return participant }
-      return EventParticipant(userID: participant.userID, status: .pending)
-    }
+    let participants = event.participants.filter { $0.status == .attending }
     let cancelledEvent = try Event(
       id: event.id,
       groupID: event.groupID,
       creatorID: event.creatorID,
       lifecycle: .cancelled,
       title: event.title,
+      location: event.location,
       start: event.start,
       end: event.end,
       capacity: event.capacity,
@@ -368,60 +425,99 @@ final class InMemoryEventRepository: EventRepository {
     return cancelledEvent
   }
 
-  func respond(
-    to eventID: UUID,
-    with response: AttendanceResponse,
+  func join(
+    eventID: UUID,
     actingUserID: UUID
-  ) async throws -> AttendanceChangeResult {
-    try respondSynchronously(
-      to: eventID,
-      with: response,
+  ) async throws -> EventJoinResult {
+    try joinSynchronously(
+      eventID: eventID,
       actingUserID: actingUserID
     )
   }
 
-  func respondSynchronously(
-    to eventID: UUID,
-    with response: AttendanceResponse,
+  func joinSynchronously(
+    eventID: UUID,
     actingUserID: UUID
-  ) throws -> AttendanceChangeResult {
+  ) throws -> EventJoinResult {
     try authorize(actingUserID)
     let index = try eventIndex(for: eventID)
     let event = events[index]
     try requireActive(event)
+    try requireGroupMembership(of: event, actingUserID: actingUserID)
     let now = clock.now()
     try requireNotEnded(event, at: now)
-    var result = AttendanceChangeResult.updated
+    var joined = true
     let updatedEvent = try Self.applyingWaitlistLifecycle(
       to: event,
       at: now
     ) { reconciledEvent in
-      guard let participant = reconciledEvent.participant(
-        withID: actingUserID
-      ) else {
-        throw EventRepositoryError.currentUserNotParticipant
+      if let participant = reconciledEvent.participant(withID: actingUserID) {
+        guard participant.status != .waitlisted else {
+          throw EventRepositoryError.waitlistCancellationRequired
+        }
+        return reconciledEvent
+      }
+
+      guard !reconciledEvent.isAtCapacity else {
+        joined = false
+        return reconciledEvent
+      }
+
+      return try Self.replacingState(
+        in: reconciledEvent,
+        participants: reconciledEvent.participants + [
+          EventParticipant(userID: actingUserID, status: .attending)
+        ]
+      )
+    }
+    events[index] = updatedEvent
+    return joined ? .joined(updatedEvent) : .capacityFull(updatedEvent)
+  }
+
+  @discardableResult
+  func leave(
+    eventID: UUID,
+    actingUserID: UUID
+  ) async throws -> Event {
+    try leaveSynchronously(
+      eventID: eventID,
+      actingUserID: actingUserID
+    )
+  }
+
+  func leaveSynchronously(
+    eventID: UUID,
+    actingUserID: UUID
+  ) throws -> Event {
+    try authorize(actingUserID)
+    let index = try eventIndex(for: eventID)
+    let event = events[index]
+    try requireActive(event)
+    try requireGroupMembership(of: event, actingUserID: actingUserID)
+    let now = clock.now()
+    try requireNotEnded(event, at: now)
+    let updatedEvent = try Self.applyingWaitlistLifecycle(
+      to: event,
+      at: now
+    ) { reconciledEvent in
+      guard
+        let participant = reconciledEvent.participant(
+          withID: actingUserID
+        )
+      else {
+        return reconciledEvent
       }
       guard participant.status != .waitlisted else {
         throw EventRepositoryError.waitlistCancellationRequired
       }
-
-      if response == .attending,
-        participant.status != .attending,
-        reconciledEvent.isAtCapacity
-      {
-        result = .capacityFull
-        return reconciledEvent
-      }
-
-      return try Self.replacingParticipant(
-        in: reconciledEvent,
+      return try Self.removingParticipant(
+        from: reconciledEvent,
         participantID: actingUserID,
-        status: response.status,
         waitlist: reconciledEvent.waitlist
       )
     }
     events[index] = updatedEvent
-    return result
+    return updatedEvent
   }
 
   @discardableResult
@@ -443,22 +539,17 @@ final class InMemoryEventRepository: EventRepository {
     let index = try eventIndex(for: eventID)
     let event = events[index]
     try requireActive(event)
+    try requireGroupMembership(of: event, actingUserID: actingUserID)
     let now = clock.now()
     try requireNotEnded(event, at: now)
     let updatedEvent = try Self.applyingWaitlistLifecycle(
       to: event,
       at: now
     ) { reconciledEvent in
-      guard let participant = reconciledEvent.participant(
-        withID: actingUserID
-      ) else {
-        throw EventRepositoryError.currentUserNotParticipant
-      }
-
-      if participant.status == .waitlisted {
-        throw EventRepositoryError.alreadyWaitlisted
-      }
-      guard participant.status != .attending else {
+      if let participant = reconciledEvent.participant(withID: actingUserID) {
+        if participant.status == .waitlisted {
+          throw EventRepositoryError.alreadyWaitlisted
+        }
         throw EventRepositoryError.invalidWaitlistSourceStatus(
           participant.status
         )
@@ -474,10 +565,11 @@ final class InMemoryEventRepository: EventRepository {
       let waitlist = (reconciledEvent.waitlist + [entry]).sorted(
         by: Event.waitlistOrder
       )
-      return try Self.replacingParticipant(
+      return try Self.replacingState(
         in: reconciledEvent,
-        participantID: actingUserID,
-        status: .waitlisted,
+        participants: reconciledEvent.participants + [
+          EventParticipant(userID: actingUserID, status: .waitlisted)
+        ],
         waitlist: waitlist
       )
     }
@@ -504,25 +596,27 @@ final class InMemoryEventRepository: EventRepository {
     let index = try eventIndex(for: eventID)
     let event = events[index]
     try requireActive(event)
+    try requireGroupMembership(of: event, actingUserID: actingUserID)
     let now = clock.now()
     try requireNotEnded(event, at: now)
     let updatedEvent = try Self.applyingWaitlistLifecycle(
       to: event,
       at: now
     ) { reconciledEvent in
-      guard let participant = reconciledEvent.participant(
-        withID: actingUserID
-      ) else {
+      guard
+        let participant = reconciledEvent.participant(
+          withID: actingUserID
+        )
+      else {
         throw EventRepositoryError.currentUserNotParticipant
       }
       guard participant.status == .waitlisted else {
         throw EventRepositoryError.notWaitlisted
       }
 
-      return try Self.replacingParticipant(
-        in: reconciledEvent,
+      return try Self.removingParticipant(
+        from: reconciledEvent,
         participantID: actingUserID,
-        status: .pending,
         waitlist: reconciledEvent.waitlist.filter {
           $0.participantID != actingUserID
         }
@@ -568,9 +662,11 @@ final class InMemoryEventRepository: EventRepository {
       guard reconciledEvent.participant(withID: participantID) != nil else {
         throw EventRepositoryError.currentUserNotParticipant
       }
-      guard let entry = reconciledEvent.waitlistEntry(
-        for: participantID
-      ) else {
+      guard
+        let entry = reconciledEvent.waitlistEntry(
+          for: participantID
+        )
+      else {
         if decision == .reject {
           return reconciledEvent
         }
@@ -597,10 +693,9 @@ final class InMemoryEventRepository: EventRepository {
           waitlist: waitlist
         )
       case .reject:
-        return try Self.replacingParticipant(
-          in: reconciledEvent,
+        return try Self.removingParticipant(
+          from: reconciledEvent,
           participantID: participantID,
-          status: .pending,
           waitlist: reconciledEvent.waitlist.filter {
             $0.participantID != participantID
           }
@@ -632,6 +727,7 @@ final class InMemoryEventRepository: EventRepository {
     let index = try eventIndex(for: eventID)
     let event = events[index]
     try requireActive(event)
+    try requireGroupMembership(of: event, actingUserID: actingUserID)
     let now = clock.now()
     try requireNotEnded(event, at: now)
     let originalEntry = event.waitlistEntry(for: actingUserID)
@@ -641,12 +737,6 @@ final class InMemoryEventRepository: EventRepository {
       to: event,
       at: now
     ) { reconciledEvent in
-      guard let participant = reconciledEvent.participant(
-        withID: actingUserID
-      ) else {
-        throw EventRepositoryError.currentUserNotParticipant
-      }
-
       if case .offered(let expiresAt) = originalEntry?.status,
         now >= expiresAt
       {
@@ -654,38 +744,42 @@ final class InMemoryEventRepository: EventRepository {
         return reconciledEvent
       }
 
-      guard let entry = reconciledEvent.waitlistEntry(
-        for: actingUserID
-      ), case .offered = entry.status else {
-        switch (response, participant.status) {
-        case (.accept, .attending):
+      guard
+        let entry = reconciledEvent.waitlistEntry(
+          for: actingUserID
+        ), case .offered = entry.status
+      else {
+        if response == .accept,
+          reconciledEvent.participant(withID: actingUserID)?.status
+            == .attending
+        {
           resolution = .accepted
           return reconciledEvent
-        case (.decline, .declined):
-          resolution = .declined
-          return reconciledEvent
-        default:
-          throw EventRepositoryError.waitlistOfferNotAvailable
         }
+        throw EventRepositoryError.waitlistOfferNotAvailable
       }
 
-      let status: AttendanceStatus
       switch response {
       case .accept:
-        status = .attending
         resolution = .accepted
+        return try Self.replacingParticipant(
+          in: reconciledEvent,
+          participantID: actingUserID,
+          status: .attending,
+          waitlist: reconciledEvent.waitlist.filter {
+            $0.participantID != actingUserID
+          }
+        )
       case .decline:
-        status = .declined
         resolution = .declined
+        return try Self.removingParticipant(
+          from: reconciledEvent,
+          participantID: actingUserID,
+          waitlist: reconciledEvent.waitlist.filter {
+            $0.participantID != actingUserID
+          }
+        )
       }
-      return try Self.replacingParticipant(
-        in: reconciledEvent,
-        participantID: actingUserID,
-        status: status,
-        waitlist: reconciledEvent.waitlist.filter {
-          $0.participantID != actingUserID
-        }
-      )
     }
     guard let resolution else {
       preconditionFailure("A waitlist offer response must produce a resolution")
@@ -723,6 +817,18 @@ final class InMemoryEventRepository: EventRepository {
   ) throws {
     guard event.creatorID == actingUserID else {
       throw EventRepositoryError.permissionDenied
+    }
+  }
+
+  private func requireGroupMembership(
+    of event: Event,
+    actingUserID: UUID
+  ) throws {
+    guard let group = groupsByID[event.groupID] else {
+      throw EventRepositoryError.groupNotFound(event.groupID)
+    }
+    guard group.memberIDs.contains(actingUserID) else {
+      throw EventRepositoryError.currentUserNotGroupMember(event.groupID)
     }
   }
 
@@ -765,10 +871,25 @@ final class InMemoryEventRepository: EventRepository {
     )
   }
 
+  private static func removingParticipant(
+    from event: Event,
+    participantID: UUID,
+    waitlist: [WaitlistEntry]
+  ) throws -> Event {
+    try replacingState(
+      in: event,
+      participants: event.participants.filter {
+        $0.userID != participantID
+      },
+      waitlist: waitlist
+    )
+  }
+
   private static func replacingState(
     in event: Event,
     title: String? = nil,
-    capacity: Int? = nil,
+    location: String?? = nil,
+    capacity: Int?? = nil,
     participants: [EventParticipant]? = nil,
     waitlist: [WaitlistEntry]? = nil
   ) throws -> Event {
@@ -778,6 +899,7 @@ final class InMemoryEventRepository: EventRepository {
       creatorID: event.creatorID,
       lifecycle: event.lifecycle,
       title: title ?? event.title,
+      location: location ?? event.location,
       start: event.start,
       end: event.end,
       capacity: capacity ?? event.capacity,
@@ -818,11 +940,8 @@ final class InMemoryEventRepository: EventRepository {
     )
     guard !expiredParticipantIDs.isEmpty else { return event }
 
-    let participants = event.participants.map { participant in
-      guard expiredParticipantIDs.contains(participant.userID) else {
-        return participant
-      }
-      return EventParticipant(userID: participant.userID, status: .pending)
+    let participants = event.participants.filter {
+      !expiredParticipantIDs.contains($0.userID)
     }
     return try replacingState(
       in: event,
@@ -837,7 +956,9 @@ final class InMemoryEventRepository: EventRepository {
     in event: Event,
     at now: Date
   ) throws -> Event {
-    var remainingSeatCount = event.availableSeatCount
+    guard var remainingSeatCount = event.availableSeatCount else {
+      return event
+    }
     guard remainingSeatCount > 0 else { return event }
 
     let expiresAt = now.addingTimeInterval(24 * 60 * 60)
@@ -871,9 +992,11 @@ final class InMemoryEventRepository: EventRepository {
   }
 
   private static func validate(_ input: EventCreationInput) throws {
-    guard !input.title.trimmingCharacters(
-      in: .whitespacesAndNewlines
-    ).isEmpty else {
+    guard
+      !input.title.trimmingCharacters(
+        in: .whitespacesAndNewlines
+      ).isEmpty
+    else {
       throw EventRepositoryError.emptyTitle
     }
     guard input.start.timeIntervalSinceReferenceDate.isFinite,
@@ -882,31 +1005,20 @@ final class InMemoryEventRepository: EventRepository {
     else {
       throw EventRepositoryError.invalidInterval
     }
-    guard input.capacity > 0 else {
+    if let capacity = input.capacity, capacity <= 0 {
       throw EventRepositoryError.invalidCapacity
-    }
-    guard !input.participantIDs.isEmpty else {
-      throw EventRepositoryError.eventHasNoParticipants
-    }
-
-    var participantIDs: Set<UUID> = []
-    for participantID in input.participantIDs {
-      guard participantIDs.insert(participantID).inserted else {
-        throw EventRepositoryError.duplicateParticipant(participantID)
-      }
-    }
-    guard participantIDs.contains(input.creatorID) else {
-      throw EventRepositoryError.creatorNotParticipant
     }
   }
 
   private static func validate(_ input: EventDetailsUpdateInput) throws {
-    guard !input.title.trimmingCharacters(
-      in: .whitespacesAndNewlines
-    ).isEmpty else {
+    guard
+      !input.title.trimmingCharacters(
+        in: .whitespacesAndNewlines
+      ).isEmpty
+    else {
       throw EventRepositoryError.emptyTitle
     }
-    guard input.capacity > 0 else {
+    if let capacity = input.capacity, capacity <= 0 {
       throw EventRepositoryError.invalidCapacity
     }
   }

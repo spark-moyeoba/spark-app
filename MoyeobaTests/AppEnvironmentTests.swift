@@ -10,7 +10,8 @@ final class AppEnvironmentTests: XCTestCase {
       currentUserID: currentUserID
     )
     let eventRepository = try InMemoryEventRepository(
-      currentUserID: currentUserID
+      currentUserID: currentUserID,
+      groups: DemoCatalog.standard.groups
     )
     let environment = AppEnvironment(
       catalog: .standard,
@@ -84,6 +85,7 @@ final class AppEnvironmentTests: XCTestCase {
       for: event.id,
       with: EventDetailsUpdateInput(
         title: "동일 clock 검증",
+        location: event.location,
         capacity: event.capacity
       ),
       actingUserID: environment.catalog.currentUser.id

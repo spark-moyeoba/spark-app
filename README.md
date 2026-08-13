@@ -1,19 +1,18 @@
 # Moyeoba
 
-Moyeoba는 여러 사람의 일정을 비교해 가능한 모임 시간을 찾고, 참석 상태와 대기 명단을 관리하는 iOS 프로토타입입니다. 현재 구현 범위는 실제 로그인을 마친 사용자를 가정한 **P0.2 local-first prototype**입니다.
+Moyeoba는 시간이 정해진 활동의 열린 참여와 여러 사람의 일정 조율을 함께 제공하는 iOS 프로토타입입니다. 현재 구현 범위는 실제 로그인을 마친 사용자를 가정한 **P0.3 local-first prototype**입니다.
 
 ## 현재 구현된 흐름
 
 - 홈에서 날짜별 모임을 확인하고 상세 화면으로 이동
 - 일정 탭에서 내 일정 등록·수정·삭제
-- 모임 탭에서 예정 모임 조회 및 새 모임 생성
+- 모임 탭에서 예정 모임 조회, 시간 확정 `활동 만들기`와 추천 기반 `일정 만들기`
 - 참가자, 날짜별 검색 범위, 검색 종료 상한, 소요 시간과 선호 조건을 이용한 전체 가능 시간 계산
 - 당일의 미래 slot을 포함한 Top 3 추천, 전체 timeline, availability 예외와 reschedule
-- 모임 정보 수정·취소, 참석·미정·불참 응답과 정원 확인
+- 활동 정보·장소 수정과 취소, 그룹 구성원의 참여하기·참여 취소, 참여자 이름 명단 확인
 - 운영자 승인, 순차 제안, 응답 만료와 자동 승급을 포함한 대기 명단 lifecycle
 - Schedule, Event와 waitlist를 함께 저장하는 단일 V2 JSON snapshot, 재실행 복원과 명시적 recovery/reset
 - 선택적인 Apple Calendar busy 반영, 확정 모임의 one-way Calendar export와 최소 정보 공유
-- 주최자의 미응답 참가자 선택, 리마인드 미리보기와 mock 전송 성공
 - 검증된 가상 사용자 정보를 표시하는 내 정보 탭
 
 ## Architecture
@@ -68,16 +67,17 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 
 ## Roadmap
 
-- **P0.1:** InMemory 기반 일정 CRUD, 모임 생성·추천, 조회, 참석·대기와 리마인드 UX 검증
+- **P0.1:** InMemory 기반 일정 CRUD, 모임 생성·추천, 조회, RSVP·대기와 리마인드 UX 검증
 - **P0.2:** 당일 포함 추천 우선 scheduling과 검색 종료 상한, Event 수정·취소, single versioned JSON persistence와 recovery, 확장 waitlist, Apple Calendar busy 반영·one-way export와 품질 보강
+- **P0.3:** 그룹 역할·추천 policy, 활동 직접 생성과 열린 participation, 재개 가능한 일정 조율로 제품 모델 정렬
 - **P1:** 실제 학교 이메일 인증, backend/network repository, 실제 알림, deep link와 권한 검증, OCR·자연어·AI 보조, 반복 모임과 대타 기능
 - **P2:** 낯선 사용자 공강 matching, 고급 추천·개인화와 운영 분석
 
-현재 구현 baseline은 [P0.1 구현 계획](docs/P0_1_IMPLEMENTATION_PLAN.md), 다음 실행 순서와 완료 판정은 [P0.2 구현 계획](docs/P0_2_IMPLEMENTATION_PLAN.md)을 참고합니다.
+현재 실행 순서와 완료 판정은 [P0.3 구현 계획](docs/P0_3_IMPLEMENTATION_PLAN.md)을 참고합니다.
 
 ## Known limitations
 
-- 리마인드 전송은 UX 검증을 위한 일시적인 mock 성공이며 실제 local/push notification을 보내지 않습니다.
+- 실제 RSVP·초대 응답과 local/push notification은 구현되어 있지 않으며 participation status와 분리된 개념으로 검토합니다.
 - 데이터는 한 기기의 local V2 snapshot에만 저장되며 실제 인증, backend와 기기 간 network 동기화는 구현되어 있지 않습니다.
 - 일정 조율은 `전원 / 운영진 전원 / 최대 참석` 추천 기준 중 하나를 사용하며 사람별 필수 지정이나 별도 최소 인원을 두지 않습니다.
 - Apple Calendar 연동은 현재 사용자의 busy-only 입력과 사용자 주도 one-way copy입니다. Export한 복사본을 모임 수정·취소 시 자동 갱신·삭제하지 않으며 managed link, background sync와 durable busy cache가 없습니다.

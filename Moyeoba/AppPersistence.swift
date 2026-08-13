@@ -14,6 +14,7 @@ enum AppDomainSnapshotValidationError: Error, Equatable, Sendable {
   case duplicateEventID(UUID)
   case eventGroupNotFound(UUID)
   case eventCreatorNotFound(UUID)
+  case eventCreatorNotInGroup(eventID: UUID, creatorID: UUID)
   case eventParticipantNotFound(UUID)
   case eventParticipantNotInGroup(eventID: UUID, participantID: UUID)
 }
@@ -97,6 +98,12 @@ struct AppDomainSnapshot: Hashable, Sendable {
         )
       }
       let groupMemberIDs = Set(group.memberIDs)
+      guard groupMemberIDs.contains(event.creatorID) else {
+        throw AppDomainSnapshotValidationError.eventCreatorNotInGroup(
+          eventID: event.id,
+          creatorID: event.creatorID
+        )
+      }
       for participant in event.participants {
         guard userIDs.contains(participant.userID) else {
           throw AppDomainSnapshotValidationError.eventParticipantNotFound(
@@ -539,9 +546,10 @@ private struct PersistedEventV2: Codable {
   let creatorID: String
   let lifecycle: String
   let title: String
+  let location: String?
   let start: String
   let end: String
-  let capacity: Int
+  let capacity: Int?
   let participants: [PersistedEventParticipantV2]
   let waitlist: [PersistedWaitlistEntryV2]
 
@@ -556,6 +564,7 @@ private struct PersistedEventV2: Codable {
       lifecycle = "cancelled"
     }
     title = event.title
+    location = event.location
     start = try CanonicalV2Scalar.date(event.start)
     end = try CanonicalV2Scalar.date(event.end)
     capacity = event.capacity
@@ -588,6 +597,7 @@ private struct PersistedEventV2: Codable {
         creatorID: mappedCreatorID,
         lifecycle: mappedLifecycle,
         title: title,
+        location: location,
         start: mappedStart,
         end: mappedEnd,
         capacity: capacity,
@@ -607,14 +617,8 @@ private struct PersistedEventParticipantV2: Codable {
   init(_ participant: EventParticipant) {
     userID = CanonicalV2Scalar.uuid(participant.userID)
     switch participant.status {
-    case .pending:
-      status = "pending"
     case .attending:
       status = "attending"
-    case .declined:
-      status = "declined"
-    case .maybe:
-      status = "maybe"
     case .waitlisted:
       status = "waitlisted"
     }
@@ -623,14 +627,8 @@ private struct PersistedEventParticipantV2: Codable {
   func domainValue() throws -> EventParticipant {
     let mappedStatus: AttendanceStatus
     switch status {
-    case "pending":
-      mappedStatus = .pending
     case "attending":
       mappedStatus = .attending
-    case "declined":
-      mappedStatus = .declined
-    case "maybe":
-      mappedStatus = .maybe
     case "waitlisted":
       mappedStatus = .waitlisted
     default:
@@ -724,7 +722,7 @@ struct FoundationAppSnapshotFileSystem: AppSnapshotFileSystem {
       withIntermediateDirectories: true,
       attributes: [
         .protectionKey:
-          FileProtectionType.completeUntilFirstUserAuthentication,
+          FileProtectionType.completeUntilFirstUserAuthentication
       ]
     )
     try data.write(
@@ -886,10 +884,11 @@ final class AtomicAppSnapshotPersistence: AppSnapshotPersistence {
   // 건드리지 않는다. replace() 내부에서는 다른 temporary를 지우지 않는다.
   func removeOrphanedTemporaryFiles() {
     let directory = fileURL.deletingLastPathComponent()
-    let contents = (try? FileManager.default.contentsOfDirectory(
-      at: directory,
-      includingPropertiesForKeys: nil
-    )) ?? []
+    let contents =
+      (try? FileManager.default.contentsOfDirectory(
+        at: directory,
+        includingPropertiesForKeys: nil
+      )) ?? []
     for url in contents {
       let name = url.lastPathComponent
       guard name.hasPrefix(".moyeoba-snapshot-"), name.hasSuffix(".tmp"),
@@ -1158,20 +1157,34 @@ final class PersistentEventRepository: EventRepository {
     }
   }
 
-  func respond(
-    to eventID: UUID,
-    with response: AttendanceResponse,
+  func join(
+    eventID: UUID,
     actingUserID: UUID
-  ) async throws -> AttendanceChangeResult {
+  ) async throws -> EventJoinResult {
     try store.transaction { candidate in
       let repository = try candidateRepository(candidate)
-      let result = try repository.respondSynchronously(
-        to: eventID,
-        with: response,
+      let result = try repository.joinSynchronously(
+        eventID: eventID,
         actingUserID: actingUserID
       )
       try copyState(from: repository, to: &candidate)
       return result
+    }
+  }
+
+  @discardableResult
+  func leave(
+    eventID: UUID,
+    actingUserID: UUID
+  ) async throws -> Event {
+    try store.transaction { candidate in
+      let repository = try candidateRepository(candidate)
+      let event = try repository.leaveSynchronously(
+        eventID: eventID,
+        actingUserID: actingUserID
+      )
+      try copyState(from: repository, to: &candidate)
+      return event
     }
   }
 
@@ -1249,6 +1262,7 @@ final class PersistentEventRepository: EventRepository {
   ) throws -> InMemoryEventRepository {
     try InMemoryEventRepository(
       currentUserID: candidate.snapshot.catalog.currentUser.id,
+      groups: candidate.snapshot.catalog.groups,
       events: candidate.snapshot.events,
       uuidGenerator: candidate.eventUUIDGenerator,
       clock: clock
