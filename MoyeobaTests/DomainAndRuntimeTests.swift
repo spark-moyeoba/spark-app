@@ -17,7 +17,7 @@ final class DomainAndRuntimeTests: XCTestCase {
     }
 
     XCTAssertThrowsError(
-      try Group(id: UUID(), name: "Group", memberIDs: [])
+      try Group(id: UUID(), name: "Group", members: [])
     ) {
       XCTAssertEqual($0 as? DomainValidationError, .groupHasNoMembers)
     }
@@ -33,6 +33,51 @@ final class DomainAndRuntimeTests: XCTestCase {
     ) {
       XCTAssertEqual($0 as? DomainValidationError, .invalidScheduleInterval)
     }
+  }
+
+  func testGroupRequiresOrganizerAndRejectsDuplicateMembers() throws {
+    let organizerID = UUID()
+    let memberID = UUID()
+
+    XCTAssertThrowsError(
+      try Group(
+        id: UUID(),
+        name: "Group",
+        members: [GroupMember(userID: memberID, role: .member)]
+      )
+    ) {
+      XCTAssertEqual($0 as? DomainValidationError, .groupHasNoOrganizer)
+    }
+
+    XCTAssertThrowsError(
+      try Group(
+        id: UUID(),
+        name: "Group",
+        members: [
+          GroupMember(userID: organizerID, role: .organizer),
+          GroupMember(userID: organizerID, role: .member),
+        ]
+      )
+    ) {
+      XCTAssertEqual(
+        $0 as? DomainValidationError,
+        .duplicateGroupMember(organizerID)
+      )
+    }
+
+    let group = try Group(
+      id: UUID(),
+      name: "Group",
+      members: [
+        GroupMember(userID: organizerID, role: .organizer),
+        GroupMember(userID: memberID, role: .member),
+      ]
+    )
+
+    XCTAssertEqual(group.memberIDs, [organizerID, memberID])
+    XCTAssertEqual(group.role(of: organizerID), .organizer)
+    XCTAssertEqual(group.role(of: memberID), .member)
+    XCTAssertNil(group.role(of: UUID()))
   }
 
   func testRejectsInvalidEventParticipantAndWaitlistState() throws {

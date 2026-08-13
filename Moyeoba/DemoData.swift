@@ -135,7 +135,12 @@ private enum DemoDataFactory {
       let group = try Group(
         id: groupID,
         name: "캠퍼스 프로젝트",
-        memberIDs: users.map(\.id)
+        members: [
+          GroupMember(userID: currentUserID, role: .organizer),
+          GroupMember(userID: userTwoID, role: .organizer),
+          GroupMember(userID: userThreeID, role: .member),
+          GroupMember(userID: userFourID, role: .member),
+        ]
       )
       return try DemoCatalog(
         currentUser: users[0],

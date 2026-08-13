@@ -4,6 +4,10 @@ import SwiftUI
 @main
 @MainActor
 struct MoyeobaApp: App {
+  // Keep the original store location so V1 development snapshots are found
+  // and routed through the explicit unsupported-version recovery flow.
+  private static let snapshotFileName = "app-snapshot-v1.json"
+
   private let testingEnvironment: AppEnvironment?
   private let preferredColorScheme: ColorScheme?
   @State private var bootstrapModel: AppBootstrapModel?
@@ -189,7 +193,7 @@ struct MoyeobaApp: App {
   private static func productionStoreURL() -> URL {
     applicationSupportURL()
       .appendingPathComponent("Moyeoba", isDirectory: true)
-      .appendingPathComponent("app-snapshot-v1.json", isDirectory: false)
+      .appendingPathComponent(snapshotFileName, isDirectory: false)
   }
 
   private static func persistenceUITestStoreURL() -> URL {
@@ -210,7 +214,7 @@ struct MoyeobaApp: App {
           storeID.uuidString.lowercased(),
           isDirectory: true
         )
-        .appendingPathComponent("app-snapshot-v1.json", isDirectory: false)
+        .appendingPathComponent(snapshotFileName, isDirectory: false)
     #else
       preconditionFailure("Persistence UI testing is DEBUG-only")
     #endif
@@ -233,6 +237,8 @@ struct MoyeobaApp: App {
         data = Data(#"{"schemaVersion":"invalid"}"#.utf8)
       case "unsupported":
         data = Data(#"{"schemaVersion":999}"#.utf8)
+      case "legacy":
+        data = Data(#"{"schemaVersion":1}"#.utf8)
       default:
         preconditionFailure(
           "Unknown persistence UI test fixture: \(fixture)"

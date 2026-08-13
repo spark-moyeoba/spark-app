@@ -4,9 +4,9 @@ import XCTest
 @testable import Moyeoba
 
 final class AppPersistenceTests: XCTestCase {
-  func testV1GoldenPayloadIsCanonicalAndDeterministic() throws {
+  func testV2GoldenPayloadIsCanonicalAndDeterministic() throws {
     let snapshot = try minimalSnapshot()
-    let codec = AppSnapshotV1Codec()
+    let codec = AppSnapshotV2Codec()
 
     let first = try codec.encode(snapshot)
     let second = try codec.encode(snapshot)
@@ -15,18 +15,18 @@ final class AppPersistenceTests: XCTestCase {
     XCTAssertEqual(
       String(decoding: first, as: UTF8.self),
       """
-      {"currentUserID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","events":[],"groups":[{"id":"cccccccc-cccc-4ccc-8ccc-ccccccccccc1","memberIDs":["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"],"name":"그룹"}],"participantBusyIntervals":[],"schedules":[],"schemaVersion":1,"users":[{"displayName":"민서","emailAddress":"민서@example.invalid","id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","isVerified":true}]}
+      {"currentUserID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","events":[],"groups":[{"id":"cccccccc-cccc-4ccc-8ccc-ccccccccccc1","members":[{"role":"organizer","userID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"}],"name":"그룹"}],"participantBusyIntervals":[],"schedules":[],"schemaVersion":2,"users":[{"displayName":"민서","emailAddress":"민서@example.invalid","id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","isVerified":true}]}
 
       """
     )
     XCTAssertEqual(codec.decode(first), .loaded(snapshot))
   }
 
-  func testV1RoundTripPreservesEveryDurableDateBitPatternAndOrdering()
+  func testV2RoundTripPreservesEveryDurableDateBitPatternAndOrdering()
     throws
   {
     let snapshot = try lifecycleSnapshot()
-    let codec = AppSnapshotV1Codec()
+    let codec = AppSnapshotV2Codec()
 
     let data = try codec.encode(snapshot)
     let decoded = try loadedSnapshot(from: codec.decode(data))
@@ -77,15 +77,15 @@ final class AppPersistenceTests: XCTestCase {
   func testStrictVersionUUIDAndDateWireScalarsRejectNonCanonicalForms()
     throws
   {
-    let codec = AppSnapshotV1Codec()
+    let codec = AppSnapshotV2Codec()
     let canonical = String(
       decoding: try codec.encode(try lifecycleSnapshot()),
       as: UTF8.self
     )
 
-    for replacement in ["1.0", "1e0", "0", "-1", "\"1\""] {
+    for replacement in ["2.0", "2e0", "0", "-1", "\"2\""] {
       let payload = canonical.replacingOccurrences(
-        of: "\"schemaVersion\":1",
+        of: "\"schemaVersion\":2",
         with: "\"schemaVersion\":\(replacement)"
       )
       XCTAssertEqual(
@@ -94,13 +94,22 @@ final class AppPersistenceTests: XCTestCase {
       )
     }
 
+    let legacy = canonical.replacingOccurrences(
+      of: "\"schemaVersion\":2",
+      with: "\"schemaVersion\":1"
+    )
+    XCTAssertEqual(
+      codec.decode(Data(legacy.utf8)),
+      .unsupportedVersion(1, .olderThanSupported)
+    )
+
     let future = canonical.replacingOccurrences(
-      of: "\"schemaVersion\":1",
-      with: "\"schemaVersion\":2"
+      of: "\"schemaVersion\":2",
+      with: "\"schemaVersion\":3"
     )
     XCTAssertEqual(
       codec.decode(Data(future.utf8)),
-      .unsupportedVersion(2)
+      .unsupportedVersion(3, .newerThanSupported)
     )
 
     let lowercaseID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
@@ -129,7 +138,7 @@ final class AppPersistenceTests: XCTestCase {
   func testDuplicateRequiredIDsAndChangedWaitlistOrderAreDomainInvalid()
     throws
   {
-    let codec = AppSnapshotV1Codec()
+    let codec = AppSnapshotV2Codec()
     let data = try codec.encode(try lifecycleSnapshot())
     let firstRequiredID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
     let secondRequiredID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"
@@ -164,10 +173,36 @@ final class AppPersistenceTests: XCTestCase {
     )
   }
 
+  func testV2GroupRoleWireFailuresAreClassified() throws {
+    let codec = AppSnapshotV2Codec()
+    let data = try codec.encode(try lifecycleSnapshot())
+    let canonical = String(decoding: data, as: UTF8.self)
+
+    let unknownRole = canonical.replacingOccurrences(
+      of: "\"role\":\"organizer\"",
+      with: "\"role\":\"owner\"",
+      options: [],
+      range: canonical.range(of: "\"role\":\"organizer\"")
+    )
+    XCTAssertEqual(
+      codec.decode(Data(unknownRole.utf8)),
+      .corrupt(.malformedRecord)
+    )
+
+    let noOrganizer = canonical.replacingOccurrences(
+      of: "\"role\":\"organizer\"",
+      with: "\"role\":\"member\""
+    )
+    XCTAssertEqual(
+      codec.decode(Data(noOrganizer.utf8)),
+      .corrupt(.domainInvalid)
+    )
+  }
+
   func testCancelledEventWithWaitlistAndUnknownEnumAreClassified()
     throws
   {
-    let codec = AppSnapshotV1Codec()
+    let codec = AppSnapshotV2Codec()
     let canonical = String(
       decoding: try codec.encode(try lifecycleSnapshot()),
       as: UTF8.self
@@ -194,7 +229,7 @@ final class AppPersistenceTests: XCTestCase {
   func testInvalidRequiredReferenceAndIncompleteOfferAreClassified()
     throws
   {
-    let codec = AppSnapshotV1Codec()
+    let codec = AppSnapshotV2Codec()
     let data = try codec.encode(try lifecycleSnapshot())
     let currentID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
     let offeredID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"
@@ -233,7 +268,7 @@ final class AppPersistenceTests: XCTestCase {
     throws
   {
     let snapshot = try minimalSnapshot()
-    let codec = AppSnapshotV1Codec()
+    let codec = AppSnapshotV2Codec()
     let target = URL(fileURLWithPath: "/virtual/app.json")
     let fileSystem = PersistenceFileSystemSpy()
     let persistence = AtomicAppSnapshotPersistence(
@@ -258,8 +293,17 @@ final class AppPersistenceTests: XCTestCase {
     XCTAssertEqual(persistence.load(), .readFailure(.io))
 
     fileSystem.readError = nil
-    fileSystem.files[target] = Data("{\"schemaVersion\":2}".utf8)
-    XCTAssertEqual(persistence.load(), .unsupportedVersion(2))
+    fileSystem.files[target] = Data("{\"schemaVersion\":1}".utf8)
+    XCTAssertEqual(
+      persistence.load(),
+      .unsupportedVersion(1, .olderThanSupported)
+    )
+
+    fileSystem.files[target] = Data("{\"schemaVersion\":3}".utf8)
+    XCTAssertEqual(
+      persistence.load(),
+      .unsupportedVersion(3, .newerThanSupported)
+    )
 
     fileSystem.files[target] = Data("not-json".utf8)
     XCTAssertEqual(
@@ -273,7 +317,7 @@ final class AppPersistenceTests: XCTestCase {
 
   func testOversizedSnapshotBecomesTypedCorruptionWithoutReading() throws {
     let snapshot = try minimalSnapshot()
-    let codec = AppSnapshotV1Codec()
+    let codec = AppSnapshotV2Codec()
     let target = URL(fileURLWithPath: "/virtual/app.json")
     let fileSystem = PersistenceFileSystemSpy(
       files: [target: try codec.encode(snapshot)]
@@ -324,7 +368,7 @@ final class AppPersistenceTests: XCTestCase {
   {
     let oldSnapshot = try minimalSnapshot()
     let newSnapshot = try lifecycleSnapshot()
-    let codec = AppSnapshotV1Codec()
+    let codec = AppSnapshotV2Codec()
     let oldData = try codec.encode(oldSnapshot)
     let target = URL(fileURLWithPath: "/virtual/app.json")
 
@@ -374,7 +418,7 @@ final class AppPersistenceTests: XCTestCase {
 
   func testTemporaryNameCannotAliasOrEscapeAuthoritativeTarget() throws {
     let snapshot = try minimalSnapshot()
-    let codec = AppSnapshotV1Codec()
+    let codec = AppSnapshotV2Codec()
     let target = URL(fileURLWithPath: "/virtual/app.json")
     let oldData = try codec.encode(snapshot)
 
@@ -613,7 +657,7 @@ final class AppPersistenceTests: XCTestCase {
     let group = try Group(
       id: uuid("cccccccc-cccc-4ccc-8ccc-ccccccccccc1"),
       name: "그룹",
-      memberIDs: [canonical.id]
+      members: [GroupMember(userID: canonical.id, role: .organizer)]
     )
     let catalog = try DemoCatalog(
       currentUser: mismatched,
@@ -644,7 +688,9 @@ final class AppPersistenceTests: XCTestCase {
     let group = try Group(
       id: uuid("cccccccc-cccc-4ccc-8ccc-ccccccccccc1"),
       name: "그룹",
-      memberIDs: [currentUser.id]
+      members: [
+        GroupMember(userID: currentUser.id, role: .organizer)
+      ]
     )
     let catalog = try DemoCatalog(
       currentUser: currentUser,
@@ -680,7 +726,12 @@ final class AppPersistenceTests: XCTestCase {
     let group = try Group(
       id: uuid("ffffffff-ffff-4fff-8fff-fffffffffff1"),
       name: "지속성 그룹",
-      memberIDs: users.map(\.id)
+      members: [
+        GroupMember(userID: requestedUser.id, role: .member),
+        GroupMember(userID: currentUser.id, role: .organizer),
+        GroupMember(userID: approvedUser.id, role: .member),
+        GroupMember(userID: offeredUser.id, role: .organizer),
+      ]
     )
     let catalog = try DemoCatalog(
       currentUser: currentUser,

@@ -5,6 +5,7 @@ enum DomainValidationError: Error, Equatable, Sendable {
   case emptyEmailAddress
   case emptyGroupName
   case groupHasNoMembers
+  case groupHasNoOrganizer
   case duplicateGroupMember(UUID)
   case emptyScheduleTitle
   case invalidScheduleInterval
@@ -55,29 +56,50 @@ struct UserProfile: Identifiable, Hashable, Sendable {
   }
 }
 
+enum GroupMemberRole: Hashable, Sendable {
+  case organizer
+  case member
+}
+
+struct GroupMember: Hashable, Sendable {
+  let userID: UUID
+  let role: GroupMemberRole
+}
+
 struct Group: Identifiable, Hashable, Sendable {
   let id: UUID
   let name: String
-  let memberIDs: [UUID]
+  let members: [GroupMember]
 
-  init(id: UUID, name: String, memberIDs: [UUID]) throws {
+  var memberIDs: [UUID] {
+    members.map(\.userID)
+  }
+
+  init(id: UUID, name: String, members: [GroupMember]) throws {
     guard !name.isBlank else {
       throw DomainValidationError.emptyGroupName
     }
-    guard !memberIDs.isEmpty else {
+    guard !members.isEmpty else {
       throw DomainValidationError.groupHasNoMembers
+    }
+    guard members.contains(where: { $0.role == .organizer }) else {
+      throw DomainValidationError.groupHasNoOrganizer
     }
 
     var uniqueMemberIDs: Set<UUID> = []
-    for memberID in memberIDs {
-      guard uniqueMemberIDs.insert(memberID).inserted else {
-        throw DomainValidationError.duplicateGroupMember(memberID)
+    for member in members {
+      guard uniqueMemberIDs.insert(member.userID).inserted else {
+        throw DomainValidationError.duplicateGroupMember(member.userID)
       }
     }
 
     self.id = id
     self.name = name
-    self.memberIDs = memberIDs
+    self.members = members
+  }
+
+  func role(of userID: UUID) -> GroupMemberRole? {
+    members.first(where: { $0.userID == userID })?.role
   }
 }
 

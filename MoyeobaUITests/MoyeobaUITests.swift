@@ -93,6 +93,12 @@ final class MoyeobaUITests: XCTestCase {
       app.descendants(matching: .any)["profile.verified"]
         .waitForExistence(timeout: 5)
     )
+    XCTAssertTrue(
+      app.descendants(matching: .any)[
+        "profile.group.00000000-0000-4000-8000-000000000010.role"
+      ].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(app.staticTexts["운영진"].exists)
 
     let homeTab = app.tabBars.buttons["홈"]
     homeTab.tap()
@@ -952,7 +958,8 @@ final class MoyeobaUITests: XCTestCase {
   func testCorruptPersistenceRequiresResetAndReopensReady() {
     assertPersistenceRecoveryResetAndRelaunch(
       fixture: "corrupt",
-      expectedTitle: "저장된 데이터를 열 수 없어요"
+      expectedTitle: "저장된 데이터를 열 수 없어요",
+      expectedKind: "corrupt"
     )
   }
 
@@ -960,7 +967,17 @@ final class MoyeobaUITests: XCTestCase {
   func testUnsupportedPersistenceRequiresResetAndReopensReady() {
     assertPersistenceRecoveryResetAndRelaunch(
       fixture: "unsupported",
-      expectedTitle: "이 버전의 앱에서 지원하지 않는 데이터예요"
+      expectedTitle: "앱 업데이트가 필요해요",
+      expectedKind: "unsupported-version-999"
+    )
+  }
+
+  @MainActor
+  func testLegacyPersistenceRequiresResetAndReopensReady() {
+    assertPersistenceRecoveryResetAndRelaunch(
+      fixture: "legacy",
+      expectedTitle: "이전 개발 데이터를 열 수 없어요",
+      expectedKind: "unsupported-version-1"
     )
   }
 
@@ -1012,6 +1029,7 @@ final class MoyeobaUITests: XCTestCase {
   private func assertPersistenceRecoveryResetAndRelaunch(
     fixture: String,
     expectedTitle: String,
+    expectedKind: String,
     file: StaticString = #filePath,
     line: UInt = #line
   ) {
@@ -1033,6 +1051,13 @@ final class MoyeobaUITests: XCTestCase {
       file: file,
       line: line
     )
+    let recoveryKind = app.staticTexts["recovery.kind"]
+    XCTAssertTrue(
+      recoveryKind.waitForExistence(timeout: 5),
+      file: file,
+      line: line
+    )
+    XCTAssertEqual(recoveryKind.label, expectedKind, file: file, line: line)
 
     let resetButton = app.buttons["앱 데이터 초기화"].firstMatch
     XCTAssertTrue(

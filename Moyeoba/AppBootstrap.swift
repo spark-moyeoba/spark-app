@@ -10,7 +10,7 @@ enum AppBootstrapBusyPhase: Equatable, Sendable {
 
 enum AppBootstrapRecoveryReason {
   case corrupt(AppSnapshotCorruption)
-  case unsupportedVersion(Int)
+  case unsupportedVersion(Int, SchemaVersionMismatch)
   case readFailure(AppSnapshotReadFailure)
   case seedConstructionFailure(any Error)
   case seedWriteFailure(any Error)
@@ -195,8 +195,8 @@ final class AppBootstrapModel {
       )
     case .corrupt(let reason):
       transitionToRecovery(.corrupt(reason))
-    case .unsupportedVersion(let version):
-      transitionToRecovery(.unsupportedVersion(version))
+    case .unsupportedVersion(let version, let mismatch):
+      transitionToRecovery(.unsupportedVersion(version, mismatch))
     case .readFailure(let failure):
       transitionToRecovery(.readFailure(failure))
     }
