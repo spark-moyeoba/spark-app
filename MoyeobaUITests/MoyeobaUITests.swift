@@ -471,6 +471,9 @@ final class MoyeobaUITests: XCTestCase {
     titleField.tap()
     titleField.typeText(title)
     titleField.typeText("\n")
+    let policyPicker = app.buttons["event.creation.attendance-policy"]
+    XCTAssertTrue(policyPicker.waitForExistence(timeout: 5))
+    assertValue("전원 가능한 시간", for: policyPicker)
     tap(app.buttons["event.creation.find"], in: app)
 
     XCTAssertTrue(
@@ -488,7 +491,7 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertTrue(recommendedCandidate.waitForExistence(timeout: 5))
     let facts = recommendedCandidate.value as? String ?? ""
     XCTAssertTrue(facts.contains("총 4명 중 4명 참석 가능"))
-    XCTAssertTrue(facts.contains("필수 참석자 모두 가능"))
+    XCTAssertTrue(facts.contains("참가자 전원 가능"))
 
     tap(app.buttons["event.creation.show-all"], in: app)
 
@@ -701,7 +704,7 @@ final class MoyeobaUITests: XCTestCase {
         .waitForExistence(timeout: 5)
     )
     XCTAssertTrue(
-      app.staticTexts["필수 참석자가 모두 가능한 시간이 없어요."]
+      app.staticTexts["참가자 전원이 가능한 시간이 없어요."]
         .waitForExistence(timeout: 5)
     )
 
@@ -758,10 +761,10 @@ final class MoyeobaUITests: XCTestCase {
       app.descendants(matching: .any)["event.reschedule.form"]
         .waitForExistence(timeout: 5)
     )
-    let requiredParticipant = app.descendants(matching: .any)[
+    let participant = app.descendants(matching: .any)[
       "event.reschedule.participants.00000000-0000-4000-8000-000000000001"
     ]
-    assertValue("필수 참석", for: requiredParticipant)
+    assertValue("참가자", for: participant)
     XCTAssertFalse(app.textFields["event.creation.title"].exists)
     tap(app.buttons["event.reschedule.find"], in: app)
 

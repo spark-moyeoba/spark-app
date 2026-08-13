@@ -99,6 +99,17 @@ P0.3 A는 P0.2의 평평한 `Group.memberIDs`와 V1 wire schema 결정을 다음
 
 V2는 P0.3의 배포 전 진화 schema입니다. P0.3의 후속 묶음이 durable model을 확장할 때 version을 반복해서 올리지 않으며 최종 wire 계약은 P0.3 release gate에서 고정합니다.
 
+### P0.3 B — 일정 추천 정책
+
+P0.3 B는 P0.1의 validation-only `minimumParticipants`와 P0.2의 durable `requiredParticipantIDs` 결정을 다음과 같이 대체합니다.
+
+- 일정 조율은 사람마다 중요도를 지정하지 않고 `AttendancePolicy` 하나를 선택합니다. 사용자 표현은 `전원 가능한 시간`, `운영진 전원 가능한 시간`, `가장 많이 참여할 수 있는 시간`입니다.
+- `everyone`은 선택한 조율 대상 전원, `allOrganizers`는 선택한 대상과 그룹 운영진의 교집합, `maximizeAttendance`는 빈 집합으로 app adapter에서 SchedulingEngine의 required set을 계산합니다.
+- `allOrganizers`를 선택했지만 조율 대상에 운영진이 없으면 후보 없음이 아니라 typed 입력 오류입니다.
+- policy는 transient 조율 입력입니다. 확정된 `Event`, `EventCreationInput`과 V2 snapshot에는 policy나 파생 required set을 저장하지 않습니다. 기존 Event의 시간을 다시 정할 때도 policy를 새로 선택합니다.
+- 조율 대상은 포함/제외만 선택합니다. `minimumParticipants`와 사람별 required 지정, 관련 domain/repository invariant와 사용자 문구는 제거합니다.
+- SchedulingEngine의 required-set API와 내부 오류 vocabulary는 P0.3에서 바꾸지 않습니다. app adapter와 표시 계층이 policy 의미로 컴파일·번역합니다.
+
 ### P1
 
 - Onboarding과 실제 학교 이메일 인증
@@ -384,7 +395,7 @@ waitlisted → 대기 취소 → pending → attendance 응답
 
 ### 두 단계
 
-1. 필수 참석자, 일정 충돌, buffer와 duration으로 가능한 후보 전체 계산
+1. app이 policy에서 계산한 required set, 일정 충돌, buffer와 duration으로 가능한 후보 전체 계산
 2. 가능한 후보를 사용자 preference에 따라 재정렬
 
 Preference는 후보를 제거하는 hard constraint가 아닙니다.
@@ -398,6 +409,8 @@ Preference는 후보를 제거하는 hard constraint가 아닙니다.
 - 이른·늦은 정렬용 Seoul local-minute 생성
 - 주말 commute interval 미생성
 - Timezone 관련 오류를 typed app error로 변환
+- `AttendancePolicy`를 SchedulingEngine의 required set으로 결정적으로 변환
+- engine의 required-set fact와 no-candidate reason을 사용자용 policy 문구로 변환
 
 App layer 오류는 `EventCreationInputError` 같은 feature-level typed error로 표현합니다.
 
@@ -406,7 +419,7 @@ App layer 오류는 `EventCreationInputError` 같은 feature-level typed error�
 - Day-scoped되고 normalized된 input
 - `start < end`, duration과 30분 alignment
 - Busy interval validation, 정렬·병합
-- Buffer, overlap와 필수 참석자 hard constraint
+- Buffer, overlap와 app이 계산한 required-set hard constraint
 - 전체 후보 생성
 - Avoidance overlap minutes와 time-order key 비교
 - Stable sorting, Top 3, recommendation fact와 no-candidate reason
@@ -434,13 +447,13 @@ A.start < B.end && B.start < A.end
 
 - 일반 참가자 weight abstraction 없음
 - Score 의미는 참석 가능한 전체 참가자 수
-- 필수 참석자는 hard constraint이면서 참석 가능 수에 포함
+- app이 policy에서 계산한 required set은 hard constraint이면서 참석 가능 수에 포함
 - 선택된 모든 참가자는 engine input에 존재해야 함
 - 빈 busy list는 충돌 없음
 - 참가자 input 누락은 typed input error
-- `minimumParticipants`는 engine input과 constraint가 아님
+- app domain에는 `minimumParticipants`가 존재하지 않음
 
-필수 참석자 조건을 만족하는 후보가 없으면 임의 Top 3를 만들지 않습니다. `.noCandidates(reasons: Set<NoCandidateReason>)`와 수정 안내를 사용합니다. 여러 원인이 함께 존재할 수 있습니다.
+policy에서 계산한 required-set 조건을 만족하는 후보가 없으면 임의 Top 3를 만들지 않습니다. `.noCandidates(reasons: Set<NoCandidateReason>)`와 policy 기준 수정 안내를 사용합니다. 여러 원인이 함께 존재할 수 있습니다.
 
 ### Preference 두 축
 

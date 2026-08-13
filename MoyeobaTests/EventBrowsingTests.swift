@@ -337,7 +337,6 @@ final class EventBrowsingTests: XCTestCase {
       end: original.end,
       capacity: original.capacity,
       participants: original.participants,
-      requiredParticipantIDs: original.requiredParticipantIDs,
       waitlist: original.waitlist
     )
     let repository = BrowsingEventRepositorySpy(
@@ -601,7 +600,6 @@ final class EventBrowsingTests: XCTestCase {
       end: event.end,
       capacity: event.capacity,
       participants: event.participants,
-      requiredParticipantIDs: event.requiredParticipantIDs,
       waitlist: event.waitlist.map { candidate in
         guard candidate.participantID == entry.participantID else {
           return candidate
@@ -672,7 +670,6 @@ final class EventBrowsingTests: XCTestCase {
           status: .attending
         )
       },
-      requiredParticipantIDs: event.requiredParticipantIDs,
       waitlist: event.waitlist.filter {
         $0.participantID != currentUserID
       }
@@ -772,7 +769,6 @@ final class EventBrowsingTests: XCTestCase {
       end: original.end,
       capacity: original.capacity + 1,
       participants: original.participants,
-      requiredParticipantIDs: original.requiredParticipantIDs,
       waitlist: original.waitlist
     )
     let cancelled = try Event(
@@ -785,7 +781,6 @@ final class EventBrowsingTests: XCTestCase {
       end: updated.end,
       capacity: updated.capacity,
       participants: updated.participants,
-      requiredParticipantIDs: updated.requiredParticipantIDs
     )
     let repository = BrowsingEventRepositorySpy(
       responses: [.success(EventSnapshot(events: [original]))],
@@ -878,7 +873,6 @@ final class EventBrowsingTests: XCTestCase {
           status: $0.userID == original.creatorID ? .attending : .pending
         )
       },
-      requiredParticipantIDs: original.requiredParticipantIDs
     )
 
     model.applyExternalMutation(rescheduled)
@@ -906,7 +900,6 @@ final class EventBrowsingTests: XCTestCase {
       end: active.end,
       capacity: active.capacity,
       participants: active.participants,
-      requiredParticipantIDs: active.requiredParticipantIDs
     )
     let otherParticipantID = try XCTUnwrap(
       cancelled.participants.first(where: {
@@ -1139,7 +1132,6 @@ final class EventBrowsingTests: XCTestCase {
       participants: [
         EventParticipant(userID: unknownCreatorID, status: .attending),
       ],
-      requiredParticipantIDs: [unknownCreatorID]
     )
     XCTAssertEqual(
       EventPresentation.creatorName(for: unknownEvent, catalog: catalog),
@@ -1251,7 +1243,6 @@ final class EventBrowsingTests: XCTestCase {
         end: date(year: 2026, month: 3, day: 3, hour: 19),
         capacity: 4,
         participantIDs: [catalog.currentUser.id],
-        requiredParticipantIDs: [catalog.currentUser.id]
       ),
       actingUserID: catalog.currentUser.id
     )
@@ -1306,7 +1297,6 @@ final class EventBrowsingTests: XCTestCase {
       end: end,
       capacity: 4,
       participants: participants,
-      requiredParticipantIDs: [creatorID],
       waitlist: waitlist
     )
   }

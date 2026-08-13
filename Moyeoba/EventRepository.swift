@@ -8,7 +8,6 @@ struct EventCreationInput: Hashable, Sendable {
   let end: Date
   let capacity: Int
   let participantIDs: [UUID]
-  let requiredParticipantIDs: Set<UUID>
 }
 
 struct EventDetailsUpdateInput: Hashable, Sendable {
@@ -59,9 +58,6 @@ enum EventRepositoryError: Error, Equatable, Sendable {
   case eventHasNoParticipants
   case duplicateParticipant(UUID)
   case creatorNotParticipant
-  case eventHasNoRequiredParticipants
-  case requiredParticipantNotFound(UUID)
-  case creatorNotRequired
   case eventNotFound(UUID)
   case eventNotUpcoming(UUID)
   case eventEnded(UUID)
@@ -222,8 +218,7 @@ final class InMemoryEventRepository: EventRepository {
       start: input.start,
       end: input.end,
       capacity: input.capacity,
-      participants: participants,
-      requiredParticipantIDs: input.requiredParticipantIDs
+      participants: participants
     )
     events.append(event)
     return event
@@ -323,7 +318,6 @@ final class InMemoryEventRepository: EventRepository {
       end: input.end,
       capacity: event.capacity,
       participants: participants,
-      requiredParticipantIDs: event.requiredParticipantIDs,
       waitlist: []
     )
     events[index] = updatedEvent
@@ -368,7 +362,6 @@ final class InMemoryEventRepository: EventRepository {
       end: event.end,
       capacity: event.capacity,
       participants: participants,
-      requiredParticipantIDs: event.requiredParticipantIDs,
       waitlist: []
     )
     events[index] = cancelledEvent
@@ -789,7 +782,6 @@ final class InMemoryEventRepository: EventRepository {
       end: event.end,
       capacity: capacity ?? event.capacity,
       participants: participants ?? event.participants,
-      requiredParticipantIDs: event.requiredParticipantIDs,
       waitlist: waitlist ?? event.waitlist
     )
   }
@@ -905,21 +897,6 @@ final class InMemoryEventRepository: EventRepository {
     }
     guard participantIDs.contains(input.creatorID) else {
       throw EventRepositoryError.creatorNotParticipant
-    }
-    guard !input.requiredParticipantIDs.isEmpty else {
-      throw EventRepositoryError.eventHasNoRequiredParticipants
-    }
-    for requiredParticipantID in input.requiredParticipantIDs.sorted(
-      by: { $0.uuidString < $1.uuidString }
-    ) {
-      guard participantIDs.contains(requiredParticipantID) else {
-        throw EventRepositoryError.requiredParticipantNotFound(
-          requiredParticipantID
-        )
-      }
-    }
-    guard input.requiredParticipantIDs.contains(input.creatorID) else {
-      throw EventRepositoryError.creatorNotRequired
     }
   }
 

@@ -11,7 +11,7 @@ Moyeoba는 여러 사람의 일정을 비교해 가능한 모임 시간을 찾�
 - 당일의 미래 slot을 포함한 Top 3 추천, 전체 timeline, availability 예외와 reschedule
 - 모임 정보 수정·취소, 참석·미정·불참 응답과 정원 확인
 - 운영자 승인, 순차 제안, 응답 만료와 자동 승급을 포함한 대기 명단 lifecycle
-- Schedule, Event와 waitlist를 함께 저장하는 단일 V1 JSON snapshot, 재실행 복원과 명시적 recovery/reset
+- Schedule, Event와 waitlist를 함께 저장하는 단일 V2 JSON snapshot, 재실행 복원과 명시적 recovery/reset
 - 선택적인 Apple Calendar busy 반영, 확정 모임의 one-way Calendar export와 최소 정보 공유
 - 주최자의 미응답 참가자 선택, 리마인드 미리보기와 mock 전송 성공
 - 검증된 가상 사용자 정보를 표시하는 내 정보 탭
@@ -23,12 +23,12 @@ Moyeoba는 여러 사람의 일정을 비교해 가능한 모임 시간을 찾�
 | SwiftUI feature | 네 개의 tab, feature-local navigation, 필요한 흐름에만 사용하는 `@Observable` model |
 | App domain | 사용자, 그룹, 일정, 모임, 참석 상태와 대기 명단의 값 및 invariant |
 | Repository | `async throws` protocol, InMemory fixture와 같은 local store를 공유하는 persistent Schedule/Event facade |
-| Persistence | explicit V1 DTO, 전체 domain invariant 검증과 atomic single-snapshot replace |
+| Persistence | explicit V2 DTO, 전체 domain invariant 검증과 atomic single-snapshot replace |
 | SchedulingEngine | 앱 model과 timezone에 의존하지 않는 가능 시간 계산 및 설명 가능한 추천 |
 | Calendar 경계 | EventKit 원문을 busy interval로 즉시 축소하는 optional input과 사용자 주도 one-way export |
 | AppEnvironment | catalog, 두 repository, Calendar provider와 clock의 단일 composition root |
 
-화면은 같은 `AppEnvironment`가 소유한 repository snapshot을 읽고, mutation 뒤 다시 불러옵니다. Production에서는 두 repository가 하나의 `LocalAppStore`와 V1 파일을 공유해 Schedule/Event/waitlist 변경을 전체 snapshot 단위로 commit합니다. 모임 생성 adapter만 Seoul calendar와 앱 domain을 [SchedulingEngine](Packages/SchedulingEngine)에 맞는 입력으로 변환합니다. 자세한 범위와 invariant는 [설계 결정](docs/DESIGN_DECISIONS.md)을 따릅니다.
+화면은 같은 `AppEnvironment`가 소유한 repository snapshot을 읽고, mutation 뒤 다시 불러옵니다. Production에서는 두 repository가 하나의 `LocalAppStore`와 V2 파일을 공유해 Schedule/Event/waitlist 변경을 전체 snapshot 단위로 commit합니다. 모임 생성 adapter만 Seoul calendar와 앱 domain을 [SchedulingEngine](Packages/SchedulingEngine)에 맞는 입력으로 변환합니다. 자세한 범위와 invariant는 [설계 결정](docs/DESIGN_DECISIONS.md)을 따릅니다.
 
 ## 실행
 
@@ -78,11 +78,11 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 ## Known limitations
 
 - 리마인드 전송은 UX 검증을 위한 일시적인 mock 성공이며 실제 local/push notification을 보내지 않습니다.
-- 데이터는 한 기기의 local V1 snapshot에만 저장되며 실제 인증, backend와 기기 간 network 동기화는 구현되어 있지 않습니다.
-- `minimumParticipants`는 입력 검증과 표시에만 사용하며 정원 미달 감지, 자동 취소 또는 추가 모집을 실행하지 않습니다.
+- 데이터는 한 기기의 local V2 snapshot에만 저장되며 실제 인증, backend와 기기 간 network 동기화는 구현되어 있지 않습니다.
+- 일정 조율은 `전원 / 운영진 전원 / 최대 참석` 추천 기준 중 하나를 사용하며 사람별 필수 지정이나 별도 최소 인원을 두지 않습니다.
 - Apple Calendar 연동은 현재 사용자의 busy-only 입력과 사용자 주도 one-way copy입니다. Export한 복사본을 모임 수정·취소 시 자동 갱신·삭제하지 않으며 managed link, background sync와 durable busy cache가 없습니다.
 - Export한 Calendar 복사본은 reschedule 후보에서 self-conflict가 될 수 있어 현재 시간 baseline은 별도로 유지합니다.
-- V1보다 새로운 schema migration, 실제 알림/deep link, OCR·자연어·AI 입력, 반복 모임과 대타 기능은 P1 이후 범위입니다.
+- V2보다 새로운 schema migration, 실제 알림/deep link, OCR·자연어·AI 입력, 반복 모임과 대타 기능은 P1 이후 범위입니다.
 
 ## Contributing
 

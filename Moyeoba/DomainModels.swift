@@ -15,9 +15,6 @@ enum DomainValidationError: Error, Equatable, Sendable {
   case eventHasNoParticipants
   case duplicateEventParticipant(UUID)
   case creatorNotParticipant
-  case eventHasNoRequiredParticipants
-  case requiredParticipantNotFound(UUID)
-  case creatorNotRequired
   case eventCapacityExceeded
   case waitlistParticipantNotFound(UUID)
   case duplicateWaitlistEntry(UUID)
@@ -243,7 +240,6 @@ struct Event: Identifiable, Hashable, Sendable {
   let end: Date
   let capacity: Int
   let participants: [EventParticipant]
-  let requiredParticipantIDs: Set<UUID>
   let waitlist: [WaitlistEntry]
 
   init(
@@ -256,7 +252,6 @@ struct Event: Identifiable, Hashable, Sendable {
     end: Date,
     capacity: Int,
     participants: [EventParticipant],
-    requiredParticipantIDs: Set<UUID>,
     waitlist: [WaitlistEntry] = []
   ) throws {
     guard !title.isBlank else {
@@ -288,21 +283,6 @@ struct Event: Identifiable, Hashable, Sendable {
     }
     guard participantsByID[creatorID] != nil else {
       throw DomainValidationError.creatorNotParticipant
-    }
-    guard !requiredParticipantIDs.isEmpty else {
-      throw DomainValidationError.eventHasNoRequiredParticipants
-    }
-    for requiredParticipantID in requiredParticipantIDs.sorted(
-      by: { $0.uuidString < $1.uuidString }
-    ) {
-      guard participantsByID[requiredParticipantID] != nil else {
-        throw DomainValidationError.requiredParticipantNotFound(
-          requiredParticipantID
-        )
-      }
-    }
-    guard requiredParticipantIDs.contains(creatorID) else {
-      throw DomainValidationError.creatorNotRequired
     }
     guard participants.count(where: { $0.status == .attending }) <= capacity
     else {
@@ -382,7 +362,6 @@ struct Event: Identifiable, Hashable, Sendable {
     self.end = end
     self.capacity = capacity
     self.participants = participants
-    self.requiredParticipantIDs = requiredParticipantIDs
     self.waitlist = waitlist
   }
 

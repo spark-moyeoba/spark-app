@@ -70,7 +70,6 @@ final class P0_2ReleaseGateTests: XCTestCase {
         ),
         capacity: group.memberIDs.count,
         participantIDs: group.memberIDs,
-        requiredParticipantIDs: [currentUserID]
       ),
       actingUserID: currentUserID
     )
@@ -365,13 +364,12 @@ final class P0_2ReleaseGateTests: XCTestCase {
       title: "Calendar 비접근 검증",
       groupID: group.id,
       participantIDs: group.memberIDs,
-      requiredParticipantIDs: [initial.catalog.currentUser.id],
+      attendancePolicy: .everyone,
       schedulingScope: EventSchedulingScopeMaterializer().defaultScope(
         capturedNow: MoyeobaTime.testReferenceDate
       ),
       durationMinutes: 60,
       capacity: group.memberIDs.count,
-      minimumParticipants: 2,
       avoidancePresets: [],
       timeOrdering: .standard
     )
@@ -456,13 +454,12 @@ final class P0_2ReleaseGateTests: XCTestCase {
       title: "Calendar 명시적 사용 검증",
       groupID: group.id,
       participantIDs: group.memberIDs,
-      requiredParticipantIDs: [snapshot.catalog.currentUser.id],
+      attendancePolicy: .everyone,
       schedulingScope: EventSchedulingScopeMaterializer().defaultScope(
         capturedNow: MoyeobaTime.testReferenceDate
       ),
       durationMinutes: 60,
       capacity: group.memberIDs.count,
-      minimumParticipants: 2,
       avoidancePresets: [],
       timeOrdering: .standard
     )

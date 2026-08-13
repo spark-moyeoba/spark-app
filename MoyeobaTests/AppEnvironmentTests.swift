@@ -90,7 +90,6 @@ final class AppEnvironmentTests: XCTestCase {
     )
 
     XCTAssertEqual(updated.title, "동일 clock 검증")
-    XCTAssertEqual(updated.requiredParticipantIDs, event.requiredParticipantIDs)
   }
 
   @MainActor

@@ -18,7 +18,6 @@ final class EventRepositoryTests: XCTestCase {
       creationInput(
         creatorID: currentUserID,
         participantIDs: [currentUserID, otherUserID],
-        requiredParticipantIDs: [currentUserID, otherUserID]
       ),
       actingUserID: currentUserID
     )
@@ -35,10 +34,6 @@ final class EventRepositoryTests: XCTestCase {
     )
     XCTAssertTrue(created.waitlist.isEmpty)
     XCTAssertEqual(created.lifecycle, .active)
-    XCTAssertEqual(
-      created.requiredParticipantIDs,
-      [currentUserID, otherUserID]
-    )
     XCTAssertEqual(snapshot.events, [created])
   }
 
@@ -88,78 +83,6 @@ final class EventRepositoryTests: XCTestCase {
       actingUserID: currentUserID
     )
     XCTAssertEqual(created.id, generatedID)
-  }
-
-  @MainActor
-  func testCreateRejectsInvalidRequiredSetsBeforeConsumingID() async throws {
-    let currentUserID = DemoCatalog.standard.currentUser.id
-    let otherUserID = otherUserID()
-    let missingParticipantID = uuid(411)
-    let generatedID = uuid(412)
-    let repository = try InMemoryEventRepository(
-      currentUserID: currentUserID,
-      uuidGenerator: .deterministic([generatedID])
-    )
-
-    await XCTAssertThrowsErrorAsync(
-      try await repository.create(
-        creationInput(
-          creatorID: currentUserID,
-          participantIDs: [currentUserID, otherUserID],
-          requiredParticipantIDs: []
-        ),
-        actingUserID: currentUserID
-      )
-    ) {
-      XCTAssertEqual(
-        $0 as? EventRepositoryError,
-        .eventHasNoRequiredParticipants
-      )
-    }
-    await XCTAssertThrowsErrorAsync(
-      try await repository.create(
-        creationInput(
-          creatorID: currentUserID,
-          participantIDs: [currentUserID, otherUserID],
-          requiredParticipantIDs: [currentUserID, missingParticipantID]
-        ),
-        actingUserID: currentUserID
-      )
-    ) {
-      XCTAssertEqual(
-        $0 as? EventRepositoryError,
-        .requiredParticipantNotFound(missingParticipantID)
-      )
-    }
-    await XCTAssertThrowsErrorAsync(
-      try await repository.create(
-        creationInput(
-          creatorID: currentUserID,
-          participantIDs: [currentUserID, otherUserID],
-          requiredParticipantIDs: [otherUserID]
-        ),
-        actingUserID: currentUserID
-      )
-    ) {
-      XCTAssertEqual($0 as? EventRepositoryError, .creatorNotRequired)
-    }
-    let afterInvalidInputs = try await repository.snapshot()
-    XCTAssertTrue(afterInvalidInputs.events.isEmpty)
-
-    let created = try await repository.create(
-      creationInput(
-        creatorID: currentUserID,
-        participantIDs: [currentUserID, otherUserID],
-        requiredParticipantIDs: [currentUserID, otherUserID]
-      ),
-      actingUserID: currentUserID
-    )
-
-    XCTAssertEqual(created.id, generatedID)
-    XCTAssertEqual(
-      created.requiredParticipantIDs,
-      [currentUserID, otherUserID]
-    )
   }
 
   @MainActor
@@ -539,7 +462,6 @@ final class EventRepositoryTests: XCTestCase {
       currentUserStatus: .attending,
       otherUserStatus: .waitlisted,
       capacity: 1,
-      requiredParticipantIDs: [currentUserID, otherUserID],
       waitlist: [
         WaitlistEntry(
           participantID: otherUserID,
@@ -568,10 +490,6 @@ final class EventRepositoryTests: XCTestCase {
     XCTAssertEqual(updated.end, event.end)
     XCTAssertEqual(updated.capacity, 2)
     XCTAssertEqual(updated.participants, event.participants)
-    XCTAssertEqual(
-      updated.requiredParticipantIDs,
-      event.requiredParticipantIDs
-    )
     XCTAssertEqual(updated.waitlist, event.waitlist)
     let snapshot = try await repository.snapshot()
     XCTAssertEqual(snapshot.events, [updated])
@@ -639,7 +557,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: participantIDs[2], status: .declined),
         EventParticipant(userID: waitlistedID, status: .waitlisted),
       ],
-      requiredParticipantIDs: [currentUserID, participantIDs[2]],
       waitlist: [
         WaitlistEntry(
           participantID: waitlistedID,
@@ -679,10 +596,6 @@ final class EventRepositoryTests: XCTestCase {
     XCTAssertEqual(updated.start, newStart)
     XCTAssertEqual(updated.end, newEnd)
     XCTAssertEqual(updated.capacity, event.capacity)
-    XCTAssertEqual(
-      updated.requiredParticipantIDs,
-      event.requiredParticipantIDs
-    )
     XCTAssertEqual(
       updated.participants.map(\.userID),
       event.participants.map(\.userID)
@@ -724,7 +637,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: pendingID, status: .pending),
         EventParticipant(userID: waitlistedID, status: .waitlisted),
       ],
-      requiredParticipantIDs: [currentUserID, declinedID],
       waitlist: [
         WaitlistEntry(
           participantID: waitlistedID,
@@ -751,10 +663,6 @@ final class EventRepositoryTests: XCTestCase {
     XCTAssertEqual(cancelled.start, event.start)
     XCTAssertEqual(cancelled.end, event.end)
     XCTAssertEqual(cancelled.capacity, event.capacity)
-    XCTAssertEqual(
-      cancelled.requiredParticipantIDs,
-      event.requiredParticipantIDs
-    )
     XCTAssertEqual(
       cancelled.participant(withID: currentUserID)?.status,
       .attending
@@ -828,7 +736,6 @@ final class EventRepositoryTests: XCTestCase {
       participants: [
         EventParticipant(userID: currentUserID, status: .attending),
       ],
-      requiredParticipantIDs: [currentUserID]
     )
     let pastRepository = try InMemoryEventRepository(
       currentUserID: currentUserID,
@@ -877,7 +784,6 @@ final class EventRepositoryTests: XCTestCase {
       otherUserStatus: .pending,
       capacity: 2,
       lifecycle: .cancelled,
-      requiredParticipantIDs: [currentUserID, otherUserID()]
     )
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
@@ -975,7 +881,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: currentUserID, status: .attending),
         EventParticipant(userID: otherUserID(), status: .pending),
       ],
-      requiredParticipantIDs: [currentUserID]
     )
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
@@ -1048,7 +953,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: currentUserID, status: .pending),
         EventParticipant(userID: otherUserID(), status: .attending),
       ],
-      requiredParticipantIDs: [currentUserID]
     )
     let inProgressEvent = try Event(
       id: uuid(496),
@@ -1062,7 +966,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: currentUserID, status: .pending),
         EventParticipant(userID: otherUserID(), status: .attending),
       ],
-      requiredParticipantIDs: [currentUserID]
     )
     let repository = try InMemoryEventRepository(
       currentUserID: currentUserID,
@@ -1115,7 +1018,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: firstID, status: .pending),
         EventParticipant(userID: secondID, status: .pending),
       ],
-      requiredParticipantIDs: [creatorID]
     )
 
     let secondRepository = try InMemoryEventRepository(
@@ -1145,7 +1047,6 @@ final class EventRepositoryTests: XCTestCase {
     XCTAssertTrue(
       bothJoined.waitlist.allSatisfy { $0.status == .requested }
     )
-    XCTAssertEqual(bothJoined.requiredParticipantIDs, event.requiredParticipantIDs)
   }
 
   @MainActor
@@ -1170,7 +1071,6 @@ final class EventRepositoryTests: XCTestCase {
       ] + waitingIDs.map {
         EventParticipant(userID: $0, status: .waitlisted)
       },
-      requiredParticipantIDs: [creatorID, waitingIDs[2]],
       waitlist: zip(waitingIDs, requestDates).map { participantID, date in
         WaitlistEntry(
           participantID: participantID,
@@ -1199,7 +1099,6 @@ final class EventRepositoryTests: XCTestCase {
     )
     XCTAssertEqual(reconciled.activeOfferCount, 2)
     XCTAssertEqual(reconciled.reservedSeatCount, reconciled.capacity)
-    XCTAssertEqual(reconciled.requiredParticipantIDs, event.requiredParticipantIDs)
     let repeatedSnapshot = try await repository.snapshot()
     XCTAssertEqual(repeatedSnapshot, firstSnapshot)
   }
@@ -1220,7 +1119,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: firstID, status: .waitlisted),
         EventParticipant(userID: secondID, status: .waitlisted),
       ],
-      requiredParticipantIDs: [creatorID, secondID],
       waitlist: [
         WaitlistEntry(
           participantID: firstID,
@@ -1257,7 +1155,6 @@ final class EventRepositoryTests: XCTestCase {
       .offered(expiresAt: now.addingTimeInterval(24 * 60 * 60))
     )
     XCTAssertEqual(expanded.activeOfferCount, 1)
-    XCTAssertEqual(expanded.requiredParticipantIDs, event.requiredParticipantIDs)
 
     let beforeFailedDecrease = try await repository.snapshot()
     await XCTAssertThrowsErrorAsync(
@@ -1289,7 +1186,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: currentUserID, status: .pending),
         EventParticipant(userID: offeredID, status: .waitlisted),
       ],
-      requiredParticipantIDs: [creatorID],
       waitlist: [
         WaitlistEntry(
           participantID: offeredID,
@@ -1336,7 +1232,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: offeredID, status: .waitlisted),
         EventParticipant(userID: nextID, status: .waitlisted),
       ],
-      requiredParticipantIDs: [creatorID, nextID],
       waitlist: [
         WaitlistEntry(
           participantID: offeredID,
@@ -1430,7 +1325,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: creatorID, status: .attending),
         EventParticipant(userID: waitingID, status: .waitlisted),
       ],
-      requiredParticipantIDs: [creatorID],
       waitlist: [
         WaitlistEntry(
           participantID: waitingID,
@@ -1469,7 +1363,6 @@ final class EventRepositoryTests: XCTestCase {
         EventParticipant(userID: offeredID, status: .waitlisted),
         EventParticipant(userID: nextID, status: .waitlisted),
       ],
-      requiredParticipantIDs: [creatorID],
       waitlist: [
         WaitlistEntry(
           participantID: offeredID,
@@ -1517,7 +1410,6 @@ final class EventRepositoryTests: XCTestCase {
       ] + waitingIDs.map {
         EventParticipant(userID: $0, status: .waitlisted)
       },
-      requiredParticipantIDs: [creatorID, waitingIDs[1]],
       waitlist: [
         WaitlistEntry(
           participantID: waitingIDs[0],
@@ -1552,7 +1444,6 @@ final class EventRepositoryTests: XCTestCase {
         cancelled.participant(withID: $0)?.status == .pending
       }
     )
-    XCTAssertEqual(cancelled.requiredParticipantIDs, event.requiredParticipantIDs)
 
     let rescheduleRepository = try InMemoryEventRepository(
       currentUserID: creatorID,
@@ -1574,7 +1465,6 @@ final class EventRepositoryTests: XCTestCase {
         rescheduled.participant(withID: $0)?.status == .pending
       }
     )
-    XCTAssertEqual(rescheduled.requiredParticipantIDs, event.requiredParticipantIDs)
   }
 
   @MainActor
@@ -1598,7 +1488,6 @@ final class EventRepositoryTests: XCTestCase {
   private func creationInput(
     creatorID: UUID,
     participantIDs: [UUID],
-    requiredParticipantIDs: Set<UUID>? = nil
   ) -> EventCreationInput {
     EventCreationInput(
       groupID: DemoCatalog.standard.groups[0].id,
@@ -1608,7 +1497,6 @@ final class EventRepositoryTests: XCTestCase {
       end: date(dayOffset: 1, hour: 19),
       capacity: participantIDs.count,
       participantIDs: participantIDs,
-      requiredParticipantIDs: requiredParticipantIDs ?? [creatorID]
     )
   }
 
@@ -1640,7 +1528,6 @@ final class EventRepositoryTests: XCTestCase {
     otherUserStatus: AttendanceStatus,
     capacity: Int,
     lifecycle: EventLifecycle = .active,
-    requiredParticipantIDs: Set<UUID>? = nil,
     waitlist: [WaitlistEntry] = []
   ) throws -> Event {
     try Event(
@@ -1662,7 +1549,6 @@ final class EventRepositoryTests: XCTestCase {
           status: otherUserStatus
         ),
       ],
-      requiredParticipantIDs: requiredParticipantIDs ?? [creatorID],
       waitlist: waitlist
     )
   }
@@ -1672,7 +1558,6 @@ final class EventRepositoryTests: XCTestCase {
     creatorID: UUID,
     capacity: Int,
     participants: [EventParticipant],
-    requiredParticipantIDs: Set<UUID>,
     waitlist: [WaitlistEntry] = []
   ) throws -> Event {
     try Event(
@@ -1684,7 +1569,6 @@ final class EventRepositoryTests: XCTestCase {
       end: date(dayOffset: 1, hour: 19),
       capacity: capacity,
       participants: participants,
-      requiredParticipantIDs: requiredParticipantIDs,
       waitlist: waitlist
     )
   }
