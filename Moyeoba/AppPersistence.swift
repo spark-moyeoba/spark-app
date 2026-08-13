@@ -543,7 +543,6 @@ private struct PersistedEventV2: Codable {
   let end: String
   let capacity: Int
   let participants: [PersistedEventParticipantV2]
-  let requiredParticipantIDs: [String]
   let waitlist: [PersistedWaitlistEntryV2]
 
   init(_ event: Event) throws {
@@ -561,9 +560,6 @@ private struct PersistedEventV2: Codable {
     end = try CanonicalV2Scalar.date(event.end)
     capacity = event.capacity
     participants = event.participants.map(PersistedEventParticipantV2.init)
-    requiredParticipantIDs = event.requiredParticipantIDs
-      .map(CanonicalV2Scalar.uuid)
-      .sorted()
     // Waitlist order is durable domain state. Never sort it in the mapper.
     waitlist = try event.waitlist.map(PersistedWaitlistEntryV2.init)
   }
@@ -584,12 +580,6 @@ private struct PersistedEventV2: Codable {
     let mappedStart = try CanonicalV2Scalar.date(start)
     let mappedEnd = try CanonicalV2Scalar.date(end)
     let mappedParticipants = try participants.map { try $0.domainValue() }
-    let mappedRequiredIDs = try requiredParticipantIDs.map(
-      CanonicalV2Scalar.uuid
-    )
-    guard Set(mappedRequiredIDs).count == mappedRequiredIDs.count else {
-      throw V2MappingError.domainInvalid
-    }
     let mappedWaitlist = try waitlist.map { try $0.domainValue() }
     do {
       return try Event(
@@ -602,7 +592,6 @@ private struct PersistedEventV2: Codable {
         end: mappedEnd,
         capacity: capacity,
         participants: mappedParticipants,
-        requiredParticipantIDs: Set(mappedRequiredIDs),
         waitlist: mappedWaitlist
       )
     } catch {

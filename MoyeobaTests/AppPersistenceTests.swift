@@ -66,10 +66,7 @@ final class AppPersistenceTests: XCTestCase {
     assertSameBits(originalBusy.end, decodedBusy.end)
 
     let payload = String(decoding: data, as: UTF8.self)
-    XCTAssertTrue(
-      payload.contains(
-        "\"requiredParticipantIDs\":[\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2\"]"
-      ))
+    XCTAssertFalse(payload.contains("requiredParticipantIDs"))
     XCTAssertFalse(payload.contains("minimumParticipants"))
     XCTAssertFalse(payload.localizedCaseInsensitiveContains("calendar"))
   }
@@ -135,23 +132,9 @@ final class AppPersistenceTests: XCTestCase {
     )
   }
 
-  func testDuplicateRequiredIDsAndChangedWaitlistOrderAreDomainInvalid()
-    throws
-  {
+  func testChangedWaitlistOrderIsDomainInvalid() throws {
     let codec = AppSnapshotV2Codec()
     let data = try codec.encode(try lifecycleSnapshot())
-    let firstRequiredID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
-    let secondRequiredID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"
-    let duplicated = String(decoding: data, as: UTF8.self)
-      .replacingOccurrences(
-        of: "\"requiredParticipantIDs\":[\"\(firstRequiredID)\",\"\(secondRequiredID)\"]",
-        with: "\"requiredParticipantIDs\":[\"\(firstRequiredID)\",\"\(firstRequiredID)\"]"
-      )
-    XCTAssertEqual(
-      codec.decode(Data(duplicated.utf8)),
-      .corrupt(.domainInvalid)
-    )
-
     var root = try XCTUnwrap(
       JSONSerialization.jsonObject(with: data) as? [String: Any]
     )
@@ -226,24 +209,9 @@ final class AppPersistenceTests: XCTestCase {
     )
   }
 
-  func testInvalidRequiredReferenceAndIncompleteOfferAreClassified()
-    throws
-  {
+  func testIncompleteOfferIsClassified() throws {
     let codec = AppSnapshotV2Codec()
     let data = try codec.encode(try lifecycleSnapshot())
-    let currentID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
-    let offeredID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"
-    let missingID = "99999999-9999-4999-8999-999999999999"
-    let canonical = String(decoding: data, as: UTF8.self)
-    let invalidRequired = canonical.replacingOccurrences(
-      of: "\"requiredParticipantIDs\":[\"\(currentID)\",\"\(offeredID)\"]",
-      with: "\"requiredParticipantIDs\":[\"\(currentID)\",\"\(missingID)\"]"
-    )
-    XCTAssertEqual(
-      codec.decode(Data(invalidRequired.utf8)),
-      .corrupt(.domainInvalid)
-    )
-
     var root = try XCTUnwrap(
       JSONSerialization.jsonObject(with: data) as? [String: Any]
     )
@@ -771,7 +739,6 @@ final class AppPersistenceTests: XCTestCase {
         EventParticipant(userID: approvedUser.id, status: .waitlisted),
         EventParticipant(userID: requestedUser.id, status: .waitlisted),
       ],
-      requiredParticipantIDs: [offeredUser.id, currentUser.id],
       waitlist: [
         WaitlistEntry(
           participantID: offeredUser.id,

@@ -532,11 +532,10 @@ final class AppleCalendarIntegrationTests: XCTestCase {
       title: "Calendar 검증 모임",
       groupID: group.id,
       participantIDs: group.memberIDs,
-      requiredParticipantIDs: [catalog.currentUser.id],
+      attendancePolicy: .everyone,
       schedulingScope: schedulingScope(),
       durationMinutes: 60,
       capacity: group.memberIDs.count,
-      minimumParticipants: 2,
       avoidancePresets: [],
       timeOrdering: .standard
     )
@@ -547,7 +546,6 @@ final class AppleCalendarIntegrationTests: XCTestCase {
     draft.title = event.title
     draft.groupID = event.groupID
     draft.participantIDs = event.participants.map(\.userID)
-    draft.requiredParticipantIDs = event.requiredParticipantIDs
     draft.capacity = event.capacity
     return draft
   }
@@ -590,7 +588,6 @@ final class AppleCalendarIntegrationTests: XCTestCase {
           status: $0 == catalog.currentUser.id ? .attending : .pending
         )
       },
-      requiredParticipantIDs: [catalog.currentUser.id],
       waitlist: []
     )
   }

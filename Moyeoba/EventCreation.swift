@@ -2,6 +2,12 @@ import Foundation
 import Observation
 import SchedulingEngine
 
+enum AttendancePolicy: String, CaseIterable, Hashable, Sendable {
+  case everyone
+  case allOrganizers
+  case maximizeAttendance
+}
+
 enum EventAvoidancePreset: String, CaseIterable, Hashable, Sendable {
   case lunch
   case dinner
@@ -30,11 +36,10 @@ struct EventCreationDraft: Hashable, Sendable {
   var title: String
   var groupID: UUID
   var participantIDs: [UUID]
-  var requiredParticipantIDs: Set<UUID>
+  var attendancePolicy: AttendancePolicy
   var schedulingScope: EventSchedulingScope
   var durationMinutes: Int
   var capacity: Int
-  var minimumParticipants: Int
   var avoidancePresets: Set<EventAvoidancePreset>
   var timeOrdering: EventTimeOrdering
 }
@@ -47,12 +52,8 @@ enum EventCreationInputError: Error, Equatable, Sendable {
   case duplicateParticipant(UUID)
   case participantNotInGroup(UUID)
   case creatorNotSelected
-  case creatorNotRequired
-  case requiredParticipantNotSelected(UUID)
+  case noSelectedOrganizers
   case invalidCapacity(Int)
-  case invalidMinimumParticipants(Int)
-  case minimumParticipantsExceedsSelectedCount
-  case minimumParticipantsExceedsCapacity
   case invalidCandidateRange(UUID)
   case candidateRangeCrossesSeoulDate(UUID)
   case selectedCandidateCrossesSeoulDate
@@ -96,7 +97,11 @@ struct EventSchedulingAdapter: Sendable {
     scheduleSnapshot: ScheduleSnapshot,
     materialization: EventSchedulingMaterialization
   ) throws -> FeasibilityRequest {
-    try validateDraft(draft, catalog: catalog, creatorID: creatorID)
+    let requiredParticipantIDs = try validateDraft(
+      draft,
+      catalog: catalog,
+      creatorID: creatorID
+    )
     let participantIDs = orderedParticipantIDs(
       for: draft,
       catalog: catalog,
@@ -119,7 +124,7 @@ struct EventSchedulingAdapter: Sendable {
       durationMinutes: draft.durationMinutes,
       participantIDs: participantIDs.map(Self.identifier),
       requiredParticipantIDs: Set(
-        draft.requiredParticipantIDs.map(Self.identifier)
+        requiredParticipantIDs.map(Self.identifier)
       ),
       availabilities: availabilities,
       currentUserAvailabilityOverrides: ParticipantAvailabilityOverrides(
@@ -129,12 +134,40 @@ struct EventSchedulingAdapter: Sendable {
     )
   }
 
+  @discardableResult
   func validateDraft(
     _ draft: EventCreationDraft,
     catalog: DemoCatalog,
     creatorID: UUID
-  ) throws {
+  ) throws -> Set<UUID> {
     try validate(draft: draft, catalog: catalog, creatorID: creatorID)
+  }
+
+  func requiredParticipantIDs(
+    for draft: EventCreationDraft,
+    catalog: DemoCatalog
+  ) throws -> Set<UUID> {
+    guard let group = catalog.groups.first(where: { $0.id == draft.groupID })
+    else {
+      throw EventCreationInputError.unknownGroup(draft.groupID)
+    }
+    let selectedParticipantIDs = Set(draft.participantIDs)
+    switch draft.attendancePolicy {
+    case .everyone:
+      return selectedParticipantIDs
+    case .allOrganizers:
+      let organizerIDs = Set(
+        group.members.compactMap { member in
+          member.role == .organizer ? member.userID : nil
+        }
+      ).intersection(selectedParticipantIDs)
+      guard !organizerIDs.isEmpty else {
+        throw EventCreationInputError.noSelectedOrganizers
+      }
+      return organizerIDs
+    case .maximizeAttendance:
+      return []
+    }
   }
 
   func recommendationRequest(
@@ -186,8 +219,7 @@ struct EventSchedulingAdapter: Sendable {
         for: draft,
         catalog: catalog,
         creatorID: creatorID
-      ),
-      requiredParticipantIDs: draft.requiredParticipantIDs
+      )
     )
   }
 
@@ -236,11 +268,12 @@ struct EventSchedulingAdapter: Sendable {
     }
   }
 
+  @discardableResult
   private func validate(
     draft: EventCreationDraft,
     catalog: DemoCatalog,
     creatorID: UUID
-  ) throws {
+  ) throws -> Set<UUID> {
     guard !draft.title.trimmingCharacters(
       in: .whitespacesAndNewlines
     ).isEmpty else {
@@ -270,32 +303,14 @@ struct EventSchedulingAdapter: Sendable {
     guard selectedParticipantIDs.contains(creatorID) else {
       throw EventCreationInputError.creatorNotSelected
     }
-    guard draft.requiredParticipantIDs.contains(creatorID) else {
-      throw EventCreationInputError.creatorNotRequired
-    }
-    for requiredParticipantID in draft.requiredParticipantIDs.sorted(
-      by: { $0.uuidString < $1.uuidString }
-    ) {
-      guard selectedParticipantIDs.contains(requiredParticipantID) else {
-        throw EventCreationInputError.requiredParticipantNotSelected(
-          requiredParticipantID
-        )
-      }
-    }
+    let requiredParticipantIDs = try requiredParticipantIDs(
+      for: draft,
+      catalog: catalog
+    )
     guard draft.capacity > 0 else {
       throw EventCreationInputError.invalidCapacity(draft.capacity)
     }
-    guard draft.minimumParticipants > 0 else {
-      throw EventCreationInputError.invalidMinimumParticipants(
-        draft.minimumParticipants
-      )
-    }
-    guard draft.minimumParticipants <= draft.participantIDs.count else {
-      throw EventCreationInputError.minimumParticipantsExceedsSelectedCount
-    }
-    guard draft.minimumParticipants <= draft.capacity else {
-      throw EventCreationInputError.minimumParticipantsExceedsCapacity
-    }
+    return requiredParticipantIDs
   }
 
   private func validateSeoulInterval(
@@ -479,6 +494,20 @@ final class EventCreationModel {
   var baselineEvent: Event? {
     guard case .reschedule(let event) = operation else { return nil }
     return event
+  }
+
+  // 생성 중에는 참가자를 바꿔 어떤 policy든 만족시킬 수 있지만, reschedule은
+  // 참가자가 동결되므로 compile이 성공할 수 없는 policy를 선택지에서 제외한다.
+  var selectableAttendancePolicies: [AttendancePolicy] {
+    guard isRescheduling else { return AttendancePolicy.allCases }
+    return AttendancePolicy.allCases.filter { policy in
+      var candidateDraft = draft
+      candidateDraft.attendancePolicy = policy
+      return (try? adapter.requiredParticipantIDs(
+        for: candidateDraft,
+        catalog: catalog
+      )) != nil
+    }
   }
 
   var isCompleted: Bool { isCreated }
@@ -1005,7 +1034,6 @@ final class EventCreationModel {
     canonicalDraft.title = event.title
     canonicalDraft.groupID = event.groupID
     canonicalDraft.participantIDs = event.participants.map(\.userID)
-    canonicalDraft.requiredParticipantIDs = event.requiredParticipantIDs
     canonicalDraft.capacity = event.capacity
     return canonicalDraft
   }
@@ -1142,11 +1170,10 @@ final class EventCreationModel {
       title: "",
       groupID: group.id,
       participantIDs: participantIDs,
-      requiredParticipantIDs: [catalog.currentUser.id],
+      attendancePolicy: .everyone,
       schedulingScope: schedulingScope,
       durationMinutes: 60,
       capacity: capacity,
-      minimumParticipants: min(2, capacity),
       avoidancePresets: [],
       timeOrdering: .standard
     )
@@ -1166,13 +1193,12 @@ final class EventCreationModel {
       title: event.title,
       groupID: event.groupID,
       participantIDs: participantIDs,
-      requiredParticipantIDs: event.requiredParticipantIDs,
+      attendancePolicy: .everyone,
       schedulingScope: EventSchedulingScopeMaterializer().defaultScope(
         capturedNow: clock.now()
       ),
       durationMinutes: durationMinutes,
       capacity: event.capacity,
-      minimumParticipants: min(2, min(participantIDs.count, event.capacity)),
       avoidancePresets: [],
       timeOrdering: .standard
     )

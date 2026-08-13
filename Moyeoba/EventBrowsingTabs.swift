@@ -825,23 +825,6 @@ struct EventCreationFlowView: View {
   }
 }
 
-private enum EventParticipantChoice: String, CaseIterable, Hashable {
-  case excluded
-  case participant
-  case required
-
-  var title: String {
-    switch self {
-    case .excluded:
-      "초대 안 함"
-    case .participant:
-      "참가자"
-    case .required:
-      "필수 참석"
-    }
-  }
-}
-
 private struct EventSchedulingCard<Content: View>: View {
   @ViewBuilder let content: Content
 
@@ -884,7 +867,7 @@ private struct EventCreationFormView: View {
             .font(.title2.bold())
           Text(
             model.isRescheduling
-              ? "현재 참가자는 그대로 두고 모두 가능한 새 시간을 찾아요."
+              ? "현재 참가자는 그대로 두고 선택한 기준에 맞는 새 시간을 찾아요."
               : "기본 정보와 만날 기한만 정하면 추천 시간을 바로 확인할 수 있어요."
           )
           .font(.subheadline)
@@ -906,24 +889,17 @@ private struct EventCreationFormView: View {
                 .font(.subheadline.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
               ForEach(rescheduleParticipants) { user in
-                LabeledContent(
-                  user.displayName,
-                  value: model.draft.requiredParticipantIDs.contains(user.id)
-                    ? "필수 참석" : "참가자"
-                )
+                LabeledContent(user.displayName, value: "참가자")
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(user.displayName)
-                .accessibilityValue(
-                  model.draft.requiredParticipantIDs.contains(user.id)
-                    ? "필수 참석" : "참가자"
-                )
+                .accessibilityValue("참가자")
                 .accessibilityIdentifier(
                   model.accessibilityID(
                     "participants.\(user.id.uuidString.lowercased())"
                   )
                 )
               }
-              Text("시간을 다시 정할 때 참가자와 필수 참석자는 변경되지 않아요.")
+              Text("시간을 다시 정할 때 참가자는 변경되지 않아요.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             }
@@ -958,9 +934,36 @@ private struct EventCreationFormView: View {
               ForEach(selectedGroupUsers) { user in
                 participantControl(for: user)
               }
-              Text("주최자는 항상 필수 참석자에 포함돼요.")
+              Text("주최자는 항상 참가자에 포함돼요.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+            }
+          }
+        }
+
+        EventSchedulingCard {
+          VStack(alignment: .leading, spacing: 12) {
+            schedulingSectionTitle("추천 기준", systemImage: "person.2.badge.gearshape")
+            Picker("추천 기준", selection: $model.draft.attendancePolicy) {
+              ForEach(model.selectableAttendancePolicies, id: \.self) { policy in
+                Text(EventCreationCopy.title(for: policy)).tag(policy)
+              }
+            }
+            .pickerStyle(.menu)
+            .accessibilityLabel("추천 기준")
+            .accessibilityValue(
+              EventCreationCopy.title(for: model.draft.attendancePolicy)
+            )
+            .accessibilityIdentifier(model.accessibilityID("attendance-policy"))
+            Text(EventCreationCopy.description(for: model.draft.attendancePolicy))
+              .font(.footnote)
+              .foregroundStyle(.secondary)
+            if !model.selectableAttendancePolicies.contains(.allOrganizers) {
+              Text(
+                "참가자에 운영진이 없어 '\(EventCreationCopy.title(for: AttendancePolicy.allOrganizers))' 기준은 선택할 수 없어요."
+              )
+              .font(.footnote)
+              .foregroundStyle(.secondary)
             }
           }
         }
@@ -1221,20 +1224,15 @@ private struct EventCreationFormView: View {
   @ViewBuilder
   private func participantControl(for user: UserProfile) -> some View {
     if user.id == catalog.currentUser.id {
-      LabeledContent(user.displayName, value: "주최자 · 필수 참석")
+      LabeledContent(user.displayName, value: "주최자 · 참가자")
         .accessibilityIdentifier(
           "event.creation.participants.\(user.id.uuidString.lowercased())"
         )
     } else {
-      Picker(
+      Toggle(
         user.displayName,
-        selection: participantChoiceBinding(for: user.id)
-      ) {
-        ForEach(EventParticipantChoice.allCases, id: \.self) { choice in
-          Text(choice.title).tag(choice)
-        }
-      }
-      .pickerStyle(.menu)
+        isOn: participantSelectionBinding(for: user.id)
+      )
       .accessibilityIdentifier(
         "event.creation.participants.\(user.id.uuidString.lowercased())"
       )
@@ -1280,39 +1278,22 @@ private struct EventCreationFormView: View {
     }
     var draft = model.draft
     draft.participantIDs = group.memberIDs
-    draft.requiredParticipantIDs =
-      group.memberIDs.contains(
-        catalog.currentUser.id
-      ) ? [catalog.currentUser.id] : []
     draft.capacity = max(1, group.memberIDs.count)
-    draft.minimumParticipants = min(2, draft.capacity)
     model.draft = draft
   }
 
-  private func participantChoiceBinding(
+  private func participantSelectionBinding(
     for participantID: UUID
-  ) -> Binding<EventParticipantChoice> {
+  ) -> Binding<Bool> {
     Binding(
-      get: {
-        if model.draft.requiredParticipantIDs.contains(participantID) {
-          return .required
-        }
-        return model.draft.participantIDs.contains(participantID)
-          ? .participant : .excluded
-      },
-      set: { choice in
+      get: { model.draft.participantIDs.contains(participantID) },
+      set: { isSelected in
         var draft = model.draft
         var participantIDs = Set(draft.participantIDs)
-        switch choice {
-        case .excluded:
+        if isSelected {
+          participantIDs.insert(participantID)
+        } else {
           participantIDs.remove(participantID)
-          draft.requiredParticipantIDs.remove(participantID)
-        case .participant:
-          participantIDs.insert(participantID)
-          draft.requiredParticipantIDs.remove(participantID)
-        case .required:
-          participantIDs.insert(participantID)
-          draft.requiredParticipantIDs.insert(participantID)
         }
         if let group = catalog.groups.first(where: {
           $0.id == draft.groupID
@@ -1386,21 +1367,8 @@ private struct EventCreationAdvancedSettingsView: View {
             LabeledContent("정원", value: "\(model.draft.capacity)명")
           }
           .accessibilityIdentifier("event.creation.capacity")
-
-          Stepper(
-            onIncrement: { changeMinimumParticipants(by: 1) },
-            onDecrement: { changeMinimumParticipants(by: -1) }
-          ) {
-            LabeledContent(
-              "최소 인원",
-              value: "\(model.draft.minimumParticipants)명"
-            )
-          }
-          .accessibilityIdentifier("event.creation.minimum")
         } header: {
-          Text("참여 인원")
-        } footer: {
-          Text("최소 인원은 입력 조건이며 시간 추천 순서에는 영향을 주지 않아요.")
+          Text("참여 정원")
         }
       }
 
@@ -1592,11 +1560,6 @@ private struct EventCreationAdvancedSettingsView: View {
     model.draft = draft
   }
 
-  private func changeMinimumParticipants(by amount: Int) {
-    var draft = model.draft
-    draft.minimumParticipants = max(1, draft.minimumParticipants + amount)
-    model.draft = draft
-  }
 }
 
 @MainActor
@@ -2347,6 +2310,7 @@ private struct EventCreationRecommendationsView: View {
       badgeTitle: badgeTitle,
       isSelected: model.selectedCandidate == candidate,
       isEnabled: model.phase == .recommendations,
+      attendancePolicy: model.draft.attendancePolicy,
       accessibilityPrefix: model.accessibilityPrefix
     ) {
       model.selectCandidate(candidate)
@@ -2387,7 +2351,7 @@ private struct EventCreationAllCandidatesView: View {
         VStack(alignment: .leading, spacing: 6) {
           Text("날짜별 가능 시간을 비교하세요")
             .font(.title3.bold())
-          Text("인원 차이와 필수 참석자 가능 여부를 함께 보여드려요.")
+          Text("참석 가능 인원과 추천 기준 충족 여부를 함께 보여드려요.")
             .font(.subheadline)
             .foregroundStyle(.secondary)
         }
@@ -2424,6 +2388,7 @@ private struct EventCreationAllCandidatesView: View {
                   evaluation: evaluation,
                   selectedCandidate: model.selectedCandidate,
                   isEnabled: model.phase == .recommendations,
+                  attendancePolicy: model.draft.attendancePolicy,
                   accessibilityPrefix: model.accessibilityPrefix
                 ) {
                   model.selectEvaluation(evaluation)
@@ -2515,6 +2480,7 @@ private struct EventCandidateEvaluationRow: View {
   let evaluation: CandidateEvaluation
   let selectedCandidate: RankedCandidate?
   let isEnabled: Bool
+  let attendancePolicy: AttendancePolicy
   let accessibilityPrefix: String
   let select: () -> Void
 
@@ -2562,7 +2528,7 @@ private struct EventCandidateEvaluationRow: View {
           .tint(evaluation.isSelectable ? .accentColor : .orange)
 
           Label(
-            requiredStatusText,
+            policyStatusText,
             systemImage: evaluation.isSelectable
               ? "checkmark.circle" : "xmark.circle"
           )
@@ -2601,10 +2567,12 @@ private struct EventCandidateEvaluationRow: View {
       )
     )
     .accessibilityValue(
-      "가능 \(evaluation.availableParticipantCount) / 전체 \(evaluation.totalParticipantCount), \(requiredStatusText)"
+      "가능 \(evaluation.availableParticipantCount) / 전체 \(evaluation.totalParticipantCount), \(policyStatusText)"
     )
     .accessibilityHint(
-      evaluation.isSelectable ? "이 시간을 선택합니다." : "필수 참석자가 불가능해 선택할 수 없습니다."
+      evaluation.isSelectable
+        ? "이 시간을 선택합니다."
+        : "선택한 추천 기준을 만족하지 않아 선택할 수 없습니다."
     )
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .accessibilityIdentifier(
@@ -2617,10 +2585,14 @@ private struct EventCandidateEvaluationRow: View {
       && selectedCandidate?.candidate.sourceRangeID == evaluation.sourceRangeID
   }
 
-  private var requiredStatusText: String {
+  private var policyStatusText: String {
     evaluation.isSelectable
-      ? "필수 참석자 모두 가능"
-      : "필수 참석자 \(evaluation.unavailableRequiredParticipantIDs.count)명 불가"
+      ? EventCreationCopy.satisfiedStatus(for: attendancePolicy)
+      : EventCreationCopy.conflictStatus(
+        for: attendancePolicy,
+        unavailableParticipantCount:
+          evaluation.unavailableRequiredParticipantIDs.count
+      )
   }
 
   private var identifier: String {
@@ -2635,6 +2607,7 @@ private struct EventCandidateChoiceRow: View {
   let badgeTitle: String
   let isSelected: Bool
   let isEnabled: Bool
+  let attendancePolicy: AttendancePolicy
   let accessibilityPrefix: String
   let select: () -> Void
 
@@ -2707,7 +2680,9 @@ private struct EventCandidateChoiceRow: View {
   }
 
   private var factTexts: [String] {
-    candidate.facts.map(EventCreationCopy.text(for:))
+    candidate.facts.map {
+      EventCreationCopy.text(for: $0, attendancePolicy: attendancePolicy)
+    }
   }
 
   private var availabilityText: String {
@@ -2722,7 +2697,10 @@ private struct EventCandidateChoiceRow: View {
   private var reasonTexts: [String] {
     candidate.facts.compactMap { fact in
       if case .availableParticipants = fact { return nil }
-      return EventCreationCopy.text(for: fact)
+      return EventCreationCopy.text(
+        for: fact,
+        attendancePolicy: attendancePolicy
+      )
     }
   }
 }
@@ -2808,7 +2786,12 @@ private struct EventCreationNoCandidatesView: View {
   }
 
   private var reasonTexts: [String] {
-    reasons.map(EventCreationCopy.text(for:)).sorted()
+    reasons.map {
+      EventCreationCopy.text(
+        for: $0,
+        attendancePolicy: model.draft.attendancePolicy
+      )
+    }.sorted()
   }
 
   private func completeWithBaseline() {
@@ -2819,6 +2802,53 @@ private struct EventCreationNoCandidatesView: View {
 }
 
 private enum EventCreationCopy {
+  static func title(for policy: AttendancePolicy) -> String {
+    switch policy {
+    case .everyone:
+      "전원 가능한 시간"
+    case .allOrganizers:
+      "운영진 전원 가능한 시간"
+    case .maximizeAttendance:
+      "가장 많이 참여할 수 있는 시간"
+    }
+  }
+
+  static func description(for policy: AttendancePolicy) -> String {
+    switch policy {
+    case .everyone:
+      "선택한 참가자 모두가 가능한 시간만 추천해요."
+    case .allOrganizers:
+      "선택한 참가자 중 운영진 모두가 가능한 시간만 추천해요."
+    case .maximizeAttendance:
+      "참석 가능한 인원이 많은 시간을 우선 추천해요."
+    }
+  }
+
+  static func satisfiedStatus(for policy: AttendancePolicy) -> String {
+    switch policy {
+    case .everyone:
+      "참가자 전원 가능"
+    case .allOrganizers:
+      "운영진 전원 가능"
+    case .maximizeAttendance:
+      "참석 가능 인원 우선"
+    }
+  }
+
+  static func conflictStatus(
+    for policy: AttendancePolicy,
+    unavailableParticipantCount: Int
+  ) -> String {
+    switch policy {
+    case .everyone:
+      "참가자 \(unavailableParticipantCount)명 일정 충돌"
+    case .allOrganizers:
+      "운영진 \(unavailableParticipantCount)명 일정 충돌"
+    case .maximizeAttendance:
+      "참석 가능 인원 우선"
+    }
+  }
+
   static func title(for preset: EventSearchHorizonPreset) -> String {
     switch preset {
     case .todayIncludedThreeDays:
@@ -2867,12 +2897,15 @@ private enum EventCreationCopy {
     }
   }
 
-  static func text(for fact: RecommendationFact) -> String {
+  static func text(
+    for fact: RecommendationFact,
+    attendancePolicy: AttendancePolicy
+  ) -> String {
     switch fact {
     case .availableParticipants(let count, let total):
       "총 \(total)명 중 \(count)명 참석 가능"
     case .allRequiredParticipantsAvailable:
-      "필수 참석자 모두 가능"
+      satisfiedStatus(for: attendancePolicy)
     case .avoidedWindowOverlapMinutes(let minutes):
       minutes == 0
         ? "피하고 싶은 시간과 겹치지 않아요"
@@ -2886,7 +2919,10 @@ private enum EventCreationCopy {
     }
   }
 
-  static func text(for reason: NoCandidateReason) -> String {
+  static func text(
+    for reason: NoCandidateReason,
+    attendancePolicy: AttendancePolicy
+  ) -> String {
     switch reason {
     case .noCandidateRanges:
       "가능한 날짜와 시간 범위를 추가해 주세요."
@@ -2895,7 +2931,14 @@ private enum EventCreationCopy {
     case .searchHorizonTooShort:
       "선택한 만남 기한 전에는 모임 길이만큼 남은 시간이 없어요."
     case .requiredParticipantUnavailable:
-      "필수 참석자가 모두 가능한 시간이 없어요."
+      switch attendancePolicy {
+      case .everyone:
+        "참가자 전원이 가능한 시간이 없어요."
+      case .allOrganizers:
+        "운영진 전원이 가능한 시간이 없어요."
+      case .maximizeAttendance:
+        "선택한 기준을 만족하는 시간이 없어요."
+      }
     @unknown default:
       "입력한 조건에서 가능한 시간이 없어요."
     }
@@ -2943,18 +2986,12 @@ private enum EventCreationCopy {
       "중복된 참가자가 있어요."
     case .participantNotInGroup:
       "그룹에 속하지 않은 참가자가 있어요."
-    case .creatorNotSelected, .creatorNotRequired:
-      "주최자는 필수 참석자여야 해요."
-    case .requiredParticipantNotSelected:
-      "필수 참석자를 참가자에 포함해 주세요."
+    case .creatorNotSelected:
+      "주최자는 참가자에 포함해 주세요."
+    case .noSelectedOrganizers:
+      "운영진 추천 기준을 사용하려면 운영진을 한 명 이상 포함해 주세요."
     case .invalidCapacity:
       "정원은 1명 이상이어야 해요."
-    case .invalidMinimumParticipants:
-      "최소 인원은 1명 이상이어야 해요."
-    case .minimumParticipantsExceedsSelectedCount:
-      "최소 인원은 선택한 참가자 수보다 많을 수 없어요."
-    case .minimumParticipantsExceedsCapacity:
-      "최소 인원은 정원보다 많을 수 없어요."
     case .invalidCandidateRange:
       "종료 시간은 시작 시간보다 늦어야 해요."
     case .candidateRangeCrossesSeoulDate, .selectedCandidateCrossesSeoulDate:
