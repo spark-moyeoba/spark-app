@@ -945,7 +945,7 @@ private struct EventCreationFormView: View {
           VStack(alignment: .leading, spacing: 12) {
             schedulingSectionTitle("추천 기준", systemImage: "person.2.badge.gearshape")
             Picker("추천 기준", selection: $model.draft.attendancePolicy) {
-              ForEach(AttendancePolicy.allCases, id: \.self) { policy in
+              ForEach(model.selectableAttendancePolicies, id: \.self) { policy in
                 Text(EventCreationCopy.title(for: policy)).tag(policy)
               }
             }
@@ -958,6 +958,13 @@ private struct EventCreationFormView: View {
             Text(EventCreationCopy.description(for: model.draft.attendancePolicy))
               .font(.footnote)
               .foregroundStyle(.secondary)
+            if !model.selectableAttendancePolicies.contains(.allOrganizers) {
+              Text(
+                "참가자에 운영진이 없어 '\(EventCreationCopy.title(for: AttendancePolicy.allOrganizers))' 기준은 선택할 수 없어요."
+              )
+              .font(.footnote)
+              .foregroundStyle(.secondary)
+            }
           }
         }
 
@@ -2579,12 +2586,13 @@ private struct EventCandidateEvaluationRow: View {
   }
 
   private var policyStatusText: String {
-    EventCreationCopy.status(
-      for: attendancePolicy,
-      unavailableParticipantCount:
-        evaluation.unavailableRequiredParticipantIDs.count,
-      isSatisfied: evaluation.isSelectable
-    )
+    evaluation.isSelectable
+      ? EventCreationCopy.satisfiedStatus(for: attendancePolicy)
+      : EventCreationCopy.conflictStatus(
+        for: attendancePolicy,
+        unavailableParticipantCount:
+          evaluation.unavailableRequiredParticipantIDs.count
+      )
   }
 
   private var identifier: String {
@@ -2816,22 +2824,28 @@ private enum EventCreationCopy {
     }
   }
 
-  static func status(
+  static func satisfiedStatus(for policy: AttendancePolicy) -> String {
+    switch policy {
+    case .everyone:
+      "참가자 전원 가능"
+    case .allOrganizers:
+      "운영진 전원 가능"
+    case .maximizeAttendance:
+      "참석 가능 인원 우선"
+    }
+  }
+
+  static func conflictStatus(
     for policy: AttendancePolicy,
-    unavailableParticipantCount: Int,
-    isSatisfied: Bool
+    unavailableParticipantCount: Int
   ) -> String {
     switch policy {
     case .everyone:
-      return isSatisfied
-        ? "참가자 전원 가능"
-        : "참가자 \(unavailableParticipantCount)명 일정 충돌"
+      "참가자 \(unavailableParticipantCount)명 일정 충돌"
     case .allOrganizers:
-      return isSatisfied
-        ? "운영진 전원 가능"
-        : "운영진 \(unavailableParticipantCount)명 일정 충돌"
+      "운영진 \(unavailableParticipantCount)명 일정 충돌"
     case .maximizeAttendance:
-      return "참석 가능 인원 우선"
+      "참석 가능 인원 우선"
     }
   }
 
@@ -2891,11 +2905,7 @@ private enum EventCreationCopy {
     case .availableParticipants(let count, let total):
       "총 \(total)명 중 \(count)명 참석 가능"
     case .allRequiredParticipantsAvailable:
-      status(
-        for: attendancePolicy,
-        unavailableParticipantCount: 0,
-        isSatisfied: true
-      )
+      satisfiedStatus(for: attendancePolicy)
     case .avoidedWindowOverlapMinutes(let minutes):
       minutes == 0
         ? "피하고 싶은 시간과 겹치지 않아요"

@@ -546,7 +546,6 @@ final class AppleCalendarIntegrationTests: XCTestCase {
     draft.title = event.title
     draft.groupID = event.groupID
     draft.participantIDs = event.participants.map(\.userID)
-    draft.attendancePolicy = .everyone
     draft.capacity = event.capacity
     return draft
   }

@@ -335,15 +335,10 @@ final class EventCreationTests: XCTestCase {
     )
 
     draft.attendancePolicy = .allOrganizers
-    let selectedIDs = Set(draft.participantIDs)
-    let selectedOrganizerIDs = Set(
-      catalog.groups[0].members.compactMap { member in
-        member.role == .organizer ? member.userID : nil
-      }
-    ).intersection(selectedIDs)
+    // 표준 fixture의 운영진은 uuid(1), uuid(2) 두 명으로 고정돼 있다.
     XCTAssertEqual(
       try adapter.requiredParticipantIDs(for: draft, catalog: catalog),
-      selectedOrganizerIDs
+      [uuid(1), uuid(2)]
     )
 
     draft.attendancePolicy = .maximizeAttendance
@@ -895,7 +890,6 @@ final class EventCreationTests: XCTestCase {
         $0 != DemoCatalog.standard.currentUser.id
       })
     )
-    draft.attendancePolicy = .everyone
     let busyInterval = try BusyInterval(
       start: seoulDate(day: 2, hour: 8),
       end: seoulDate(day: 2, hour: 12)
@@ -1156,6 +1150,85 @@ final class EventCreationTests: XCTestCase {
     XCTAssertEqual(created.participants.map(\.userID), input.participantIDs)
     XCTAssertEqual(created.lifecycle, .active)
     XCTAssertEqual(model.phase, .created(created))
+  }
+
+  @MainActor
+  func testRescheduleDraftFactoryDefaultsToEveryonePolicy() throws {
+    let original = try rescheduleEvent()
+
+    let draft = EventCreationModel.rescheduleDraft(
+      for: original,
+      catalog: .standard,
+      clock: testClock
+    )
+
+    XCTAssertEqual(draft.attendancePolicy, .everyone)
+    XCTAssertEqual(draft.participantIDs, original.participants.map(\.userID))
+    XCTAssertEqual(draft.title, original.title)
+    XCTAssertEqual(draft.capacity, original.capacity)
+  }
+
+  @MainActor
+  func testRescheduleExcludesUnsatisfiableAllOrganizersPolicy() throws {
+    let users = DemoCatalog.standard.users
+    let currentUser = DemoCatalog.standard.currentUser
+    let organizer = try XCTUnwrap(
+      users.first(where: { $0.id != currentUser.id })
+    )
+    let group = try Group(
+      id: uuid(898),
+      name: "역할 검증 그룹",
+      members: [
+        GroupMember(userID: currentUser.id, role: .member),
+        GroupMember(userID: organizer.id, role: .organizer),
+      ]
+    )
+    let catalog = try DemoCatalog(
+      currentUser: currentUser,
+      users: users,
+      groups: [group]
+    )
+    let original = try Event(
+      id: uuid(805),
+      groupID: group.id,
+      creatorID: currentUser.id,
+      title: "운영진 없는 모임",
+      start: seoulDate(day: 2, hour: 10),
+      end: seoulDate(day: 2, hour: 11),
+      capacity: 1,
+      participants: [
+        EventParticipant(userID: currentUser.id, status: .attending)
+      ]
+    )
+    let scheduleRepository = EventCreationScheduleRepositorySpy(
+      snapshot: snapshot(for: [currentUser.id])
+    )
+    let eventRepository = EventCreationEventRepositorySpy()
+
+    let rescheduleModel = EventCreationModel(
+      draft: rescheduleDraft(for: original),
+      operation: .reschedule(original),
+      catalog: catalog,
+      scheduleRepository: scheduleRepository,
+      eventRepository: eventRepository,
+      clock: testClock
+    )
+    let creationModel = EventCreationModel(
+      draft: validDraft(),
+      catalog: catalog,
+      scheduleRepository: scheduleRepository,
+      eventRepository: eventRepository,
+      clock: testClock
+    )
+
+    XCTAssertEqual(
+      rescheduleModel.selectableAttendancePolicies,
+      [.everyone, .maximizeAttendance]
+    )
+    XCTAssertEqual(
+      creationModel.selectableAttendancePolicies,
+      AttendancePolicy.allCases
+    )
   }
 
   @MainActor
@@ -1523,7 +1596,6 @@ final class EventCreationTests: XCTestCase {
     draft.title = event.title
     draft.groupID = event.groupID
     draft.participantIDs = event.participants.map(\.userID)
-    draft.attendancePolicy = .everyone
     draft.capacity = event.capacity
     return draft
   }

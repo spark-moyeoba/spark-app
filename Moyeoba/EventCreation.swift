@@ -97,10 +97,10 @@ struct EventSchedulingAdapter: Sendable {
     scheduleSnapshot: ScheduleSnapshot,
     materialization: EventSchedulingMaterialization
   ) throws -> FeasibilityRequest {
-    try validateDraft(draft, catalog: catalog, creatorID: creatorID)
-    let requiredParticipantIDs = try requiredParticipantIDs(
-      for: draft,
-      catalog: catalog
+    let requiredParticipantIDs = try validateDraft(
+      draft,
+      catalog: catalog,
+      creatorID: creatorID
     )
     let participantIDs = orderedParticipantIDs(
       for: draft,
@@ -134,11 +134,12 @@ struct EventSchedulingAdapter: Sendable {
     )
   }
 
+  @discardableResult
   func validateDraft(
     _ draft: EventCreationDraft,
     catalog: DemoCatalog,
     creatorID: UUID
-  ) throws {
+  ) throws -> Set<UUID> {
     try validate(draft: draft, catalog: catalog, creatorID: creatorID)
   }
 
@@ -267,11 +268,12 @@ struct EventSchedulingAdapter: Sendable {
     }
   }
 
+  @discardableResult
   private func validate(
     draft: EventCreationDraft,
     catalog: DemoCatalog,
     creatorID: UUID
-  ) throws {
+  ) throws -> Set<UUID> {
     guard !draft.title.trimmingCharacters(
       in: .whitespacesAndNewlines
     ).isEmpty else {
@@ -301,12 +303,14 @@ struct EventSchedulingAdapter: Sendable {
     guard selectedParticipantIDs.contains(creatorID) else {
       throw EventCreationInputError.creatorNotSelected
     }
-    if draft.attendancePolicy == .allOrganizers {
-      _ = try requiredParticipantIDs(for: draft, catalog: catalog)
-    }
+    let requiredParticipantIDs = try requiredParticipantIDs(
+      for: draft,
+      catalog: catalog
+    )
     guard draft.capacity > 0 else {
       throw EventCreationInputError.invalidCapacity(draft.capacity)
     }
+    return requiredParticipantIDs
   }
 
   private func validateSeoulInterval(
@@ -490,6 +494,20 @@ final class EventCreationModel {
   var baselineEvent: Event? {
     guard case .reschedule(let event) = operation else { return nil }
     return event
+  }
+
+  // 생성 중에는 참가자를 바꿔 어떤 policy든 만족시킬 수 있지만, reschedule은
+  // 참가자가 동결되므로 compile이 성공할 수 없는 policy를 선택지에서 제외한다.
+  var selectableAttendancePolicies: [AttendancePolicy] {
+    guard isRescheduling else { return AttendancePolicy.allCases }
+    return AttendancePolicy.allCases.filter { policy in
+      var candidateDraft = draft
+      candidateDraft.attendancePolicy = policy
+      return (try? adapter.requiredParticipantIDs(
+        for: candidateDraft,
+        catalog: catalog
+      )) != nil
+    }
   }
 
   var isCompleted: Bool { isCreated }
