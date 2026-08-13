@@ -10,7 +10,7 @@
 
 이 계획은 구체적인 Swift 파일 수나 type 배치를 고정하지 않습니다. 명세에 나열된 type 목록을 파일 목록으로 해석하지 않으며, 필요한 abstraction은 실제 사용처가 생기는 묶음에서 도입합니다.
 
-> 개정 이력: 2026-08-13 초판 작성 후 같은 날 팀 리뷰를 반영해 개정. 주요 변경 — 묶음 A~F를 A~E로 재편(policy 정렬을 활동 생성보다 앞으로), reschedule policy 계약 모순 해소, SchedulingSession durable 입력 확장, `join/leave` 명령 전환, `GroupMemberRole` 명명, V1 처리 단순화.
+> 개정 이력: 2026-08-13 초판 작성 후 같은 날 팀 리뷰를 반영해 개정. 주요 변경 — 묶음 A~F를 A~E로 재편(policy 정렬을 활동 생성보다 앞으로), reschedule policy 계약 모순 해소, SchedulingSession durable 입력 확장, `join/leave` 명령 전환, `GroupMemberRole` 명명, V1 처리 단순화. 같은 날 2차 리뷰 반영 — 세션 재개가 `latestCandidateEnd`를 자동 연장하지 않는 계약(D), 정원이 찬 활동에서 미참여 구성원의 waitlist 진입 계약(C).
 
 ## 배경: 설계-구현 정렬 진단 (2026-08-13)
 
@@ -252,6 +252,7 @@ Acceptance/verification:
 - 시간 변경(reschedule) 시 participants 처리: 참여자 유지, waitlist/offer 정리는 기존 규칙 승계. "전원 pending 리셋" 재투표 규칙과 pending 대상 reminder는 pending 제거와 함께 삭제
 - 참가자 명단 표시: 활동 상세에 `참여 N명` + displayName 목록 (기존 catalog lookup 재사용)
 - capacity optional화: `capacity: Int?` (nil=무제한)가 기본. 정원을 명시적으로 설정한 활동에서만 capacity·waitlist·offer UI와 규칙이 동작 (waitlist 서브시스템은 폐기하지 않고 조건화)
+- 정원이 찬 활동에서 미참여 그룹 구성원의 `join`은 기존 `respond`와 동일하게 throw 없이 `capacityFull` 결과를 반환하고, 이어지는 대기 신청은 해당 구성원을 `.waitlisted` participant로 추가하면서 `WaitlistEntry` 생성을 동일 transaction에서 수행. 현재 `joinWaitlist`의 "이미 participant인 사용자만 허용" 전제(`currentUserNotParticipant` 거부)를 그룹 멤버 기준으로 확장하되, waitlist invariant(`.waitlisted` ↔ active entry 하나, `requestedAt` 순서, capacity 예약 회계)는 그대로 유지
 
 제외:
 
@@ -265,6 +266,7 @@ Acceptance/verification:
 - 그룹 멤버(생성 시 미열거)가 참여하기 → 명단 반영 → 참여 취소 → 명단 제거의 왕복이 동작하고, 그룹 밖 사용자는 typed error로 거부됨
 - location이 저장·복원·표시·수정되고 과거 시각·역전 interval이 typed error로 거부됨
 - 정원 없는 활동에서 waitlist 경로가 등장하지 않고, 정원 설정 활동에서 기존 waitlist lifecycle(승인·offer·만료·승급)이 회귀 없이 동작함
+- 미참여 그룹 구성원이 정원 초과 활동에서 join(`capacityFull`) → 대기 신청 → `.waitlisted` → 좌석 발생 → offer → 승급의 전체 lifecycle을 완주함
 - V2 fixture에서 pending/maybe/declined가 제거되고 load 시 잔존 값이 typed corrupt로 거부됨
 - join/leave가 atomic full-root commit 규칙을 유지함
 - 두 진입점 각각의 UI happy path 테스트 신설
@@ -276,7 +278,9 @@ Acceptance/verification:
 - `SchedulingSession` 도메인 엔티티. durable 필드는 **재개에 필요한 사용자 입력 전체**입니다:
   - identity/소유: `id`, `groupID`, `creatorID`, `title`, `status`(`coordinating` / `confirmed(eventID:)` / `cancelled`), 재조율 대상(`rescheduleOf: UUID?`)
   - 조율 입력: `durationMinutes`, `AttendancePolicy`, 조율 대상 집합, scheduling scope 전체(`searchStartDay`, `preset`, `latestCandidateEnd`, 일별 `rangeOverrides`, `availabilityOverrides`), `avoidancePresets`, `timeOrdering`, (설정 시) capacity
-- **계산 파생 값은 저장하지 않습니다**: materialization(`evaluationNow`/`notBefore`/`candidateRanges`/`searchThroughDay`), 추천 결과, timeline evaluation, 선택 candidate. 재개 시 매번 재계산하며, `searchStartDay`는 저장하되 재개 시 기존 `refreshingForToday` 자정 규칙으로 갱신하고 out-of-scope override를 prune
+- **계산 파생 값은 저장하지 않습니다**: materialization(`evaluationNow`/`notBefore`/`candidateRanges`/`searchThroughDay`), 추천 결과, timeline evaluation, 선택 candidate. 재개 시 매번 재계산합니다
+- **재개는 `latestCandidateEnd`를 자동 연장하지 않습니다.** `latestCandidateEnd`는 `언제까지 만나야 하나요?`의 durable absolute deadline이므로 재개 시 그대로 보존합니다. 저장된 `searchStartDay`도 변경하지 않고, 현재 날짜·시각을 effective lower bound로 사용해 과거 날짜와 시간만 검색 대상에서 제외합니다(기존 `notBefore`·same-day clipping 규칙 재사용). `refreshingForToday`(새 오늘 기준 preset 재적용으로 deadline까지 재계산)는 재개 시 자동 실행하지 않고, 사용자가 명시적으로 `오늘 기준으로 다시 맞추기`를 선택했을 때의 동작으로만 유지합니다
+- deadline이 이미 지난 세션은 조용히 연장하거나 숨기지 않고 typed 만료 상태로 구분 표시하며, 사용자는 명시적 재기준(`refreshingForToday`) 또는 세션 취소 중에서 선택합니다
 - 일정 만들기 flow가 세션을 생성·저장하고, 주최자는 목록에서 재개해 추천 → 확정. 확정 시 Event 생성(participants=[creator], C의 모델)과 세션 `confirmed` 전환을 한 transaction에서 수행
 - 기존 활동의 재자동조율도 세션으로 통일: `rescheduleOf`가 있는 세션의 확정은 신규 생성 대신 해당 Event의 시간 변경 transaction(기존 reschedule 규칙 재사용)과 세션 종결을 함께 수행. policy는 세션 생성 시 다시 선택
 - 그룹 상세 최소 화면 (**새 파일**): 그룹의 활동 목록 / `[일정 조율 중]` 세션 목록 / 구성원 목록(role 표시). 모임 탭 또는 홈에서 그룹으로 들어가는 진입점 1개 (route case 추가, 기존 navigation 패턴 재사용)
@@ -289,7 +293,9 @@ Acceptance/verification:
 
 Acceptance/verification:
 
-- 일정 만들기 → 앱 재실행 → 세션 재개 시 preset/기한/range override/availability override/avoidance/ordering이 모두 보존되어 **같은 scheduling problem**이 재구성됨 (자정 경과 시에만 기존 규칙대로 horizon 갱신)
+- 일정 만들기 → 앱 재실행 → 세션 재개 시 preset/기한/range override/availability override/avoidance/ordering이 모두 보존되어 **같은 scheduling problem**이 재구성됨
+- 재개가 deadline을 연장하지 않음: 8/13에 만든 `오늘 포함 3일`(`latestCandidateEnd` = 8/15 18:00) 세션을 8/14에 재개하면 deadline이 8/15 18:00 그대로이고 8/14~8/15의 미래 시간만 평가됨. 명시적 `오늘 기준으로 다시 맞추기`에서만 새 오늘 기준으로 재계산됨
+- deadline이 지난 세션이 만료 상태로 구분 표시되고 명시적 재기준 또는 세션 취소로만 벗어남
 - 확정 transaction 실패 시 세션과 Event 어느 쪽도 부분 상태를 남기지 않음
 - `rescheduleOf` 세션 확정이 대상 Event의 시간 변경과 세션 종결을 원자적으로 수행함
 - 조율 중 세션이 그룹 상세에 `[일정 조율 중]`으로 표시되고 확정 후 활동 목록에 나타남
@@ -368,7 +374,7 @@ xcodebuild -project Moyeoba.xcodeproj -scheme Moyeoba -testPlan Moyeoba \
 1. 활동 만들기(제목/일시/장소)로 scheduling 없이 활동이 생성되고 그룹 구성원이 참여하기/참여 취소로 명단에 반영됩니다.
 2. 활동 상세에서 참여 인원과 이름 명단을 별도 조작 없이 확인합니다.
 3. 일정 만들기에서 소요시간·기간·추천 기준(전원/운영진 전원/최대 참석)을 선택해 추천을 받고 확정하면 활동으로 전환됩니다.
-4. 확정 전 세션이 그룹 상세에 `[일정 조율 중]`으로 보이고, 앱 재실행 후 같은 입력(기간·range/availability override·선호)으로 재개됩니다.
+4. 확정 전 세션이 그룹 상세에 `[일정 조율 중]`으로 보이고, 앱 재실행 후 같은 입력(기간·range/availability override·선호)으로 재개되며 deadline은 자동 연장되지 않습니다.
 5. 운영진 전원 기준에서 organizer 한 명이 불가능한 시간이 추천에서 제외됩니다.
 6. 기존 활동의 재자동조율이 새 세션 생성 → policy 재선택 → 확정 시 시간 변경으로 완주됩니다.
 7. 정원을 설정한 활동에서만 waitlist lifecycle이 동작하고, 정원 없는 활동은 참여하기만으로 완결됩니다.
