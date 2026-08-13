@@ -1,10 +1,12 @@
 # Spark / Moyeoba 작업 Workflow
 
-이 문서는 Moyeoba의 일상적인 개발 흐름, review 방식, 파일·폴더 구성 기준과 coding agent 실행 규칙을 소유합니다.
+이 문서는 Moyeoba의 branch, PR, collaboration, verification process와 파일·폴더 구성 기준을 소유합니다. Coding agent가 구현·review 중 항상 적용할 runtime contract는 root [AGENTS.md](../AGENTS.md)가 유일하게 소유합니다.
 
 - 빠른 참여 규범: [../CONTRIBUTING.md](../CONTRIBUTING.md)
+- Coding agent working contract: [../AGENTS.md](../AGENTS.md)
 - 완료된 P0.1 통합 PR과 baseline: [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md)
-- 현재 P0.2 통합 PR, 작업 범위와 dependency: [P0_2_IMPLEMENTATION_PLAN.md](P0_2_IMPLEMENTATION_PLAN.md)
+- 완료된 P0.2 통합 PR과 baseline: [P0_2_IMPLEMENTATION_PLAN.md](P0_2_IMPLEMENTATION_PLAN.md)
+- 현재 P0.3 작업 범위와 dependency: [P0_3_IMPLEMENTATION_PLAN.md](P0_3_IMPLEMENTATION_PLAN.md)
 - 확정된 제품·기술 결정: [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)
 
 ## 운영 원칙
@@ -309,54 +311,13 @@ Secret, credential, 실제 이메일과 학생 개인정보를 다음 위치에 
 
 노출된 credential은 단순히 다음 commit에서 지우는 것으로 끝내지 않습니다. Credential을 폐기하거나 교체하고 필요한 경우 Git history 정리를 검토합니다.
 
-## Coding agent 공통 실행 규칙
+## Coding agent 협업
 
-### 시작 기준
+구현·review 중 적용할 context loading, persistence·determinism·architecture guardrail과 targeted-review trigger는 root [AGENTS.md](../AGENTS.md)만 authoritative text로 유지합니다. Agent 작업에도 이 문서의 동일한 branch → verification → PR → review → merge 절차를 적용하며, dependent 작업은 선행 PR merge 후 최신 `main`에서 시작합니다.
 
-- 명시적인 base branch와 base commit에서 시작
-- Base branch는 최신 `main`
-- 시작 시 base commit SHA 기록
-- Dependent 작업은 선행 PR merge 전에 시작하지 않음
-- Stacked PR을 기본적으로 사용하지 않음
-- Acceptance criteria와 제외 범위를 시작 전에 확인
+Agent는 명시적인 요청 없이 PR을 merge하거나 다음 PR로 넘어가지 않습니다.
 
-### 작업 범위
-
-- 한 번의 agent 실행은 branch 하나와 PR 목표 하나만 담당
-- Branch 내부 commit 수는 제한하지 않음
-- WIP와 review 반영 commit 허용
-- 다음 PR 기능을 선행 구현하지 않음
-- 관련 없는 refactoring 금지
-- 미래 protocol, DTO, service와 placeholder 금지
-- 기존 사용자 변경과 관련 없는 파일을 수정하지 않음
-- 파일 배치는 이 문서의 원칙 안에서 합리적으로 결정
-
-### 구현 중 판단
-
-- 명세와 repository 상태가 충돌하면 architecture를 임의 변경하지 않음
-- Xcode setting이 예상과 다르면 concurrency를 완화하지 않음
-- `@unchecked Sendable`, 무작위 actor annotation 또는 임의 flag로 오류를 숨기지 않음
-- 범위 확대가 필요하면 작업을 멈추고 이유와 후속 작업을 보고
-- 실제 개인정보와 credential을 prompt, fixture와 log에 사용하지 않음
-
-### Verification
-
-- 변경 범위에 맞는 build/test를 실제 실행
-- 실행하지 않은 test를 성공으로 기록하지 않음
-- Test를 삭제하거나 무시하여 통과시키지 않음
-- 실행 불가 시 정확한 이유와 후속 검증 기록
-- Code PR은 `main`을 build 불가능한 상태로 만들지 않음
-- 문서 PR은 build/test 생략 이유 기록
-
-### 완료와 merge
-
-- 명시적인 요청 없이 merge하지 않음
-- 명시적인 요청 없이 다음 PR로 넘어가지 않음
-- PR 준비 후 범위, diff와 test 결과 보고
-- 문제 발생 시 해당 squash commit을 revert할 수 있는 단위 유지
-- Merge 후 최신 `main`의 새 base commit에서 다음 작업 시작
-
-완료 보고에는 다음을 포함합니다.
+Agent의 PR handoff에는 다음을 포함합니다.
 
 - Branch 이름
 - Base commit SHA
@@ -365,7 +326,6 @@ Secret, credential, 실제 이메일과 학생 개인정보를 다음 위치에 
 - 실행한 build/test 명령과 결과
 - 실행하지 못한 검증과 이유
 - 알려진 제한과 후속 작업
-- PR URL 또는 PR 생성 준비 상태
-- 실제 merge 여부
+- PR URL 또는 생성 준비 상태와 실제 merge 여부
 
 변경 파일 요약에는 주요 production 파일, 새 folder, 삭제·통합한 파일과 계획에 없던 구조적 파일의 이유를 표시합니다. 일반 View, test와 resource 파일을 하나씩 장황하게 정당화하지 않습니다. 새로운 layer, shared utility, protocol, service 또는 folder를 추가했다면 현재 PR에서 필요한 이유를 반드시 설명합니다.
