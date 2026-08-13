@@ -87,6 +87,18 @@ P0.2의 첫 wire schema는 V1로 고정합니다. 실제 V2가 필요한 persist
 
 구체적인 A~G 순서, 포함·제외와 verification은 [P0.2 구현 계획](P0_2_IMPLEMENTATION_PLAN.md)이 소유합니다.
 
+### P0.3 A — 그룹 역할과 V2 schema
+
+P0.3 A는 P0.2의 평평한 `Group.memberIDs`와 V1 wire schema 결정을 다음과 같이 대체합니다.
+
+- `Group`은 `GroupMember(userID:role:)` 목록을 소유하고, role은 `organizer`와 `member`만 허용합니다. `memberIDs`는 기존 일정·활동 흐름을 위한 파생값입니다.
+- 그룹에는 운영진이 한 명 이상 있어야 하며 같은 사용자의 멤버십을 중복할 수 없습니다.
+- P0.3에서 role은 일정 추천 policy 계산에만 사용합니다. 활동 조작 권한은 계속 creator 기준이며 organizer 권한으로 확장하지 않습니다.
+- persisted root는 `schemaVersion: 2`와 role을 포함한 그룹 멤버십을 사용합니다. 배포된 V1 사용자가 없으므로 V1→V2 migration은 만들지 않습니다.
+- 0보다 작은 값, 0, 비정수 version header는 corruption이고, 유효하지만 2가 아닌 과거·미래 버전은 버전 번호를 보존한 `unsupportedVersion` recovery로 분류합니다. 명시적 reset만 V2 seed를 씁니다.
+
+V2는 P0.3의 배포 전 진화 schema입니다. P0.3의 후속 묶음이 durable model을 확장할 때 version을 반복해서 올리지 않으며 최종 wire 계약은 P0.3 release gate에서 고정합니다.
+
 ### P1
 
 - Onboarding과 실제 학교 이메일 인증

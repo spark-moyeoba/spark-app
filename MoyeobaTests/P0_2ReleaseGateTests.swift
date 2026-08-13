@@ -145,7 +145,7 @@ final class P0_2ReleaseGateTests: XCTestCase {
     )
 
     XCTAssertEqual(reopenedRoot, committed)
-    XCTAssertEqual(try Data(contentsOf: location.file), try AppSnapshotV1Codec().encode(committed))
+    XCTAssertEqual(try Data(contentsOf: location.file), try AppSnapshotV2Codec().encode(committed))
     XCTAssertEqual(calendar.requestCallCount, 0)
     XCTAssertEqual(calendar.fetchCallCount, 0)
   }
@@ -225,11 +225,11 @@ final class P0_2ReleaseGateTests: XCTestCase {
     XCTAssertEqual(calendar.fetchCallCount, 0)
   }
 
-  func testV1PayloadRecursivelyExcludesCalendarAndRecommendationMetadata()
+  func testV2PayloadRecursivelyExcludesCalendarAndRecommendationMetadata()
     throws
   {
     let snapshot = try snapshot(for: DemoScenarios.currentUserOfferExpired)
-    let payload = try AppSnapshotV1Codec().encode(snapshot)
+    let payload = try AppSnapshotV2Codec().encode(snapshot)
     let object = try JSONSerialization.jsonObject(with: payload)
     let keys = recursiveJSONKeys(in: object)
     let lowercaseKeys = Set(keys.map { $0.lowercased() })

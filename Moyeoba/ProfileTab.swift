@@ -58,7 +58,17 @@ struct ProfileTabRoot: View {
               .foregroundStyle(.secondary)
           } else {
             ForEach(currentUserGroups) { group in
-              Label(group.name, systemImage: "person.3")
+              HStack {
+                Label(group.name, systemImage: "person.3")
+                Spacer()
+                if let role = group.role(of: catalog.currentUser.id) {
+                  Text(role.displayName)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier(
+                      "profile.group.\(group.id.uuidString.lowercased()).role"
+                    )
+                }
+              }
             }
           }
         }
@@ -82,7 +92,18 @@ struct ProfileTabRoot: View {
 
   private var currentUserGroups: [Group] {
     catalog.groups.filter {
-      $0.memberIDs.contains(catalog.currentUser.id)
+      $0.role(of: catalog.currentUser.id) != nil
+    }
+  }
+}
+
+private extension GroupMemberRole {
+  var displayName: String {
+    switch self {
+    case .organizer:
+      "운영진"
+    case .member:
+      "일반 구성원"
     }
   }
 }

@@ -139,11 +139,16 @@ enum AppSnapshotReadFailure: Error, Equatable, Sendable {
   case io
 }
 
+enum SchemaVersionMismatch: Equatable, Sendable {
+  case olderThanSupported
+  case newerThanSupported
+}
+
 enum AppSnapshotLoadOutcome: Equatable, Sendable {
   case missing
   case loaded(AppDomainSnapshot)
   case corrupt(AppSnapshotCorruption)
-  case unsupportedVersion(Int)
+  case unsupportedVersion(Int, SchemaVersionMismatch)
   case readFailure(AppSnapshotReadFailure)
 }
 
@@ -166,7 +171,7 @@ extension AppSnapshotPersistence {
 enum AppSnapshotDecodingOutcome: Equatable, Sendable {
   case loaded(AppDomainSnapshot)
   case corrupt(AppSnapshotCorruption)
-  case unsupportedVersion(Int)
+  case unsupportedVersion(Int, SchemaVersionMismatch)
 }
 
 protocol AppSnapshotCoding {
@@ -177,13 +182,13 @@ protocol AppSnapshotCoding {
 // The concrete codec, atomic file adapter, shared store, and repository facades
 // follow below. Domain types intentionally do not conform to Codable.
 
-// MARK: - Explicit V1 wire schema
+// MARK: - Explicit V2 wire schema
 
-struct AppSnapshotV1Codec: AppSnapshotCoding {
-  private static let schemaVersion = 1
+struct AppSnapshotV2Codec: AppSnapshotCoding {
+  fileprivate static let schemaVersion = 2
 
   func encode(_ snapshot: AppDomainSnapshot) throws -> Data {
-    let dto = try PersistedAppSnapshotV1(snapshot: snapshot)
+    let dto = try PersistedAppSnapshotV2(snapshot: snapshot)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     var data = try encoder.encode(dto)
@@ -196,23 +201,25 @@ struct AppSnapshotV1Codec: AppSnapshotCoding {
     else {
       return .corrupt(.invalidVersionHeader)
     }
-    guard version <= Self.schemaVersion else {
-      return .unsupportedVersion(version)
-    }
     guard version == Self.schemaVersion else {
-      return .corrupt(.invalidVersionHeader)
+      return .unsupportedVersion(
+        version,
+        version < Self.schemaVersion
+          ? .olderThanSupported
+          : .newerThanSupported
+      )
     }
 
-    let dto: PersistedAppSnapshotV1
+    let dto: PersistedAppSnapshotV2
     do {
-      dto = try JSONDecoder().decode(PersistedAppSnapshotV1.self, from: data)
+      dto = try JSONDecoder().decode(PersistedAppSnapshotV2.self, from: data)
     } catch {
       return .corrupt(.malformedRecord)
     }
 
     do {
       return .loaded(try dto.domainSnapshot())
-    } catch V1MappingError.malformedRecord {
+    } catch V2MappingError.malformedRecord {
       return .corrupt(.malformedRecord)
     } catch {
       return .corrupt(.domainInvalid)
@@ -232,7 +239,7 @@ struct AppSnapshotV1Codec: AppSnapshotCoding {
       return nil
     }
 
-    // JSONDecoder accepts 1.0 and 1e0 as Int. V1 requires an integer token,
+    // JSONDecoder accepts 2.0 and 2e0 as Int. V2 requires an integer token,
     // so reject NSNumber instances produced from a floating-point token.
     let integerTypeCodes: Set<CChar> = [
       CChar(Character("c").asciiValue!),
@@ -257,19 +264,19 @@ struct AppSnapshotV1Codec: AppSnapshotCoding {
   }
 }
 
-private enum V1MappingError: Error {
+private enum V2MappingError: Error {
   case malformedRecord
   case domainInvalid
 }
 
-private enum CanonicalV1Scalar {
+private enum CanonicalV2Scalar {
   static func uuid(_ value: UUID) -> String {
     value.uuidString.lowercased()
   }
 
   static func uuid(_ value: String) throws -> UUID {
     guard let uuid = UUID(uuidString: value), self.uuid(uuid) == value else {
-      throw V1MappingError.malformedRecord
+      throw V2MappingError.malformedRecord
     }
     return uuid
   }
@@ -277,13 +284,13 @@ private enum CanonicalV1Scalar {
   static func date(_ value: Date) throws -> String {
     let seconds = value.timeIntervalSinceReferenceDate
     guard seconds.isFinite else {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
     let encoded = String(seconds)
     guard let decoded = Double(encoded),
       decoded.bitPattern == seconds.bitPattern
     else {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
     return encoded
   }
@@ -292,53 +299,53 @@ private enum CanonicalV1Scalar {
     guard let seconds = Double(value), seconds.isFinite,
       String(seconds) == value
     else {
-      throw V1MappingError.malformedRecord
+      throw V2MappingError.malformedRecord
     }
     let date = Date(timeIntervalSinceReferenceDate: seconds)
     guard
       date.timeIntervalSinceReferenceDate.bitPattern
         == seconds.bitPattern
     else {
-      throw V1MappingError.malformedRecord
+      throw V2MappingError.malformedRecord
     }
     return date
   }
 }
 
-private struct PersistedAppSnapshotV1: Codable {
+private struct PersistedAppSnapshotV2: Codable {
   let schemaVersion: Int
   let currentUserID: String
-  let users: [PersistedUserV1]
-  let groups: [PersistedGroupV1]
-  let schedules: [PersistedScheduleV1]
-  let participantBusyIntervals: [PersistedParticipantBusyIntervalsV1]
-  let events: [PersistedEventV1]
+  let users: [PersistedUserV2]
+  let groups: [PersistedGroupV2]
+  let schedules: [PersistedScheduleV2]
+  let participantBusyIntervals: [PersistedParticipantBusyIntervalsV2]
+  let events: [PersistedEventV2]
 
   init(snapshot: AppDomainSnapshot) throws {
-    schemaVersion = 1
-    currentUserID = CanonicalV1Scalar.uuid(snapshot.catalog.currentUser.id)
-    users = snapshot.catalog.users.map(PersistedUserV1.init)
-    groups = snapshot.catalog.groups.map(PersistedGroupV1.init)
-    schedules = try snapshot.schedules.map(PersistedScheduleV1.init)
+    schemaVersion = AppSnapshotV2Codec.schemaVersion
+    currentUserID = CanonicalV2Scalar.uuid(snapshot.catalog.currentUser.id)
+    users = snapshot.catalog.users.map(PersistedUserV2.init)
+    groups = snapshot.catalog.groups.map(PersistedGroupV2.init)
+    schedules = try snapshot.schedules.map(PersistedScheduleV2.init)
     participantBusyIntervals = try snapshot.participantBusyIntervals.map(
-      PersistedParticipantBusyIntervalsV1.init
+      PersistedParticipantBusyIntervalsV2.init
     )
-    events = try snapshot.events.map(PersistedEventV1.init)
+    events = try snapshot.events.map(PersistedEventV2.init)
   }
 
   func domainSnapshot() throws -> AppDomainSnapshot {
-    guard schemaVersion == 1 else {
-      throw V1MappingError.malformedRecord
+    guard schemaVersion == AppSnapshotV2Codec.schemaVersion else {
+      throw V2MappingError.malformedRecord
     }
     let mappedUsers = try users.map { try $0.domainValue() }
     let mappedGroups = try groups.map { try $0.domainValue() }
-    let mappedCurrentUserID = try CanonicalV1Scalar.uuid(currentUserID)
+    let mappedCurrentUserID = try CanonicalV2Scalar.uuid(currentUserID)
     guard
       let currentUser = mappedUsers.first(where: {
         $0.id == mappedCurrentUserID
       })
     else {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
 
     let catalog: DemoCatalog
@@ -349,7 +356,7 @@ private struct PersistedAppSnapshotV1: Codable {
         groups: mappedGroups
       )
     } catch {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
 
     let mappedSchedules = try schedules.map { try $0.domainValue() }
@@ -365,26 +372,26 @@ private struct PersistedAppSnapshotV1: Codable {
         events: mappedEvents
       )
     } catch {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
   }
 }
 
-private struct PersistedUserV1: Codable {
+private struct PersistedUserV2: Codable {
   let id: String
   let displayName: String
   let emailAddress: String
   let isVerified: Bool
 
   init(_ user: UserProfile) {
-    id = CanonicalV1Scalar.uuid(user.id)
+    id = CanonicalV2Scalar.uuid(user.id)
     displayName = user.displayName
     emailAddress = user.emailAddress
     isVerified = user.isVerified
   }
 
   func domainValue() throws -> UserProfile {
-    let mappedID = try CanonicalV1Scalar.uuid(id)
+    let mappedID = try CanonicalV2Scalar.uuid(id)
     do {
       return try UserProfile(
         id: mappedID,
@@ -393,38 +400,69 @@ private struct PersistedUserV1: Codable {
         isVerified: isVerified
       )
     } catch {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
   }
 }
 
-private struct PersistedGroupV1: Codable {
+private struct PersistedGroupV2: Codable {
   let id: String
   let name: String
-  let memberIDs: [String]
+  let members: [PersistedGroupMemberV2]
 
   init(_ group: Group) {
-    id = CanonicalV1Scalar.uuid(group.id)
+    id = CanonicalV2Scalar.uuid(group.id)
     name = group.name
-    memberIDs = group.memberIDs.map(CanonicalV1Scalar.uuid)
+    members = group.members.map(PersistedGroupMemberV2.init)
   }
 
   func domainValue() throws -> Group {
-    let mappedID = try CanonicalV1Scalar.uuid(id)
-    let mappedMemberIDs = try memberIDs.map(CanonicalV1Scalar.uuid)
+    let mappedID = try CanonicalV2Scalar.uuid(id)
+    let mappedMembers = try members.map { try $0.domainValue() }
     do {
       return try Group(
         id: mappedID,
         name: name,
-        memberIDs: mappedMemberIDs
+        members: mappedMembers
       )
     } catch {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
   }
 }
 
-private struct PersistedScheduleV1: Codable {
+private struct PersistedGroupMemberV2: Codable {
+  let userID: String
+  let role: String
+
+  init(_ member: GroupMember) {
+    userID = CanonicalV2Scalar.uuid(member.userID)
+    switch member.role {
+    case .organizer:
+      role = "organizer"
+    case .member:
+      role = "member"
+    }
+  }
+
+  func domainValue() throws -> GroupMember {
+    let mappedRole: GroupMemberRole
+    switch role {
+    case "organizer":
+      mappedRole = .organizer
+    case "member":
+      mappedRole = .member
+    default:
+      throw V2MappingError.malformedRecord
+    }
+    return GroupMember(
+      userID: try CanonicalV2Scalar.uuid(userID),
+      role: mappedRole
+    )
+  }
+}
+
+private struct PersistedScheduleV2: Codable {
   let id: String
   let ownerID: String
   let title: String
@@ -432,18 +470,18 @@ private struct PersistedScheduleV1: Codable {
   let end: String
 
   init(_ schedule: ScheduleBlock) throws {
-    id = CanonicalV1Scalar.uuid(schedule.id)
-    ownerID = CanonicalV1Scalar.uuid(schedule.ownerID)
+    id = CanonicalV2Scalar.uuid(schedule.id)
+    ownerID = CanonicalV2Scalar.uuid(schedule.ownerID)
     title = schedule.title
-    start = try CanonicalV1Scalar.date(schedule.start)
-    end = try CanonicalV1Scalar.date(schedule.end)
+    start = try CanonicalV2Scalar.date(schedule.start)
+    end = try CanonicalV2Scalar.date(schedule.end)
   }
 
   func domainValue() throws -> ScheduleBlock {
-    let mappedID = try CanonicalV1Scalar.uuid(id)
-    let mappedOwnerID = try CanonicalV1Scalar.uuid(ownerID)
-    let mappedStart = try CanonicalV1Scalar.date(start)
-    let mappedEnd = try CanonicalV1Scalar.date(end)
+    let mappedID = try CanonicalV2Scalar.uuid(id)
+    let mappedOwnerID = try CanonicalV2Scalar.uuid(ownerID)
+    let mappedStart = try CanonicalV2Scalar.date(start)
+    let mappedEnd = try CanonicalV2Scalar.date(end)
     do {
       return try ScheduleBlock(
         id: mappedID,
@@ -453,49 +491,49 @@ private struct PersistedScheduleV1: Codable {
         end: mappedEnd
       )
     } catch {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
   }
 }
 
-private struct PersistedParticipantBusyIntervalsV1: Codable {
+private struct PersistedParticipantBusyIntervalsV2: Codable {
   let participantID: String
-  let intervals: [PersistedBusyIntervalV1]
+  let intervals: [PersistedBusyIntervalV2]
 
   init(_ record: ParticipantBusyIntervals) throws {
-    participantID = CanonicalV1Scalar.uuid(record.participantID)
-    intervals = try record.intervals.map(PersistedBusyIntervalV1.init)
+    participantID = CanonicalV2Scalar.uuid(record.participantID)
+    intervals = try record.intervals.map(PersistedBusyIntervalV2.init)
   }
 
   func domainValue() throws -> ParticipantBusyIntervals {
     ParticipantBusyIntervals(
-      participantID: try CanonicalV1Scalar.uuid(participantID),
+      participantID: try CanonicalV2Scalar.uuid(participantID),
       intervals: try intervals.map { try $0.domainValue() }
     )
   }
 }
 
-private struct PersistedBusyIntervalV1: Codable {
+private struct PersistedBusyIntervalV2: Codable {
   let start: String
   let end: String
 
   init(_ interval: BusyInterval) throws {
-    start = try CanonicalV1Scalar.date(interval.start)
-    end = try CanonicalV1Scalar.date(interval.end)
+    start = try CanonicalV2Scalar.date(interval.start)
+    end = try CanonicalV2Scalar.date(interval.end)
   }
 
   func domainValue() throws -> BusyInterval {
-    let mappedStart = try CanonicalV1Scalar.date(start)
-    let mappedEnd = try CanonicalV1Scalar.date(end)
+    let mappedStart = try CanonicalV2Scalar.date(start)
+    let mappedEnd = try CanonicalV2Scalar.date(end)
     do {
       return try BusyInterval(start: mappedStart, end: mappedEnd)
     } catch {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
   }
 }
 
-private struct PersistedEventV1: Codable {
+private struct PersistedEventV2: Codable {
   let id: String
   let groupID: String
   let creatorID: String
@@ -504,14 +542,14 @@ private struct PersistedEventV1: Codable {
   let start: String
   let end: String
   let capacity: Int
-  let participants: [PersistedEventParticipantV1]
+  let participants: [PersistedEventParticipantV2]
   let requiredParticipantIDs: [String]
-  let waitlist: [PersistedWaitlistEntryV1]
+  let waitlist: [PersistedWaitlistEntryV2]
 
   init(_ event: Event) throws {
-    id = CanonicalV1Scalar.uuid(event.id)
-    groupID = CanonicalV1Scalar.uuid(event.groupID)
-    creatorID = CanonicalV1Scalar.uuid(event.creatorID)
+    id = CanonicalV2Scalar.uuid(event.id)
+    groupID = CanonicalV2Scalar.uuid(event.groupID)
+    creatorID = CanonicalV2Scalar.uuid(event.creatorID)
     switch event.lifecycle {
     case .active:
       lifecycle = "active"
@@ -519,21 +557,21 @@ private struct PersistedEventV1: Codable {
       lifecycle = "cancelled"
     }
     title = event.title
-    start = try CanonicalV1Scalar.date(event.start)
-    end = try CanonicalV1Scalar.date(event.end)
+    start = try CanonicalV2Scalar.date(event.start)
+    end = try CanonicalV2Scalar.date(event.end)
     capacity = event.capacity
-    participants = event.participants.map(PersistedEventParticipantV1.init)
+    participants = event.participants.map(PersistedEventParticipantV2.init)
     requiredParticipantIDs = event.requiredParticipantIDs
-      .map(CanonicalV1Scalar.uuid)
+      .map(CanonicalV2Scalar.uuid)
       .sorted()
     // Waitlist order is durable domain state. Never sort it in the mapper.
-    waitlist = try event.waitlist.map(PersistedWaitlistEntryV1.init)
+    waitlist = try event.waitlist.map(PersistedWaitlistEntryV2.init)
   }
 
   func domainValue() throws -> Event {
-    let mappedID = try CanonicalV1Scalar.uuid(id)
-    let mappedGroupID = try CanonicalV1Scalar.uuid(groupID)
-    let mappedCreatorID = try CanonicalV1Scalar.uuid(creatorID)
+    let mappedID = try CanonicalV2Scalar.uuid(id)
+    let mappedGroupID = try CanonicalV2Scalar.uuid(groupID)
+    let mappedCreatorID = try CanonicalV2Scalar.uuid(creatorID)
     let mappedLifecycle: EventLifecycle
     switch lifecycle {
     case "active":
@@ -541,16 +579,16 @@ private struct PersistedEventV1: Codable {
     case "cancelled":
       mappedLifecycle = .cancelled
     default:
-      throw V1MappingError.malformedRecord
+      throw V2MappingError.malformedRecord
     }
-    let mappedStart = try CanonicalV1Scalar.date(start)
-    let mappedEnd = try CanonicalV1Scalar.date(end)
+    let mappedStart = try CanonicalV2Scalar.date(start)
+    let mappedEnd = try CanonicalV2Scalar.date(end)
     let mappedParticipants = try participants.map { try $0.domainValue() }
     let mappedRequiredIDs = try requiredParticipantIDs.map(
-      CanonicalV1Scalar.uuid
+      CanonicalV2Scalar.uuid
     )
     guard Set(mappedRequiredIDs).count == mappedRequiredIDs.count else {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
     let mappedWaitlist = try waitlist.map { try $0.domainValue() }
     do {
@@ -568,17 +606,17 @@ private struct PersistedEventV1: Codable {
         waitlist: mappedWaitlist
       )
     } catch {
-      throw V1MappingError.domainInvalid
+      throw V2MappingError.domainInvalid
     }
   }
 }
 
-private struct PersistedEventParticipantV1: Codable {
+private struct PersistedEventParticipantV2: Codable {
   let userID: String
   let status: String
 
   init(_ participant: EventParticipant) {
-    userID = CanonicalV1Scalar.uuid(participant.userID)
+    userID = CanonicalV2Scalar.uuid(participant.userID)
     switch participant.status {
     case .pending:
       status = "pending"
@@ -607,24 +645,24 @@ private struct PersistedEventParticipantV1: Codable {
     case "waitlisted":
       mappedStatus = .waitlisted
     default:
-      throw V1MappingError.malformedRecord
+      throw V2MappingError.malformedRecord
     }
     return EventParticipant(
-      userID: try CanonicalV1Scalar.uuid(userID),
+      userID: try CanonicalV2Scalar.uuid(userID),
       status: mappedStatus
     )
   }
 }
 
-private struct PersistedWaitlistEntryV1: Codable {
+private struct PersistedWaitlistEntryV2: Codable {
   let participantID: String
   let requestedAt: String
   let status: String
   let offerExpiresAt: String?
 
   init(_ entry: WaitlistEntry) throws {
-    participantID = CanonicalV1Scalar.uuid(entry.participantID)
-    requestedAt = try CanonicalV1Scalar.date(entry.requestedAt)
+    participantID = CanonicalV2Scalar.uuid(entry.participantID)
+    requestedAt = try CanonicalV2Scalar.date(entry.requestedAt)
     switch entry.status {
     case .requested:
       status = "requested"
@@ -634,13 +672,13 @@ private struct PersistedWaitlistEntryV1: Codable {
       offerExpiresAt = nil
     case .offered(let expiresAt):
       status = "offered"
-      offerExpiresAt = try CanonicalV1Scalar.date(expiresAt)
+      offerExpiresAt = try CanonicalV2Scalar.date(expiresAt)
     }
   }
 
   func domainValue() throws -> WaitlistEntry {
-    let mappedParticipantID = try CanonicalV1Scalar.uuid(participantID)
-    let mappedRequestedAt = try CanonicalV1Scalar.date(requestedAt)
+    let mappedParticipantID = try CanonicalV2Scalar.uuid(participantID)
+    let mappedRequestedAt = try CanonicalV2Scalar.date(requestedAt)
     let mappedStatus: WaitlistEntryStatus
     switch (status, offerExpiresAt) {
     case ("requested", nil):
@@ -649,12 +687,12 @@ private struct PersistedWaitlistEntryV1: Codable {
       mappedStatus = .approved
     case ("offered", .some(let rawExpiration)):
       mappedStatus = .offered(
-        expiresAt: try CanonicalV1Scalar.date(rawExpiration)
+        expiresAt: try CanonicalV2Scalar.date(rawExpiration)
       )
     case ("requested", .some), ("approved", .some), ("offered", nil):
-      throw V1MappingError.malformedRecord
+      throw V2MappingError.malformedRecord
     default:
-      throw V1MappingError.malformedRecord
+      throw V2MappingError.malformedRecord
     }
     return WaitlistEntry(
       participantID: mappedParticipantID,
@@ -742,7 +780,7 @@ final class AtomicAppSnapshotPersistence: AppSnapshotPersistence {
 
   init(
     fileURL: URL,
-    codec: any AppSnapshotCoding = AppSnapshotV1Codec(),
+    codec: any AppSnapshotCoding = AppSnapshotV2Codec(),
     fileSystem: any AppSnapshotFileSystem =
       FoundationAppSnapshotFileSystem(),
     temporaryName: @escaping () -> String = {
@@ -782,8 +820,8 @@ final class AtomicAppSnapshotPersistence: AppSnapshotPersistence {
       return .loaded(snapshot)
     case .corrupt(let reason):
       return .corrupt(reason)
-    case .unsupportedVersion(let version):
-      return .unsupportedVersion(version)
+    case .unsupportedVersion(let version, let mismatch):
+      return .unsupportedVersion(version, mismatch)
     }
   }
 

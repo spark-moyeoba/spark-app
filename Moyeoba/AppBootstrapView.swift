@@ -132,6 +132,7 @@ private struct AppRecoveryView: View {
             .accessibilityIdentifier("reset.failure")
         }
       }
+      .accessibilityElement(children: .contain)
     } actions: {
       Button("다시 시도", action: retry)
         .buttonStyle(.borderedProminent)
@@ -155,10 +156,18 @@ private struct AppRecoveryView: View {
         "원본을 보존했습니다. 다시 시도하거나 확인 후 초기화할 수 있습니다.",
         "corrupt"
       )
-    case .unsupportedVersion(let version):
+    case .unsupportedVersion(let version, .olderThanSupported):
       (
-        "이 버전의 앱에서 지원하지 않는 데이터예요",
-        "저장된 형식 버전은 \(version)입니다. 원본을 변경하지 않았습니다.",
+        "이전 개발 데이터를 열 수 없어요",
+        "저장된 형식 버전은 \(version)입니다. 원본을 보존했으며, "
+          + "초기화하면 현재 형식으로 다시 시작할 수 있습니다.",
+        "unsupported-version-\(version)"
+      )
+    case .unsupportedVersion(let version, .newerThanSupported):
+      (
+        "앱 업데이트가 필요해요",
+        "저장된 형식 버전은 \(version)입니다. 이 앱보다 새 형식이므로 "
+          + "앱을 업데이트해 주세요. 원본은 변경하지 않았습니다.",
         "unsupported-version-\(version)"
       )
     case .readFailure:

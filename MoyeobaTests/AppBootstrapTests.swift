@@ -86,7 +86,7 @@ final class AppBootstrapTests: XCTestCase {
     let outcomes: [AppSnapshotLoadOutcome] = [
       .corrupt(.malformedRecord),
       .corrupt(.oversizedSnapshot),
-      .unsupportedVersion(7),
+      .unsupportedVersion(7, .newerThanSupported),
       .readFailure(.permissionDenied),
     ]
 
@@ -223,7 +223,7 @@ final class AppBootstrapTests: XCTestCase {
   {
     let seed = try snapshot(for: DemoScenarios.standard)
     let persistence = BootstrapPersistenceSpy(
-      outcomes: [.unsupportedVersion(9)],
+      outcomes: [.unsupportedVersion(9, .newerThanSupported)],
       replaceErrors: [.atomicReplace]
     )
     let model = AppBootstrapModel(
@@ -247,10 +247,13 @@ final class AppBootstrapTests: XCTestCase {
     guard case .recovery(let recovery) = model.phase else {
       return XCTFail("Reset failure must restore recovery")
     }
-    guard case .unsupportedVersion(let version) = recovery.reason else {
+    guard case .unsupportedVersion(let version, let mismatch) =
+      recovery.reason
+    else {
       return XCTFail("Reset failure must preserve the original reason")
     }
     XCTAssertEqual(version, 9)
+    XCTAssertEqual(mismatch, .newerThanSupported)
     XCTAssertEqual(
       recovery.resetFailure as? AppSnapshotCommitError,
       .atomicReplace
@@ -505,10 +508,21 @@ final class AppBootstrapTests: XCTestCase {
     case (.corrupt(let actual), .corrupt(let expected)):
       XCTAssertEqual(actual, expected, file: file, line: line)
     case (
-      .unsupportedVersion(let actual),
-      .unsupportedVersion(let expected)
+      .unsupportedVersion(let actualVersion, let actualMismatch),
+      .unsupportedVersion(let expectedVersion, let expectedMismatch)
     ):
-      XCTAssertEqual(actual, expected, file: file, line: line)
+      XCTAssertEqual(
+        actualVersion,
+        expectedVersion,
+        file: file,
+        line: line
+      )
+      XCTAssertEqual(
+        actualMismatch,
+        expectedMismatch,
+        file: file,
+        line: line
+      )
     case (.readFailure(let actual), .readFailure(let expected)):
       XCTAssertEqual(actual, expected, file: file, line: line)
     default:
