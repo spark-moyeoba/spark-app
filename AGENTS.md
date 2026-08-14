@@ -2,7 +2,7 @@
 
 이 파일은 구현·review 중 항상 적용하는 project-wide runtime contract의 single source of truth입니다. Branch·PR·협업·검증 절차는 [WORKFLOW.md](docs/WORKFLOW.md), 제품·architecture 결정과 이력은 [DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md), 현재 묶음의 범위와 순서는 해당 implementation plan이 소유합니다.
 
-Contract cache verified through: P0.3 B merge (`adf6133`); active bundle: P0.3 C (`feat/activity-participation`)
+Contract cache verified through: P0.3 C merge (`2486299`); active bundle: P0.3 D (`feat/scheduling-sessions`)
 
 ## Context loading
 
@@ -19,6 +19,7 @@ Contract cache verified through: P0.3 B merge (`adf6133`); active bundle: P0.3 C
 - Production durable state는 하나의 app snapshot이 authoritative하며 mutation 실패 시 snapshot과 revision을 바꾸지 않습니다. Repository command는 invariant가 성립한 새 root를 한 번만 commit합니다. → `docs/DESIGN_DECISIONS.md` §8, §10
 - `AttendancePolicy`와 engine required set은 Event에 저장하지 않습니다. Policy는 조율 입력이며 확정 Event 재조율 때 다시 선택합니다. → `docs/DESIGN_DECISIONS.md` “P0.3 B — 일정 추천 정책”
 - Participation status는 `attending`/`waitlisted`만 사용합니다. 미참여·참여 취소는 participant record 부재이며, 향후 RSVP·초대 응답은 별도 개념으로 검토합니다. → `docs/DESIGN_DECISIONS.md` “P0.3 C — 활동 생성과 participation 모델”
+- `SchedulingSession`에는 재개에 필요한 사용자 입력만 저장하고 추천 결과·materialization·선택 candidate는 저장하지 않습니다. 재개는 absolute deadline을 연장하지 않으며, 같은 Event에는 coordinating 재조율 세션을 하나만 허용합니다. Event 생성/재조율 확정과 세션 종결, Event 취소와 관련 재조율 세션 취소는 각각 하나의 root transaction입니다. → `docs/DESIGN_DECISIONS.md` “P0.3 D — 재개 가능한 일정 조율”
 - Swift concurrency 검사를 완화하거나 `@unchecked Sendable`, 임의 actor annotation·queue 전환으로 오류를 숨기지 않습니다. 새 architecture layer, repository/service, global utility와 미래 placeholder를 범위 밖에서 만들지 않습니다. → `docs/DESIGN_DECISIONS.md` §5–6, `docs/WORKFLOW.md` “파일·폴더 구성 원칙”
 - 실제 실행한 build/test와 결과만 기록합니다. 실행하지 못한 검증은 이유와 후속 방법을 명시합니다. → `docs/WORKFLOW.md` “Verification과 Definition of Done”
 

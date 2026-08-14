@@ -5,6 +5,7 @@ final class AppEnvironment {
   let catalog: DemoCatalog
   let scheduleRepository: any ScheduleRepository
   let eventRepository: any EventRepository
+  let schedulingSessionRepository: (any SchedulingSessionRepository)?
   let appleCalendarBusyProvider: any AppleCalendarBusyProviding
   let clock: AppClock
 
@@ -12,6 +13,7 @@ final class AppEnvironment {
     catalog: DemoCatalog,
     scheduleRepository: any ScheduleRepository,
     eventRepository: any EventRepository,
+    schedulingSessionRepository: (any SchedulingSessionRepository)? = nil,
     appleCalendarBusyProvider: any AppleCalendarBusyProviding =
       DisconnectedAppleCalendarBusyProvider(),
     clock: AppClock = .system()
@@ -19,6 +21,7 @@ final class AppEnvironment {
     self.catalog = catalog
     self.scheduleRepository = scheduleRepository
     self.eventRepository = eventRepository
+    self.schedulingSessionRepository = schedulingSessionRepository
     self.appleCalendarBusyProvider = appleCalendarBusyProvider
     self.clock = clock
   }
@@ -27,28 +30,32 @@ final class AppEnvironment {
     scenario: DemoScenario = DemoScenarios.standard,
     scheduleUUIDGenerator: UUIDGenerator = .system(),
     eventUUIDGenerator: UUIDGenerator = .system(),
+    schedulingSessionUUIDGenerator: UUIDGenerator = .system(),
     appleCalendarBusyProvider: any AppleCalendarBusyProviding =
       SystemAppleCalendarBusyProvider(),
     clock: AppClock = .system()
   ) throws -> AppEnvironment {
-    let currentUserID = scenario.catalog.currentUser.id
-    let scheduleRepository = try InMemoryScheduleRepository(
-      currentUserID: currentUserID,
+    let snapshot = try AppDomainSnapshot(
+      catalog: scenario.catalog,
       schedules: scenario.schedules,
       participantBusyIntervals: scenario.participantBusyIntervals,
-      uuidGenerator: scheduleUUIDGenerator
-    )
-    let eventRepository = try InMemoryEventRepository(
-      currentUserID: currentUserID,
-      groups: scenario.catalog.groups,
       events: scenario.events,
-      uuidGenerator: eventUUIDGenerator,
-      clock: clock
+      schedulingSessions: []
+    )
+    let store = LocalAppStore(
+      snapshot: snapshot,
+      scheduleUUIDGenerator: scheduleUUIDGenerator,
+      eventUUIDGenerator: eventUUIDGenerator,
+      schedulingSessionUUIDGenerator: schedulingSessionUUIDGenerator
     )
     return AppEnvironment(
       catalog: scenario.catalog,
-      scheduleRepository: scheduleRepository,
-      eventRepository: eventRepository,
+      scheduleRepository: PersistentScheduleRepository(store: store),
+      eventRepository: PersistentEventRepository(store: store, clock: clock),
+      schedulingSessionRepository: PersistentSchedulingSessionRepository(
+        store: store,
+        clock: clock
+      ),
       appleCalendarBusyProvider: appleCalendarBusyProvider,
       clock: clock
     )
@@ -59,6 +66,7 @@ final class AppEnvironment {
     persistence: any AppSnapshotPersistence,
     scheduleUUIDGenerator: UUIDGenerator = .system(),
     eventUUIDGenerator: UUIDGenerator = .system(),
+    schedulingSessionUUIDGenerator: UUIDGenerator = .system(),
     appleCalendarBusyProvider: any AppleCalendarBusyProviding =
       SystemAppleCalendarBusyProvider(),
     clock: AppClock = .system()
@@ -67,12 +75,17 @@ final class AppEnvironment {
       snapshot: snapshot,
       persistence: persistence,
       scheduleUUIDGenerator: scheduleUUIDGenerator,
-      eventUUIDGenerator: eventUUIDGenerator
+      eventUUIDGenerator: eventUUIDGenerator,
+      schedulingSessionUUIDGenerator: schedulingSessionUUIDGenerator
     )
     return AppEnvironment(
       catalog: snapshot.catalog,
       scheduleRepository: PersistentScheduleRepository(store: store),
       eventRepository: PersistentEventRepository(store: store, clock: clock),
+      schedulingSessionRepository: PersistentSchedulingSessionRepository(
+        store: store,
+        clock: clock
+      ),
       appleCalendarBusyProvider: appleCalendarBusyProvider,
       clock: clock
     )

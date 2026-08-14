@@ -468,7 +468,8 @@ final class AppleCalendarIntegrationTests: XCTestCase {
       }))
 
     model.selectBaseline()
-    XCTAssertEqual(model.keepBaseline(), event)
+    let completed = await model.saveSelectedEvent()
+    XCTAssertEqual(completed, event)
   }
 
   func testExportDraftAndSharePayloadContainOnlyApprovedFields() throws {

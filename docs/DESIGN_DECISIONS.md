@@ -106,7 +106,7 @@ P0.3 B는 P0.1의 validation-only `minimumParticipants`와 P0.2의 durable `requ
 - 일정 조율은 사람마다 중요도를 지정하지 않고 `AttendancePolicy` 하나를 선택합니다. 사용자 표현은 `전원 가능한 시간`, `운영진 전원 가능한 시간`, `가장 많이 참여할 수 있는 시간`입니다.
 - `everyone`은 선택한 조율 대상 전원, `allOrganizers`는 선택한 대상과 그룹 운영진의 교집합, `maximizeAttendance`는 빈 집합으로 app adapter에서 SchedulingEngine의 required set을 계산합니다.
 - `allOrganizers`를 선택했지만 조율 대상에 운영진이 없으면 후보 없음이 아니라 typed 입력 오류입니다.
-- policy는 transient 조율 입력입니다. 확정된 `Event`, `EventCreationInput`과 V2 snapshot에는 policy나 파생 required set을 저장하지 않습니다. 기존 Event의 시간을 다시 정할 때도 policy를 새로 선택합니다.
+- policy는 조율 입력입니다. 확정된 `Event`와 `EventCreationInput`에는 policy나 파생 required set을 저장하지 않습니다. D부터 진행 중 조율을 재개하기 위해 `SchedulingSession`에만 policy를 저장하며, 기존 Event의 시간을 다시 정할 때는 새 세션에서 policy를 다시 선택합니다.
 - 조율 대상은 포함/제외만 선택합니다. `minimumParticipants`와 사람별 required 지정, 관련 domain/repository invariant와 사용자 문구는 제거합니다.
 - SchedulingEngine의 required-set API와 내부 오류 vocabulary는 P0.3에서 바꾸지 않습니다. app adapter와 표시 계층이 policy 의미로 컴파일·번역합니다.
 
@@ -126,6 +126,21 @@ P0.3 C는 P0.1/P0.2의 닫힌 초대-응답 attendance 모델과 이 문서 §9�
 - 향후 RSVP나 초대 응답 상태가 필요해지면 participation status에 다시 결합하지 않고 별도 domain 개념으로 검토합니다.
 
 P0.3은 아직 배포 전이므로 이 변경은 `schemaVersion: 2`를 유지한 채 DTO와 golden fixture를 함께 갱신합니다. V2에 남아 있는 `pending`/`maybe`/`declined` 값은 migration하지 않고 malformed record로 거부합니다.
+
+### P0.3 D — 재개 가능한 일정 조율
+
+P0.3 D는 추천 화면을 transient draft로만 유지하던 결정을 다음과 같이 대체합니다.
+
+- 시간 미정 일정은 `SchedulingSession`으로 저장합니다. durable state는 identity/소유, 생성 또는 재조율 대상, duration, `AttendancePolicy`, 조율 대상 집합, absolute scheduling scope, 날짜·가능 시간 override, 회피 preset, 시간 정렬, capacity처럼 같은 scheduling problem을 재구성하는 사용자 입력 전체입니다.
+- `evaluationNow`, `notBefore`, materialized candidate range, timeline evaluation, 추천 결과와 선택 candidate는 계산 파생 값이므로 저장하지 않습니다. 앱 재실행 후 현재 clock과 저장 입력으로 다시 계산합니다.
+- `searchStartDay`와 `latestCandidateEnd`는 재개 시 그대로 유지합니다. 현재 Seoul 날짜·시각을 effective lower bound로 사용해 과거 범위만 제외하며 deadline을 자동 연장하지 않습니다. deadline이 지난 세션은 typed `deadlineExpired`로 표시합니다. 사용자가 명시적으로 `refreshingForToday`를 선택할 때만 정해진 preset deadline을 다시 계산하며, `custom`은 사용자가 새 deadline을 직접 지정합니다.
+- 세션 status는 `coordinating`, `confirmed(eventID:)`, `cancelled`입니다. 그룹 화면에는 `coordinating`만 `[일정 조율 중]`으로 표시하고 confirmed/cancelled 기록은 durable root에 남기되 목록에서 숨깁니다.
+- 신규 일정 세션은 각각 별도 일정 의도를 나타내므로 전역 중복을 금지하지 않습니다. 반면 같은 Event에는 `coordinating` 재조율 세션을 하나만 허용하며, Event 상세의 재조율 진입은 기존 세션이 있으면 새로 만들지 않고 그 입력을 재개합니다.
+- 신규 일정 확정은 creator 한 명의 `.attending` participation으로 Event를 생성하고 세션을 confirmed로 바꿉니다. `rescheduleOf` 세션 확정은 기존 Event repository의 재조율 규칙을 적용하고 같은 Event ID로 세션을 confirmed로 바꿉니다. 두 경로 모두 하나의 `LocalAppStore.transaction`과 한 번의 full-root replace로 commit하며 실패 시 Event, session, revision과 UUID generator를 모두 보존합니다.
+- Event를 취소하면 해당 Event의 `coordinating` 재조율 세션도 같은 root transaction에서 `cancelled`로 종결합니다. clock 진행으로 대상 Event가 이미 시작된 세션은 자동 mutation하지 않고 재개 불가 상태로 표시하며, 소유자가 세션을 명시적으로 취소할 수 있습니다. Repository confirm도 이 상태를 typed error로 거부합니다.
+- 세션 creator는 소유자이며 생성·수정·취소·확정 권한을 가집니다. 재조율 세션의 creator/group은 대상 Event와 일치해야 하지만, 저장된 조율 대상은 C의 소유권/participation 분리 결정을 따라 creator를 암묵적으로 다시 추가하지 않습니다.
+- V2 schema version은 올리지 않고 top-level `sessions` record와 명시적 DTO mapping을 추가합니다. Domain type은 `Codable`로 만들지 않으며, session nested date/UUID/enum도 기존 canonical scalar 규칙을 적용합니다.
+- 모임 탭의 그룹 진입점에서 그룹별 활동, 진행 중 조율 세션, 구성원 role을 확인합니다. 진행 중 세션은 같은 flow로 재개하고, 확정 후 세션 목록에서 사라진 Event가 활동 목록에 나타납니다. 활동 이력은 숨기지 않되 활성 예정 활동을 과거·취소 활동보다 먼저 표시합니다. 세션 만료와 재개 가능 여부는 View가 아니라 주입 clock을 사용하는 feature model이 계산합니다.
 
 ### P1
 

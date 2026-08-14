@@ -2,36 +2,6 @@ import Foundation
 import Observation
 import SchedulingEngine
 
-enum AttendancePolicy: String, CaseIterable, Hashable, Sendable {
-  case everyone
-  case allOrganizers
-  case maximizeAttendance
-}
-
-enum EventAvoidancePreset: String, CaseIterable, Hashable, Sendable {
-  case lunch
-  case dinner
-  case weekdayMorningCommute
-  case weekdayEveningCommute
-}
-
-enum EventTimeOrdering: String, CaseIterable, Hashable, Sendable {
-  case standard
-  case earlier
-  case later
-
-  var schedulingValue: TimeOrdering {
-    switch self {
-    case .standard:
-      .standard
-    case .earlier:
-      .earlier
-    case .later:
-      .later
-    }
-  }
-}
-
 struct EventCreationDraft: Hashable, Sendable {
   var title: String
   var groupID: UUID
@@ -415,6 +385,8 @@ final class EventCreationModel {
   @ObservationIgnored
   private let eventRepository: any EventRepository
   @ObservationIgnored
+  private let schedulingSessionRepository: (any SchedulingSessionRepository)?
+  @ObservationIgnored
   private let appleCalendarBusyProvider: any AppleCalendarBusyProviding
   @ObservationIgnored
   private let engine: SchedulingEngine
@@ -424,6 +396,8 @@ final class EventCreationModel {
   private let scopeMaterializer: EventSchedulingScopeMaterializer
   @ObservationIgnored
   private let clock: AppClock
+  @ObservationIgnored
+  private let fixedRescheduleParticipantIDs: [UUID]?
   @ObservationIgnored
   private var draftRevision = 0
   @ObservationIgnored
@@ -440,7 +414,8 @@ final class EventCreationModel {
     set {
       let canonicalDraft = Self.canonicalDraft(
         newValue,
-        for: operation
+        for: operation,
+        fixedRescheduleParticipantIDs: fixedRescheduleParticipantIDs
       )
       guard canonicalDraft != storedDraft else { return }
       guard phase != .saving, !isCreated else { return }
@@ -465,6 +440,7 @@ final class EventCreationModel {
   private(set) var includesAppleCalendar = false
   private(set) var appleCalendarSourceState: AppleCalendarSourceState =
     .notIncluded
+  private(set) var schedulingSessionID: UUID?
 
   init(
     draft: EventCreationDraft,
@@ -472,6 +448,8 @@ final class EventCreationModel {
     catalog: DemoCatalog,
     scheduleRepository: any ScheduleRepository,
     eventRepository: any EventRepository,
+    schedulingSessionRepository: (any SchedulingSessionRepository)? = nil,
+    schedulingSessionID: UUID? = nil,
     appleCalendarBusyProvider: any AppleCalendarBusyProviding =
       DisconnectedAppleCalendarBusyProvider(),
     engine: SchedulingEngine = SchedulingEngine(),
@@ -480,16 +458,25 @@ final class EventCreationModel {
       EventSchedulingScopeMaterializer(),
     clock: AppClock = .system()
   ) {
-    storedDraft = Self.canonicalDraft(draft, for: operation)
+    let fixedRescheduleParticipantIDs =
+      schedulingSessionID == nil ? nil : draft.participantIDs
+    storedDraft = Self.canonicalDraft(
+      draft,
+      for: operation,
+      fixedRescheduleParticipantIDs: fixedRescheduleParticipantIDs
+    )
     self.operation = operation
     self.catalog = catalog
     self.scheduleRepository = scheduleRepository
     self.eventRepository = eventRepository
+    self.schedulingSessionRepository = schedulingSessionRepository
+    self.schedulingSessionID = schedulingSessionID
     self.appleCalendarBusyProvider = appleCalendarBusyProvider
     self.engine = engine
     self.adapter = adapter
     self.scopeMaterializer = scopeMaterializer
     self.clock = clock
+    self.fixedRescheduleParticipantIDs = fixedRescheduleParticipantIDs
   }
 
   var topCandidates: [RankedCandidate] {
@@ -782,16 +769,20 @@ final class EventCreationModel {
         requiresCreatorInTargetSet: !isRescheduling
       )
       let evaluationNow = clock.now()
-      guard
-        scopeMaterializer.calendar.startOfDay(for: evaluationNow)
-          == requestedDraft.schedulingScope.searchStartDay
-      else {
-        throw EventSchedulingScopeError.searchStartDayExpired
-      }
       let materialization = try scopeMaterializer.materialize(
         requestedDraft.schedulingScope,
         evaluationNow: evaluationNow
       )
+      do {
+        try await persistSchedulingSession(for: requestedDraft)
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch {
+        guard requestedRevision == draftRevision else { return }
+        phase = .failed(.creationUnavailable)
+        return
+      }
+      guard requestedRevision == draftRevision else { return }
       var snapshot = try await scheduleRepository.snapshot(
         includingBusyIntervalsFor: Set(requestedDraft.participantIDs)
       )
@@ -918,18 +909,6 @@ final class EventCreationModel {
     }
   }
 
-  /// Completes a reschedule by retaining the existing interval without
-  /// crossing an asynchronous boundary where clock invalidation could race.
-  @discardableResult
-  func keepBaseline() -> Event? {
-    guard let baselineEvent, canSaveBaseline else { return nil }
-    cancelRecommendationClockCheck()
-    selectedCandidate = nil
-    isBaselineSelected = true
-    phase = .created(baselineEvent)
-    return baselineEvent
-  }
-
   func selectEvaluation(_ evaluation: CandidateEvaluation) {
     guard evaluation.isSelectable,
       let candidate = allCandidates.first(where: {
@@ -960,7 +939,7 @@ final class EventCreationModel {
   @discardableResult
   func saveSelectedEvent() async -> Event? {
     if isBaselineSelected {
-      return keepBaseline()
+      return await saveBaselineSelection()
     }
 
     guard canCreateFromCurrentRecommendations,
@@ -982,19 +961,19 @@ final class EventCreationModel {
     phase = .saving
     do {
       let event: Event
+      let confirmation = SchedulingSessionConfirmation(
+        start: selectedCandidate.candidate.interval.start,
+        end: selectedCandidate.candidate.interval.end
+      )
       switch operation {
       case .create:
-        let input = try adapter.eventInput(
-          draft: draft,
+        try adapter.validateDraft(
+          draft,
           catalog: catalog,
-          creatorID: catalog.currentUser.id,
-          candidate: selectedCandidate
+          creatorID: catalog.currentUser.id
         )
-        event = try await eventRepository.create(
-          input,
-          actingUserID: catalog.currentUser.id
-        )
-      case .reschedule(let existingEvent):
+        try adapter.validateSelectedCandidate(selectedCandidate)
+      case .reschedule:
         try adapter.validateDraft(
           draft,
           catalog: catalog,
@@ -1002,14 +981,38 @@ final class EventCreationModel {
           requiresCreatorInTargetSet: false
         )
         try adapter.validateSelectedCandidate(selectedCandidate)
-        event = try await eventRepository.reschedule(
-          eventID: existingEvent.id,
-          to: EventRescheduleInput(
-            start: selectedCandidate.candidate.interval.start,
-            end: selectedCandidate.candidate.interval.end
-          ),
+      }
+      if let schedulingSessionRepository,
+        let schedulingSessionID
+      {
+        event = try await schedulingSessionRepository.confirm(
+          sessionID: schedulingSessionID,
+          confirmation: confirmation,
           actingUserID: catalog.currentUser.id
         )
+      } else {
+        switch operation {
+        case .create:
+          let input = try adapter.eventInput(
+            draft: draft,
+            catalog: catalog,
+            creatorID: catalog.currentUser.id,
+            candidate: selectedCandidate
+          )
+          event = try await eventRepository.create(
+            input,
+            actingUserID: catalog.currentUser.id
+          )
+        case .reschedule(let existingEvent):
+          event = try await eventRepository.reschedule(
+            eventID: existingEvent.id,
+            to: EventRescheduleInput(
+              start: selectedCandidate.candidate.interval.start,
+              end: selectedCandidate.candidate.interval.end
+            ),
+            actingUserID: catalog.currentUser.id
+          )
+        }
       }
       calendarChangedDuringSave = false
       phase = .created(event)
@@ -1055,18 +1058,77 @@ final class EventCreationModel {
 
   private static func canonicalDraft(
     _ draft: EventCreationDraft,
-    for operation: EventSchedulingOperation
+    for operation: EventSchedulingOperation,
+    fixedRescheduleParticipantIDs: [UUID]? = nil
   ) -> EventCreationDraft {
     guard case .reschedule(let event) = operation else { return draft }
     var canonicalDraft = draft
     canonicalDraft.title = event.title
     canonicalDraft.groupID = event.groupID
-    canonicalDraft.participantIDs = event.participants.compactMap {
-      participant in
-      participant.status == .attending ? participant.userID : nil
-    }
+    canonicalDraft.participantIDs =
+      fixedRescheduleParticipantIDs
+      ?? event.participants.compactMap { participant in
+        participant.status == .attending ? participant.userID : nil
+      }
     canonicalDraft.capacity = event.capacity
     return canonicalDraft
+  }
+
+  private func persistSchedulingSession(
+    for draft: EventCreationDraft
+  ) async throws {
+    guard let schedulingSessionRepository else { return }
+    let input = SchedulingSessionInput(
+      groupID: draft.groupID,
+      creatorID: catalog.currentUser.id,
+      title: draft.title,
+      rescheduleOf: baselineEvent?.id,
+      durationMinutes: draft.durationMinutes,
+      attendancePolicy: draft.attendancePolicy,
+      targetParticipantIDs: draft.participantIDs,
+      schedulingScope: draft.schedulingScope,
+      avoidancePresets: draft.avoidancePresets,
+      timeOrdering: draft.timeOrdering,
+      capacity: draft.capacity
+    )
+    let session: SchedulingSession
+    if let schedulingSessionID {
+      session = try await schedulingSessionRepository.update(
+        sessionID: schedulingSessionID,
+        input: input,
+        actingUserID: catalog.currentUser.id
+      )
+    } else {
+      session = try await schedulingSessionRepository.create(
+        input,
+        actingUserID: catalog.currentUser.id
+      )
+    }
+    schedulingSessionID = session.id
+  }
+
+  private func saveBaselineSelection() async -> Event? {
+    guard let baselineEvent, canSaveBaseline else { return nil }
+    if let schedulingSessionRepository,
+      let schedulingSessionID
+    {
+      cancelRecommendationClockCheck()
+      phase = .saving
+      do {
+        _ = try await schedulingSessionRepository.cancel(
+          sessionID: schedulingSessionID,
+          actingUserID: catalog.currentUser.id
+        )
+      } catch {
+        phase = .failed(.creationUnavailable)
+        resumeRecommendationClockCheckAfterSaveFailure()
+        return nil
+      }
+    }
+    selectedCandidate = nil
+    isBaselineSelected = true
+    phase = .created(baselineEvent)
+    return baselineEvent
   }
 
   func recommendationScreenDidAppear() {
@@ -1245,6 +1307,20 @@ final class EventCreationModel {
       capacity: event.capacity,
       avoidancePresets: [],
       timeOrdering: .standard
+    )
+  }
+
+  static func resumedDraft(for session: SchedulingSession) -> EventCreationDraft {
+    EventCreationDraft(
+      title: session.title,
+      groupID: session.groupID,
+      participantIDs: session.targetParticipantIDs,
+      attendancePolicy: session.attendancePolicy,
+      schedulingScope: session.schedulingScope,
+      durationMinutes: session.durationMinutes,
+      capacity: session.capacity,
+      avoidancePresets: session.avoidancePresets,
+      timeOrdering: session.timeOrdering
     )
   }
 }

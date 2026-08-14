@@ -75,8 +75,8 @@ struct EventSchedulingMaterialization: Hashable, Sendable {
 
 enum EventSchedulingScopeError: Error, Equatable, Sendable {
   case invalidSearchStartDay
-  case searchStartDayExpired
   case invalidLatestCandidateEnd
+  case deadlineExpired
   case searchHorizonExceedsMaximumDays
   case duplicateRangeOverrideDay(Date)
   case invalidRangeOverride(UUID)
@@ -101,10 +101,12 @@ struct EventSchedulingScopeMaterializer: Sendable {
     preset: EventSearchHorizonPreset = .todayIncludedThreeDays
   ) -> EventSchedulingScope {
     let searchStartDay = calendar.startOfDay(for: capturedNow)
-    guard let latestCandidateEnd = presetLatestCandidateEnd(
-      preset: preset,
-      searchStartDay: searchStartDay
-    ) else {
+    guard
+      let latestCandidateEnd = presetLatestCandidateEnd(
+        preset: preset,
+        searchStartDay: searchStartDay
+      )
+    else {
       preconditionFailure("A default scheduling preset must have a day count")
     }
     return EventSchedulingScope(
@@ -175,10 +177,13 @@ struct EventSchedulingScopeMaterializer: Sendable {
     let overridesByDay = try canonicalOverridesByDay(scope.rangeOverrides)
     let notBefore = ceilTo30Minutes(evaluationNow)
     let evaluationDay = calendar.startOfDay(for: evaluationNow)
+    guard scope.latestCandidateEnd > notBefore else {
+      throw EventSchedulingScopeError.deadlineExpired
+    }
     var candidateRanges: [CandidateRange] = []
 
     if let searchThroughDay, searchThroughDay >= scope.searchStartDay {
-      var day = scope.searchStartDay
+      var day = max(scope.searchStartDay, evaluationDay)
       while day <= searchThroughDay {
         let rawRanges: [SchedulingInterval]
         if let overrideRanges = overridesByDay[day] {
@@ -188,7 +193,8 @@ struct EventSchedulingScopeMaterializer: Sendable {
         }
 
         for rawRange in rawRanges {
-          let start = day == evaluationDay
+          let start =
+            day == evaluationDay
             ? max(rawRange.start, notBefore)
             : rawRange.start
           guard start < rawRange.end else { continue }
@@ -209,8 +215,13 @@ struct EventSchedulingScopeMaterializer: Sendable {
       }
     }
 
+    // Resume keeps the durable overrides intact, but cells that became past
+    // since creation are no longer part of the effective scheduling problem.
+    let effectiveAvailabilityOverrides = scope.availabilityOverrides.filter {
+      $0.cellStart >= notBefore
+    }
     let availabilityOverrides = try canonicalAvailabilityOverrides(
-      scope.availabilityOverrides,
+      effectiveAvailabilityOverrides,
       candidateRanges: candidateRanges,
       latestCandidateEnd: scope.latestCandidateEnd
     )
@@ -225,19 +236,23 @@ struct EventSchedulingScopeMaterializer: Sendable {
   }
 
   func ceilTo30Minutes(_ date: Date) -> Date {
-    let minuteStart = calendar.dateInterval(of: .minute, for: date)?.start
+    let minuteStart =
+      calendar.dateInterval(of: .minute, for: date)?.start
       ?? date
     let minute = calendar.component(.minute, from: minuteStart)
     if date == minuteStart, minute.isMultiple(of: SchedulingEngine.slotMinutes) {
       return date
     }
-    let minutesToAdd = SchedulingEngine.slotMinutes
+    let minutesToAdd =
+      SchedulingEngine.slotMinutes
       - minute % SchedulingEngine.slotMinutes
-    guard let boundary = calendar.date(
-      byAdding: .minute,
-      value: minutesToAdd,
-      to: minuteStart
-    ) else {
+    guard
+      let boundary = calendar.date(
+        byAdding: .minute,
+        value: minutesToAdd,
+        to: minuteStart
+      )
+    else {
       preconditionFailure("A finite date must have a next 30-minute boundary")
     }
     return boundary
@@ -263,11 +278,13 @@ struct EventSchedulingScopeMaterializer: Sendable {
   func maximumCustomLatestCandidateEnd(
     searchStartDay: Date
   ) -> Date {
-    guard let boundary = calendar.date(
-      byAdding: .day,
-      value: Self.maximumDayCount,
-      to: searchStartDay
-    ) else {
+    guard
+      let boundary = calendar.date(
+        byAdding: .day,
+        value: Self.maximumDayCount,
+        to: searchStartDay
+      )
+    else {
       preconditionFailure("A 14-day horizon boundary must be constructible")
     }
     return boundary
@@ -280,14 +297,36 @@ struct EventSchedulingScopeMaterializer: Sendable {
     var prunedScope = pruningHorizonValues(scope)
     var scopeWithoutAvailabilityOverrides = prunedScope
     scopeWithoutAvailabilityOverrides.availabilityOverrides = []
-    guard let materialization = try? materialize(
-      scopeWithoutAvailabilityOverrides,
-      evaluationNow: evaluationNow
-    ) else {
+    guard
+      let materialization = try? materialize(
+        scopeWithoutAvailabilityOverrides,
+        evaluationNow: evaluationNow
+      )
+    else {
       return prunedScope
     }
-    let latestCandidateEnd = prunedScope.latestCandidateEnd
-    let candidateRanges = materialization.candidateRanges
+    return pruningAvailabilityOverrides(
+      in: prunedScope,
+      candidateRanges: materialization.candidateRanges
+    )
+  }
+
+  func pruningOutOfScopeValues(
+    _ scope: EventSchedulingScope,
+    using materialization: EventSchedulingMaterialization
+  ) -> EventSchedulingScope {
+    pruningAvailabilityOverrides(
+      in: pruningHorizonValues(scope),
+      candidateRanges: materialization.candidateRanges
+    )
+  }
+
+  private func pruningAvailabilityOverrides(
+    in scope: EventSchedulingScope,
+    candidateRanges: [CandidateRange]
+  ) -> EventSchedulingScope {
+    var prunedScope = scope
+    let latestCandidateEnd = scope.latestCandidateEnd
     prunedScope.availabilityOverrides = prunedScope.availabilityOverrides.filter {
       availabilityOverride in
       availabilityOverride.cellStart < latestCandidateEnd
@@ -369,11 +408,12 @@ struct EventSchedulingScopeMaterializer: Sendable {
     guard let searchThroughDay, searchThroughDay >= searchStartDay else {
       return
     }
-    guard let dayDistance = calendar.dateComponents(
-      [.day],
-      from: searchStartDay,
-      to: searchThroughDay
-    ).day,
+    guard
+      let dayDistance = calendar.dateComponents(
+        [.day],
+        from: searchStartDay,
+        to: searchThroughDay
+      ).day,
       dayDistance < Self.maximumDayCount
     else {
       throw EventSchedulingScopeError.searchHorizonExceedsMaximumDays
@@ -381,17 +421,20 @@ struct EventSchedulingScopeMaterializer: Sendable {
   }
 
   private func defaultRange(on day: Date) throws -> SchedulingInterval {
-    guard let start = calendar.date(
-      bySettingHour: 9,
-      minute: 0,
-      second: 0,
-      of: day
-    ), let end = calendar.date(
-      bySettingHour: 18,
-      minute: 0,
-      second: 0,
-      of: day
-    ) else {
+    guard
+      let start = calendar.date(
+        bySettingHour: 9,
+        minute: 0,
+        second: 0,
+        of: day
+      ),
+      let end = calendar.date(
+        bySettingHour: 18,
+        minute: 0,
+        second: 0,
+        of: day
+      )
+    else {
       throw EventSchedulingScopeError.invalidSearchStartDay
     }
     return SchedulingInterval(start: start, end: end)
@@ -451,10 +494,12 @@ struct EventSchedulingScopeMaterializer: Sendable {
           override.cellStart
         )
       }
-      guard statusesByStart.updateValue(
-        override.status,
-        forKey: override.cellStart
-      ) == nil else {
+      guard
+        statusesByStart.updateValue(
+          override.status,
+          forKey: override.cellStart
+        ) == nil
+      else {
         throw EventSchedulingScopeError.duplicateAvailabilityOverrideCell(
           override.cellStart
         )

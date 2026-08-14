@@ -1012,13 +1012,14 @@ final class EventCreationTests: XCTestCase {
   }
 
   @MainActor
-  func testExpiredSearchStartRequiresExplicitContinueAndPreservesOtherInput()
+  func testResumedSearchClipsPastDaysWithoutExtendingDeadline()
     async
   {
     let now = MutableTestNow(seoulDate(day: 3, hour: 0, minute: 1))
     var draft = validDraft()
     draft.title = "자정 뒤에도 보존"
     draft.schedulingScope.preset = .todayIncludedThreeDays
+    draft.schedulingScope.latestCandidateEnd = seoulDate(day: 4, hour: 18)
     let originalParticipants = draft.participantIDs
     let scheduleRepository = EventCreationScheduleRepositorySpy(
       snapshot: snapshot(for: draft.participantIDs)
@@ -1033,11 +1034,22 @@ final class EventCreationTests: XCTestCase {
 
     await model.findCandidates()
 
+    XCTAssertEqual(model.phase, .recommendations)
+    XCTAssertEqual(scheduleRepository.snapshotCallCount, 1)
     XCTAssertEqual(
-      model.phase,
-      .failed(.schedulingScope(.searchStartDayExpired))
+      model.evaluationMaterialization?.candidateRanges.map {
+        MoyeobaTime.seoulCalendar().startOfDay(for: $0.interval.start)
+      },
+      [seoulDate(day: 3, hour: 0), seoulDate(day: 4, hour: 0)]
     )
-    XCTAssertEqual(scheduleRepository.snapshotCallCount, 0)
+    XCTAssertEqual(
+      model.draft.schedulingScope.searchStartDay,
+      seoulDate(day: 2, hour: 0)
+    )
+    XCTAssertEqual(
+      model.draft.schedulingScope.latestCandidateEnd,
+      seoulDate(day: 4, hour: 18)
+    )
 
     model.continueWithToday()
 
@@ -1051,6 +1063,47 @@ final class EventCreationTests: XCTestCase {
       model.draft.schedulingScope.latestCandidateEnd,
       seoulDate(day: 5, hour: 18)
     )
+  }
+
+  @MainActor
+  func testExpiredDeadlineFailsBeforePersistingSessionOrLoadingAvailability()
+    async throws
+  {
+    let scenario = DemoScenarios.standard
+    let initial = try AppDomainSnapshot(
+      catalog: scenario.catalog,
+      schedules: scenario.schedules,
+      participantBusyIntervals: scenario.participantBusyIntervals,
+      events: scenario.events
+    )
+    let store = LocalAppStore(
+      snapshot: initial,
+      schedulingSessionUUIDGenerator: .deterministic([uuid(899)])
+    )
+    var draft = validDraft()
+    draft.schedulingScope.latestCandidateEnd = seoulDate(day: 2, hour: 8)
+    let scheduleRepository = EventCreationScheduleRepositorySpy(
+      snapshot: snapshot(for: draft.participantIDs)
+    )
+    let model = EventCreationModel(
+      draft: draft,
+      catalog: scenario.catalog,
+      scheduleRepository: scheduleRepository,
+      eventRepository: PersistentEventRepository(store: store, clock: testClock),
+      schedulingSessionRepository: PersistentSchedulingSessionRepository(
+        store: store,
+        clock: testClock
+      ),
+      clock: testClock
+    )
+
+    await model.findCandidates()
+
+    XCTAssertEqual(model.phase, .failed(.schedulingScope(.deadlineExpired)))
+    XCTAssertEqual(scheduleRepository.snapshotCallCount, 0)
+    XCTAssertEqual(store.committedSnapshot, initial)
+    XCTAssertEqual(store.revision, 0)
+    XCTAssertNil(model.schedulingSessionID)
   }
 
   @MainActor
@@ -1406,7 +1459,8 @@ final class EventCreationTests: XCTestCase {
       })
     )
 
-    let completed = model.keepBaseline()
+    model.selectBaseline()
+    let completed = await model.saveSelectedEvent()
 
     XCTAssertEqual(completed, original)
     XCTAssertEqual(model.phase, .created(original))
@@ -1455,7 +1509,8 @@ final class EventCreationTests: XCTestCase {
     XCTAssertEqual(model.phase, .noCandidates([]))
     XCTAssertTrue(model.allCandidates.isEmpty)
     XCTAssertTrue(model.timelineEvaluations.isEmpty)
-    let completed = model.keepBaseline()
+    model.selectBaseline()
+    let completed = await model.saveSelectedEvent()
 
     XCTAssertEqual(completed, original)
     XCTAssertEqual(eventRepository.mutationCallCount, 0)

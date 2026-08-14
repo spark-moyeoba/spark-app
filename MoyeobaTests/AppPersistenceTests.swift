@@ -15,7 +15,7 @@ final class AppPersistenceTests: XCTestCase {
     XCTAssertEqual(
       String(decoding: first, as: UTF8.self),
       """
-      {"currentUserID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","events":[],"groups":[{"id":"cccccccc-cccc-4ccc-8ccc-ccccccccccc1","members":[{"role":"organizer","userID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"}],"name":"그룹"}],"participantBusyIntervals":[],"schedules":[],"schemaVersion":2,"users":[{"displayName":"민서","emailAddress":"민서@example.invalid","id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","isVerified":true}]}
+      {"currentUserID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","events":[],"groups":[{"id":"cccccccc-cccc-4ccc-8ccc-ccccccccccc1","members":[{"role":"organizer","userID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"}],"name":"그룹"}],"participantBusyIntervals":[],"schedules":[],"schemaVersion":2,"sessions":[],"users":[{"displayName":"민서","emailAddress":"민서@example.invalid","id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","isVerified":true}]}
 
       """
     )

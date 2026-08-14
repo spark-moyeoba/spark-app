@@ -480,6 +480,7 @@ struct EventDetailRoot: View {
   @State private var model: EventDetailModel
   @State private var managementPresentation: EventManagementPresentation?
   @State private var showsCancelConfirmation = false
+  @State private var reschedulePreparationFailure = false
   @State private var calendarExportDraft: CalendarExportDraft?
 
   init(
@@ -565,6 +566,14 @@ struct EventDetailRoot: View {
       } message: {
         Text("더 이상 참여하거나 일정을 변경할 수 없고 대기 명단은 비워집니다.")
       }
+      .alert(
+        "일정 조율을 열지 못했어요",
+        isPresented: $reschedulePreparationFailure
+      ) {
+        Button("확인", role: .cancel) {}
+      } message: {
+        Text("잠시 후 다시 시도해 주세요.")
+      }
   }
 
   private var calendarExportPresentation: Binding<Bool> {
@@ -644,22 +653,42 @@ struct EventDetailRoot: View {
 
   private func presentRescheduling(for event: Event) {
     guard model.canManageEvent else { return }
-    let schedulingModel = EventCreationModel(
-      draft: EventCreationModel.rescheduleDraft(
-        for: event,
-        catalog: catalog,
-        clock: environment.clock
-      ),
-      operation: .reschedule(event),
-      catalog: catalog,
-      scheduleRepository: environment.scheduleRepository,
-      eventRepository: environment.eventRepository,
-      appleCalendarBusyProvider: environment.appleCalendarBusyProvider,
-      clock: environment.clock
-    )
-    managementPresentation = EventManagementPresentation(
-      content: .reschedule(schedulingModel)
-    )
+    Task {
+      do {
+        let existingSession = try await environment
+          .schedulingSessionRepository?
+          .snapshot()
+          .coordinatingSessions
+          .first(where: { $0.rescheduleOf == event.id })
+        guard model.canManageEvent,
+          model.currentEvent?.id == event.id
+        else { return }
+        let draft =
+          existingSession.map(EventCreationModel.resumedDraft(for:))
+          ?? EventCreationModel.rescheduleDraft(
+            for: event,
+            catalog: catalog,
+            clock: environment.clock
+          )
+        let schedulingModel = EventCreationModel(
+          draft: draft,
+          operation: .reschedule(event),
+          catalog: catalog,
+          scheduleRepository: environment.scheduleRepository,
+          eventRepository: environment.eventRepository,
+          schedulingSessionRepository:
+            environment.schedulingSessionRepository,
+          schedulingSessionID: existingSession?.id,
+          appleCalendarBusyProvider: environment.appleCalendarBusyProvider,
+          clock: environment.clock
+        )
+        managementPresentation = EventManagementPresentation(
+          content: .reschedule(schedulingModel)
+        )
+      } catch {
+        reschedulePreparationFailure = true
+      }
+    }
   }
 }
 

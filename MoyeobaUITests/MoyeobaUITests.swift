@@ -737,6 +737,31 @@ final class MoyeobaUITests: XCTestCase {
     ).matching(NSPredicate(format: "label == %@", title))
     XCTAssertEqual(matchingRows.count, 0)
     XCTAssertFalse(app.staticTexts[title].exists)
+
+    tap(
+      app.descendants(matching: .any)[
+        "events.group.00000000-0000-4000-8000-000000000010"
+      ],
+      in: app
+    )
+    XCTAssertTrue(
+      app.descendants(matching: .any)["group.detail.content"]
+        .waitForExistence(timeout: 5)
+    )
+    let coordinatingTitle = app.staticTexts["[일정 조율 중] \(title)"]
+    XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 5))
+    coordinatingTitle.tap()
+
+    XCTAssertTrue(
+      app.navigationBars["일정 만들기"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    assertValue(title, for: titleField)
+    tap(app.buttons["event.creation.cancel"], in: app)
+
+    XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 5))
+    tap(app.buttons["세션 취소"], in: app)
+    assertDoesNotExist(coordinatingTitle)
   }
 
   @MainActor
@@ -777,6 +802,21 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertFalse(app.textFields["event.creation.title"].exists)
     tap(app.buttons["event.reschedule.find"], in: app)
 
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.reschedule.recommendations"]
+        .waitForExistence(timeout: 5)
+    )
+    tap(app.buttons["event.reschedule.cancel"], in: app)
+    XCTAssertTrue(
+      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+    )
+
+    tap(app.buttons["event.detail.reschedule"], in: app)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["event.reschedule.form"]
+        .waitForExistence(timeout: 5)
+    )
+    tap(app.buttons["event.reschedule.find"], in: app)
     XCTAssertTrue(
       app.descendants(matching: .any)["event.reschedule.recommendations"]
         .waitForExistence(timeout: 5)
