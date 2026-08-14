@@ -43,6 +43,9 @@
 		000000000000000000000204 /* P0_2ReleaseGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000205 /* P0_2ReleaseGateTests.swift */; };
 		000000000000000000000207 /* ActivityCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000206 /* ActivityCreation.swift */; };
 		000000000000000000000209 /* ActivityCreationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000208 /* ActivityCreationTests.swift */; };
+		000000000000000000000211 /* SchedulingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000210 /* SchedulingSession.swift */; };
+		000000000000000000000213 /* GroupDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000212 /* GroupDetail.swift */; };
+		000000000000000000000215 /* SchedulingSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000214 /* SchedulingSessionTests.swift */; };
 		000000000000000000000023 /* SchedulingEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000090 /* SchedulingEngine */; };
 /* End PBXBuildFile section */
 
@@ -104,6 +107,9 @@
 		000000000000000000000205 /* P0_2ReleaseGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P0_2ReleaseGateTests.swift; sourceTree = "<group>"; };
 		000000000000000000000206 /* ActivityCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityCreation.swift; sourceTree = "<group>"; };
 		000000000000000000000208 /* ActivityCreationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityCreationTests.swift; sourceTree = "<group>"; };
+		000000000000000000000210 /* SchedulingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulingSession.swift; sourceTree = "<group>"; };
+		000000000000000000000212 /* GroupDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupDetail.swift; sourceTree = "<group>"; };
+		000000000000000000000214 /* SchedulingSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulingSessionTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -168,6 +174,8 @@
 				000000000000000000000157 /* EventDetail.swift */,
 				000000000000000000000159 /* EventCreation.swift */,
 				000000000000000000000206 /* ActivityCreation.swift */,
+				000000000000000000000210 /* SchedulingSession.swift */,
+				000000000000000000000212 /* GroupDetail.swift */,
 				000000000000000000000171 /* EventSchedulingScope.swift */,
 				000000000000000000000190 /* AppPersistence.swift */,
 				000000000000000000000194 /* AppBootstrap.swift */,
@@ -198,6 +206,7 @@
 				000000000000000000000203 /* AppleCalendarIntegrationTests.swift */,
 				000000000000000000000205 /* P0_2ReleaseGateTests.swift */,
 				000000000000000000000208 /* ActivityCreationTests.swift */,
+				000000000000000000000214 /* SchedulingSessionTests.swift */,
 			);
 			path = MoyeobaTests;
 			sourceTree = "<group>";
@@ -349,6 +358,8 @@
 				000000000000000000000167 /* EventDetail.swift in Sources */,
 				000000000000000000000169 /* EventCreation.swift in Sources */,
 				000000000000000000000207 /* ActivityCreation.swift in Sources */,
+				000000000000000000000211 /* SchedulingSession.swift in Sources */,
+				000000000000000000000213 /* GroupDetail.swift in Sources */,
 				000000000000000000000181 /* EventSchedulingScope.swift in Sources */,
 				000000000000000000000191 /* AppPersistence.swift in Sources */,
 				000000000000000000000195 /* AppBootstrap.swift in Sources */,
@@ -379,6 +390,7 @@
 				000000000000000000000201 /* AppleCalendarIntegrationTests.swift in Sources */,
 				000000000000000000000204 /* P0_2ReleaseGateTests.swift in Sources */,
 				000000000000000000000209 /* ActivityCreationTests.swift in Sources */,
+				000000000000000000000215 /* SchedulingSessionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

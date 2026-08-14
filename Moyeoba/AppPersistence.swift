@@ -17,6 +17,28 @@ enum AppDomainSnapshotValidationError: Error, Equatable, Sendable {
   case eventCreatorNotInGroup(eventID: UUID, creatorID: UUID)
   case eventParticipantNotFound(UUID)
   case eventParticipantNotInGroup(eventID: UUID, participantID: UUID)
+  case duplicateSchedulingSessionID(UUID)
+  case schedulingSessionGroupNotFound(UUID)
+  case schedulingSessionCreatorNotFound(UUID)
+  case schedulingSessionCreatorNotInGroup(
+    sessionID: UUID,
+    creatorID: UUID
+  )
+  case schedulingSessionTargetNotFound(UUID)
+  case schedulingSessionTargetNotInGroup(
+    sessionID: UUID,
+    participantID: UUID
+  )
+  case schedulingSessionHasNoTargetOrganizer(UUID)
+  case schedulingSessionRescheduleEventNotFound(UUID)
+  case schedulingSessionRescheduleEventMismatch(UUID)
+  case duplicateCoordinatingRescheduleSession(UUID)
+  case coordinatingSessionReschedulesCancelledEvent(
+    sessionID: UUID,
+    eventID: UUID
+  )
+  case schedulingSessionConfirmedEventNotFound(UUID)
+  case schedulingSessionConfirmedEventMismatch(UUID)
 }
 
 struct AppDomainSnapshot: Hashable, Sendable {
@@ -24,12 +46,14 @@ struct AppDomainSnapshot: Hashable, Sendable {
   let schedules: [ScheduleBlock]
   let participantBusyIntervals: [ParticipantBusyIntervals]
   let events: [Event]
+  let schedulingSessions: [SchedulingSession]
 
   init(
     catalog: DemoCatalog,
     schedules: [ScheduleBlock],
     participantBusyIntervals: [ParticipantBusyIntervals],
-    events: [Event]
+    events: [Event],
+    schedulingSessions: [SchedulingSession] = []
   ) throws {
     let users = catalog.users.sorted { Self.uuidOrder($0.id, $1.id) }
     let groups = catalog.groups.sorted { Self.uuidOrder($0.id, $1.id) }
@@ -83,6 +107,7 @@ struct AppDomainSnapshot: Hashable, Sendable {
     }
 
     var eventIDs: Set<UUID> = []
+    var eventsByID: [UUID: Event] = [:]
     for event in events {
       guard eventIDs.insert(event.id).inserted else {
         throw AppDomainSnapshotValidationError.duplicateEventID(event.id)
@@ -117,6 +142,110 @@ struct AppDomainSnapshot: Hashable, Sendable {
           )
         }
       }
+      eventsByID[event.id] = event
+    }
+
+    var schedulingSessionIDs: Set<UUID> = []
+    var coordinatingRescheduleEventIDs: Set<UUID> = []
+    for session in schedulingSessions {
+      guard schedulingSessionIDs.insert(session.id).inserted else {
+        throw
+          AppDomainSnapshotValidationError
+          .duplicateSchedulingSessionID(session.id)
+      }
+      guard let group = groupsByID[session.groupID] else {
+        throw
+          AppDomainSnapshotValidationError
+          .schedulingSessionGroupNotFound(session.groupID)
+      }
+      guard userIDs.contains(session.creatorID) else {
+        throw
+          AppDomainSnapshotValidationError
+          .schedulingSessionCreatorNotFound(session.creatorID)
+      }
+      let memberIDs = Set(group.memberIDs)
+      guard memberIDs.contains(session.creatorID) else {
+        throw
+          AppDomainSnapshotValidationError
+          .schedulingSessionCreatorNotInGroup(
+            sessionID: session.id,
+            creatorID: session.creatorID
+          )
+      }
+      for participantID in session.targetParticipantIDs {
+        guard userIDs.contains(participantID) else {
+          throw
+            AppDomainSnapshotValidationError
+            .schedulingSessionTargetNotFound(participantID)
+        }
+        guard memberIDs.contains(participantID) else {
+          throw
+            AppDomainSnapshotValidationError
+            .schedulingSessionTargetNotInGroup(
+              sessionID: session.id,
+              participantID: participantID
+            )
+        }
+      }
+      if session.attendancePolicy == .allOrganizers {
+        let organizerIDs = Set(
+          group.members.compactMap { member in
+            member.role == .organizer ? member.userID : nil
+          })
+        guard
+          !organizerIDs.isDisjoint(
+            with: Set(session.targetParticipantIDs)
+          )
+        else {
+          throw
+            AppDomainSnapshotValidationError
+            .schedulingSessionHasNoTargetOrganizer(session.id)
+        }
+      }
+      if let eventID = session.rescheduleOf {
+        guard let event = eventsByID[eventID] else {
+          throw
+            AppDomainSnapshotValidationError
+            .schedulingSessionRescheduleEventNotFound(eventID)
+        }
+        guard event.groupID == session.groupID,
+          event.creatorID == session.creatorID
+        else {
+          throw
+            AppDomainSnapshotValidationError
+            .schedulingSessionRescheduleEventMismatch(eventID)
+        }
+        if session.status == .coordinating {
+          guard coordinatingRescheduleEventIDs.insert(eventID).inserted else {
+            throw
+              AppDomainSnapshotValidationError
+              .duplicateCoordinatingRescheduleSession(eventID)
+          }
+          guard event.lifecycle == .active else {
+            throw
+              AppDomainSnapshotValidationError
+              .coordinatingSessionReschedulesCancelledEvent(
+                sessionID: session.id,
+                eventID: eventID
+              )
+          }
+        }
+      }
+      if case .confirmed(let eventID) = session.status {
+        guard let event = eventsByID[eventID] else {
+          throw
+            AppDomainSnapshotValidationError
+            .schedulingSessionConfirmedEventNotFound(eventID)
+        }
+        guard event.groupID == session.groupID,
+          event.creatorID == session.creatorID,
+          session.rescheduleOf == nil || session.rescheduleOf == eventID
+        else {
+          throw
+            AppDomainSnapshotValidationError
+            .schedulingSessionConfirmedEventMismatch(eventID)
+        }
+      }
     }
 
     self.catalog = canonicalCatalog
@@ -125,6 +254,9 @@ struct AppDomainSnapshot: Hashable, Sendable {
       Self.uuidOrder($0.participantID, $1.participantID)
     }
     self.events = events.sorted { Self.uuidOrder($0.id, $1.id) }
+    self.schedulingSessions = schedulingSessions.sorted {
+      Self.uuidOrder($0.id, $1.id)
+    }
   }
 
   private static func uuidOrder(_ lhs: UUID, _ rhs: UUID) -> Bool {
@@ -327,6 +459,7 @@ private struct PersistedAppSnapshotV2: Codable {
   let schedules: [PersistedScheduleV2]
   let participantBusyIntervals: [PersistedParticipantBusyIntervalsV2]
   let events: [PersistedEventV2]
+  let sessions: [PersistedSchedulingSessionV2]
 
   init(snapshot: AppDomainSnapshot) throws {
     schemaVersion = AppSnapshotV2Codec.schemaVersion
@@ -338,6 +471,9 @@ private struct PersistedAppSnapshotV2: Codable {
       PersistedParticipantBusyIntervalsV2.init
     )
     events = try snapshot.events.map(PersistedEventV2.init)
+    sessions = try snapshot.schedulingSessions.map(
+      PersistedSchedulingSessionV2.init
+    )
   }
 
   func domainSnapshot() throws -> AppDomainSnapshot {
@@ -371,12 +507,14 @@ private struct PersistedAppSnapshotV2: Codable {
       try $0.domainValue()
     }
     let mappedEvents = try events.map { try $0.domainValue() }
+    let mappedSessions = try sessions.map { try $0.domainValue() }
     do {
       return try AppDomainSnapshot(
         catalog: catalog,
         schedules: mappedSchedules,
         participantBusyIntervals: mappedBusyIntervals,
-        events: mappedEvents
+        events: mappedEvents,
+        schedulingSessions: mappedSessions
       )
     } catch {
       throw V2MappingError.domainInvalid
@@ -689,6 +827,194 @@ private struct PersistedWaitlistEntryV2: Codable {
   }
 }
 
+private struct PersistedSchedulingSessionV2: Codable {
+  let id: String
+  let groupID: String
+  let creatorID: String
+  let title: String
+  let status: String
+  let confirmedEventID: String?
+  let rescheduleOf: String?
+  let durationMinutes: Int
+  let attendancePolicy: String
+  let targetParticipantIDs: [String]
+  let searchStartDay: String
+  let preset: String
+  let latestCandidateEnd: String
+  let rangeOverrides: [PersistedCandidateDayOverrideV2]
+  let availabilityOverrides: [PersistedAvailabilityOverrideV2]
+  let avoidancePresets: [String]
+  let timeOrdering: String
+  let capacity: Int?
+
+  init(_ session: SchedulingSession) throws {
+    id = CanonicalV2Scalar.uuid(session.id)
+    groupID = CanonicalV2Scalar.uuid(session.groupID)
+    creatorID = CanonicalV2Scalar.uuid(session.creatorID)
+    title = session.title
+    switch session.status {
+    case .coordinating:
+      status = "coordinating"
+      confirmedEventID = nil
+    case .confirmed(let eventID):
+      status = "confirmed"
+      confirmedEventID = CanonicalV2Scalar.uuid(eventID)
+    case .cancelled:
+      status = "cancelled"
+      confirmedEventID = nil
+    }
+    rescheduleOf = session.rescheduleOf.map(CanonicalV2Scalar.uuid)
+    durationMinutes = session.durationMinutes
+    attendancePolicy = session.attendancePolicy.rawValue
+    targetParticipantIDs = session.targetParticipantIDs.map(
+      CanonicalV2Scalar.uuid
+    )
+    searchStartDay = try CanonicalV2Scalar.date(
+      session.schedulingScope.searchStartDay
+    )
+    preset = session.schedulingScope.preset.rawValue
+    latestCandidateEnd = try CanonicalV2Scalar.date(
+      session.schedulingScope.latestCandidateEnd
+    )
+    rangeOverrides = try session.schedulingScope.rangeOverrides.map(
+      PersistedCandidateDayOverrideV2.init
+    )
+    availabilityOverrides = try session.schedulingScope
+      .availabilityOverrides.map(PersistedAvailabilityOverrideV2.init)
+    avoidancePresets = session.avoidancePresets.map(\.rawValue).sorted()
+    timeOrdering = session.timeOrdering.rawValue
+    capacity = session.capacity
+  }
+
+  func domainValue() throws -> SchedulingSession {
+    let mappedStatus: SchedulingSessionStatus
+    switch (status, confirmedEventID) {
+    case ("coordinating", nil):
+      mappedStatus = .coordinating
+    case ("confirmed", .some(let rawEventID)):
+      mappedStatus = .confirmed(
+        eventID: try CanonicalV2Scalar.uuid(rawEventID)
+      )
+    case ("cancelled", nil):
+      mappedStatus = .cancelled
+    case ("coordinating", .some), ("confirmed", nil),
+      ("cancelled", .some):
+      throw V2MappingError.malformedRecord
+    default:
+      throw V2MappingError.malformedRecord
+    }
+    guard
+      let mappedAttendancePolicy = AttendancePolicy(
+        rawValue: attendancePolicy
+      ), let mappedPreset = EventSearchHorizonPreset(rawValue: preset),
+      let mappedTimeOrdering = EventTimeOrdering(rawValue: timeOrdering)
+    else {
+      throw V2MappingError.malformedRecord
+    }
+    let mappedAvoidancePresets = try avoidancePresets.map { value in
+      guard let preset = EventAvoidancePreset(rawValue: value) else {
+        throw V2MappingError.malformedRecord
+      }
+      return preset
+    }
+    guard Set(mappedAvoidancePresets).count == mappedAvoidancePresets.count,
+      mappedAvoidancePresets.map(\.rawValue).sorted() == avoidancePresets
+    else {
+      throw V2MappingError.malformedRecord
+    }
+
+    let scope = EventSchedulingScope(
+      searchStartDay: try CanonicalV2Scalar.date(searchStartDay),
+      preset: mappedPreset,
+      latestCandidateEnd: try CanonicalV2Scalar.date(latestCandidateEnd),
+      rangeOverrides: try rangeOverrides.map { try $0.domainValue() },
+      availabilityOverrides: try availabilityOverrides.map {
+        try $0.domainValue()
+      }
+    )
+    do {
+      return try SchedulingSession(
+        id: try CanonicalV2Scalar.uuid(id),
+        groupID: try CanonicalV2Scalar.uuid(groupID),
+        creatorID: try CanonicalV2Scalar.uuid(creatorID),
+        title: title,
+        status: mappedStatus,
+        rescheduleOf: try rescheduleOf.map(CanonicalV2Scalar.uuid),
+        durationMinutes: durationMinutes,
+        attendancePolicy: mappedAttendancePolicy,
+        targetParticipantIDs: try targetParticipantIDs.map(
+          CanonicalV2Scalar.uuid
+        ),
+        schedulingScope: scope,
+        avoidancePresets: Set(mappedAvoidancePresets),
+        timeOrdering: mappedTimeOrdering,
+        capacity: capacity
+      )
+    } catch {
+      throw V2MappingError.domainInvalid
+    }
+  }
+}
+
+private struct PersistedCandidateDayOverrideV2: Codable {
+  let day: String
+  let ranges: [PersistedCandidateRangeV2]
+
+  init(_ override: EventCandidateDayOverride) throws {
+    day = try CanonicalV2Scalar.date(override.day)
+    ranges = try override.ranges.map(PersistedCandidateRangeV2.init)
+  }
+
+  func domainValue() throws -> EventCandidateDayOverride {
+    EventCandidateDayOverride(
+      day: try CanonicalV2Scalar.date(day),
+      ranges: try ranges.map { try $0.domainValue() }
+    )
+  }
+}
+
+private struct PersistedCandidateRangeV2: Codable {
+  let id: String
+  let start: String
+  let end: String
+
+  init(_ range: EventCandidateRangeDraft) throws {
+    id = CanonicalV2Scalar.uuid(range.id)
+    start = try CanonicalV2Scalar.date(range.start)
+    end = try CanonicalV2Scalar.date(range.end)
+  }
+
+  func domainValue() throws -> EventCandidateRangeDraft {
+    EventCandidateRangeDraft(
+      id: try CanonicalV2Scalar.uuid(id),
+      start: try CanonicalV2Scalar.date(start),
+      end: try CanonicalV2Scalar.date(end)
+    )
+  }
+}
+
+private struct PersistedAvailabilityOverrideV2: Codable {
+  let cellStart: String
+  let status: String
+
+  init(_ override: EventAvailabilityOverride) throws {
+    cellStart = try CanonicalV2Scalar.date(override.cellStart)
+    status = override.status.rawValue
+  }
+
+  func domainValue() throws -> EventAvailabilityOverride {
+    guard
+      let mappedStatus = EventAvailabilityOverrideStatus(rawValue: status)
+    else {
+      throw V2MappingError.malformedRecord
+    }
+    return EventAvailabilityOverride(
+      cellStart: try CanonicalV2Scalar.date(cellStart),
+      status: mappedStatus
+    )
+  }
+}
+
 // MARK: - Sibling temporary file + atomic replace
 
 protocol AppSnapshotFileSystem {
@@ -905,6 +1231,7 @@ struct LocalAppStoreCandidate {
   var snapshot: AppDomainSnapshot
   var scheduleUUIDGenerator: UUIDGenerator
   var eventUUIDGenerator: UUIDGenerator
+  var schedulingSessionUUIDGenerator: UUIDGenerator
 }
 
 @MainActor
@@ -918,12 +1245,14 @@ final class LocalAppStore {
     snapshot: AppDomainSnapshot,
     persistence: (any AppSnapshotPersistence)? = nil,
     scheduleUUIDGenerator: UUIDGenerator = .system(),
-    eventUUIDGenerator: UUIDGenerator = .system()
+    eventUUIDGenerator: UUIDGenerator = .system(),
+    schedulingSessionUUIDGenerator: UUIDGenerator = .system()
   ) {
     state = LocalAppStoreCandidate(
       snapshot: snapshot,
       scheduleUUIDGenerator: scheduleUUIDGenerator,
-      eventUUIDGenerator: eventUUIDGenerator
+      eventUUIDGenerator: eventUUIDGenerator,
+      schedulingSessionUUIDGenerator: schedulingSessionUUIDGenerator
     )
     self.persistence = persistence
   }
@@ -951,7 +1280,8 @@ final class LocalAppStore {
       schedules: candidate.snapshot.schedules,
       participantBusyIntervals:
         candidate.snapshot.participantBusyIntervals,
-      events: candidate.snapshot.events
+      events: candidate.snapshot.events,
+      schedulingSessions: candidate.snapshot.schedulingSessions
     )
     guard candidate.snapshot != state.snapshot else {
       return result
@@ -1064,7 +1394,8 @@ final class PersistentScheduleRepository: ScheduleRepository {
       schedules: repositoryState.schedules,
       participantBusyIntervals:
         candidate.snapshot.participantBusyIntervals,
-      events: candidate.snapshot.events
+      events: candidate.snapshot.events,
+      schedulingSessions: candidate.snapshot.schedulingSessions
     )
     candidate.scheduleUUIDGenerator = repositoryState.uuidGenerator
   }
@@ -1152,7 +1483,19 @@ final class PersistentEventRepository: EventRepository {
         eventID: eventID,
         actingUserID: actingUserID
       )
-      try copyState(from: repository, to: &candidate)
+      let sessions = candidate.snapshot.schedulingSessions.map { session in
+        guard session.status == .coordinating,
+          session.rescheduleOf == eventID
+        else {
+          return session
+        }
+        return session.replacing(status: .cancelled)
+      }
+      try copyState(
+        from: repository,
+        to: &candidate,
+        schedulingSessions: sessions
+      )
       return event
     }
   }
@@ -1271,7 +1614,8 @@ final class PersistentEventRepository: EventRepository {
 
   private func copyState(
     from repository: InMemoryEventRepository,
-    to candidate: inout LocalAppStoreCandidate
+    to candidate: inout LocalAppStoreCandidate,
+    schedulingSessions: [SchedulingSession]? = nil
   ) throws {
     let repositoryState = repository.persistentState()
     candidate.snapshot = try AppDomainSnapshot(
@@ -1279,7 +1623,9 @@ final class PersistentEventRepository: EventRepository {
       schedules: candidate.snapshot.schedules,
       participantBusyIntervals:
         candidate.snapshot.participantBusyIntervals,
-      events: repositoryState.events
+      events: repositoryState.events,
+      schedulingSessions:
+        schedulingSessions ?? candidate.snapshot.schedulingSessions
     )
     candidate.eventUUIDGenerator = repositoryState.uuidGenerator
   }

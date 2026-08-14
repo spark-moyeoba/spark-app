@@ -6,6 +6,7 @@ import UIKit
 
 enum EventBrowsingRoute: Hashable {
   case detail(UUID)
+  case group(UUID)
 }
 
 enum EventPresentation {
@@ -439,6 +440,12 @@ struct HomeTabRoot: View {
           Task { @MainActor [model] in await model.reload() }
         }
       )
+    case .group(let groupID):
+      GroupDetailRoot(
+        environment: environment,
+        groupID: groupID,
+        isSelected: isSelected
+      )
     }
   }
 
@@ -638,6 +645,12 @@ struct EventsTabRoot: View {
           Task { @MainActor [model] in await model.reload() }
         }
       )
+    case .group(let groupID):
+      GroupDetailRoot(
+        environment: environment,
+        groupID: groupID,
+        isSelected: isSelected
+      )
     }
   }
 
@@ -654,59 +667,63 @@ struct EventsTabRoot: View {
         Task { @MainActor [model] in await model.reload() }
       }
     case .loaded:
-      if model.upcomingEvents.isEmpty {
-        ContentUnavailableView {
-          Label("예정된 모임이 없어요", systemImage: "person.3")
-            .accessibilityIdentifier("events.empty")
-        } description: {
-          Text("시간이 정해졌다면 활동을 만들고, 아니라면 일정을 조율해 보세요.")
-        } actions: {
-          Button("활동 만들기") {
-            presentActivityCreation()
-          }
-          .buttonStyle(.borderedProminent)
-          .disabled(environment.catalog.groups.isEmpty)
-          .accessibilityIdentifier("events.empty.activity")
+      VStack(spacing: 0) {
+        GroupEntryStrip(groups: environment.catalog.groups)
+        Divider()
+        if model.upcomingEvents.isEmpty {
+          ContentUnavailableView {
+            Label("예정된 모임이 없어요", systemImage: "person.3")
+              .accessibilityIdentifier("events.empty")
+          } description: {
+            Text("시간이 정해졌다면 활동을 만들고, 아니라면 일정을 조율해 보세요.")
+          } actions: {
+            Button("활동 만들기") {
+              presentActivityCreation()
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(environment.catalog.groups.isEmpty)
+            .accessibilityIdentifier("events.empty.activity")
 
-          Button("일정 만들기") {
-            presentScheduling()
+            Button("일정 만들기") {
+              presentScheduling()
+            }
+            .buttonStyle(.bordered)
+            .disabled(environment.catalog.groups.isEmpty)
+            .accessibilityIdentifier("events.empty.scheduling")
           }
-          .buttonStyle(.bordered)
-          .disabled(environment.catalog.groups.isEmpty)
-          .accessibilityIdentifier("events.empty.scheduling")
-        }
-      } else {
-        ScrollView {
-          LazyVStack(spacing: 12) {
-            ForEach(model.upcomingEvents) { event in
-              NavigationLink(value: EventBrowsingRoute.detail(event.id)) {
-                EventSummaryRow(
-                  event: event,
-                  catalog: environment.catalog,
-                  currentUserID: environment.catalog.currentUser.id
+        } else {
+          ScrollView {
+            LazyVStack(spacing: 12) {
+              ForEach(model.upcomingEvents) { event in
+                NavigationLink(value: EventBrowsingRoute.detail(event.id)) {
+                  EventSummaryRow(
+                    event: event,
+                    catalog: environment.catalog,
+                    currentUserID: environment.catalog.currentUser.id
+                  )
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(event.title)
+                .accessibilityValue(
+                  EventPresentation.accessibilitySummary(
+                    for: event,
+                    catalog: environment.catalog,
+                    currentUserID: environment.catalog.currentUser.id
+                  )
+                )
+                .accessibilityHint("모임 상세를 엽니다.")
+                .accessibilityIdentifier(
+                  "events.event.\(event.id.uuidString.lowercased())"
                 )
               }
-              .buttonStyle(.plain)
-              .accessibilityElement(children: .ignore)
-              .accessibilityLabel(event.title)
-              .accessibilityValue(
-                EventPresentation.accessibilitySummary(
-                  for: event,
-                  catalog: environment.catalog,
-                  currentUserID: environment.catalog.currentUser.id
-                )
-              )
-              .accessibilityHint("모임 상세를 엽니다.")
-              .accessibilityIdentifier(
-                "events.event.\(event.id.uuidString.lowercased())"
-              )
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
           }
-          .padding(.horizontal, 16)
-          .padding(.vertical, 12)
+          .background(Color(uiColor: .systemGroupedBackground))
+          .accessibilityIdentifier("events.content")
         }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .accessibilityIdentifier("events.content")
       }
     }
   }
@@ -726,6 +743,8 @@ struct EventsTabRoot: View {
       catalog: environment.catalog,
       scheduleRepository: environment.scheduleRepository,
       eventRepository: environment.eventRepository,
+      schedulingSessionRepository:
+        environment.schedulingSessionRepository,
       appleCalendarBusyProvider: environment.appleCalendarBusyProvider,
       clock: environment.clock
     )
@@ -2103,8 +2122,10 @@ private struct EventCreationCalendarFetchFailureView: View {
 
           if model.isBaselineSelected {
             Button("현재 일정 유지") {
-              if let event = model.keepBaseline() {
-                onCompleted(event)
+              Task {
+                if let event = await model.saveSelectedEvent() {
+                  onCompleted(event)
+                }
               }
             }
             .buttonStyle(.borderedProminent)
@@ -2400,11 +2421,6 @@ private struct EventCreationRecommendationsView: View {
   }
 
   private func createEvent() {
-    if model.isBaselineSelected, let event = model.keepBaseline() {
-      onCreated(event)
-      return
-    }
-
     Task {
       if let event = await model.saveSelectedEvent() {
         onCreated(event)
@@ -2877,8 +2893,11 @@ private struct EventCreationNoCandidatesView: View {
   }
 
   private func completeWithBaseline() {
-    if let event = model.keepBaseline() {
-      onCompleted(event)
+    model.selectBaseline()
+    Task {
+      if let event = await model.saveSelectedEvent() {
+        onCompleted(event)
+      }
     }
   }
 }
@@ -3101,8 +3120,8 @@ private enum EventCreationCopy {
     _ error: EventSchedulingScopeError
   ) -> String {
     switch error {
-    case .searchStartDayExpired:
-      "날짜가 바뀌었어요. 오늘 기준으로 검색 범위를 다시 적용해 주세요."
+    case .deadlineExpired:
+      "조율 기한이 지났어요. 마지막 날짜와 시간을 다시 정하거나 그룹 화면에서 세션을 취소해 주세요."
     case .searchHorizonExceedsMaximumDays:
       "검색 범위는 오늘 포함 최대 14일까지 선택할 수 있어요."
     case .unalignedRangeOverride, .unalignedAvailabilityOverrideCell:
@@ -3211,7 +3230,7 @@ private struct WeekDateSelector: View {
   }
 }
 
-private struct EventSummaryRow: View {
+struct EventSummaryRow: View {
   let event: Event
   let catalog: DemoCatalog
   let currentUserID: UUID
