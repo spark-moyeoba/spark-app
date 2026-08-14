@@ -954,9 +954,11 @@ private struct EventCreationFormView: View {
                     )
                   )
               }
-              Text("시간을 다시 정할 때 참가자는 변경되지 않아요.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+              Text(
+                "현재 참여자만 조율 대상이며, 시간 변경 후에도 참여 상태는 바뀌지 않아요."
+              )
+              .font(.footnote)
+              .foregroundStyle(.secondary)
             }
           } else {
             VStack(alignment: .leading, spacing: 14) {
@@ -3030,7 +3032,7 @@ private enum EventCreationCopy {
   ) -> String {
     switch failure {
     case .input(let error):
-      inputMessage(error)
+      inputMessage(error, isRescheduling: isRescheduling)
     case .schedulingScope(let error):
       schedulingScopeMessage(error)
     case .scheduling(let error):
@@ -3051,7 +3053,8 @@ private enum EventCreationCopy {
   }
 
   private static func inputMessage(
-    _ error: EventCreationInputError
+    _ error: EventCreationInputError,
+    isRescheduling: Bool
   ) -> String {
     switch error {
     case .emptyTitle:
@@ -3061,7 +3064,9 @@ private enum EventCreationCopy {
     case .creatorNotInGroup:
       "현재 사용자가 속한 그룹을 선택해 주세요."
     case .noParticipants:
-      "참가자를 한 명 이상 선택해 주세요."
+      isRescheduling
+        ? "현재 참여자가 없어 시간을 다시 정할 수 없어요."
+        : "참가자를 한 명 이상 선택해 주세요."
     case .duplicateParticipant:
       "중복된 참가자가 있어요."
     case .participantNotInGroup:

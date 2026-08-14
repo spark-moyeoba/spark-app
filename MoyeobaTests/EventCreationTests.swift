@@ -1169,6 +1169,128 @@ final class EventCreationTests: XCTestCase {
   }
 
   @MainActor
+  func testRescheduleTargetsAttendeesWithoutReaddingCreatorOrWaitlist()
+    async throws
+  {
+    let catalog = DemoCatalog.standard
+    let creatorID = catalog.currentUser.id
+    let attendeeID = try XCTUnwrap(
+      catalog.groups[0].memberIDs.first(where: { $0 != creatorID })
+    )
+    let waitlistedID = try XCTUnwrap(
+      catalog.groups[0].memberIDs.first(where: {
+        $0 != creatorID && $0 != attendeeID
+      })
+    )
+    let waitlistEntry = WaitlistEntry(
+      participantID: waitlistedID,
+      requestedAt: seoulDate(day: 1, hour: 8)
+    )
+    let original = try Event(
+      id: uuid(806),
+      groupID: catalog.groups[0].id,
+      creatorID: creatorID,
+      title: "소유자가 참여를 취소한 모임",
+      start: seoulDate(day: 2, hour: 10),
+      end: seoulDate(day: 2, hour: 11),
+      capacity: 2,
+      participants: [
+        EventParticipant(userID: attendeeID, status: .attending),
+        EventParticipant(userID: waitlistedID, status: .waitlisted),
+      ],
+      waitlist: [waitlistEntry]
+    )
+    let draft = EventCreationModel.rescheduleDraft(
+      for: original,
+      catalog: catalog,
+      clock: testClock
+    )
+
+    XCTAssertEqual(draft.participantIDs, [attendeeID])
+    XCTAssertFalse(draft.participantIDs.contains(creatorID))
+    XCTAssertFalse(draft.participantIDs.contains(waitlistedID))
+    XCTAssertThrowsError(
+      try EventSchedulingAdapter().validateDraft(
+        draft,
+        catalog: catalog,
+        creatorID: creatorID
+      )
+    ) {
+      XCTAssertEqual($0 as? EventCreationInputError, .creatorNotSelected)
+    }
+    XCTAssertEqual(
+      try EventSchedulingAdapter().validateDraft(
+        draft,
+        catalog: catalog,
+        creatorID: creatorID,
+        requiresCreatorInTargetSet: false
+      ),
+      Set([attendeeID])
+    )
+
+    let scheduleRepository = EventCreationScheduleRepositorySpy(
+      snapshot: snapshot(for: draft.participantIDs)
+    )
+    let model = EventCreationModel(
+      draft: draft,
+      operation: .reschedule(original),
+      catalog: catalog,
+      scheduleRepository: scheduleRepository,
+      eventRepository: EventCreationEventRepositorySpy(),
+      clock: testClock
+    )
+
+    await model.findCandidates()
+
+    XCTAssertEqual(model.phase, .recommendations)
+    XCTAssertFalse(model.allCandidates.isEmpty)
+    XCTAssertTrue(
+      model.timelineEvaluations.allSatisfy {
+        $0.totalParticipantCount == 1
+      }
+    )
+    XCTAssertEqual(scheduleRepository.snapshotCallCount, 1)
+  }
+
+  @MainActor
+  func testRescheduleWithoutAttendeesFailsBeforeAvailabilitySnapshot()
+    async throws
+  {
+    let catalog = DemoCatalog.standard
+    let original = try Event(
+      id: uuid(807),
+      groupID: catalog.groups[0].id,
+      creatorID: catalog.currentUser.id,
+      title: "참여자가 없는 모임",
+      start: seoulDate(day: 2, hour: 10),
+      end: seoulDate(day: 2, hour: 11),
+      capacity: 2,
+      participants: []
+    )
+    let draft = EventCreationModel.rescheduleDraft(
+      for: original,
+      catalog: catalog,
+      clock: testClock
+    )
+    let scheduleRepository = EventCreationScheduleRepositorySpy(
+      snapshot: snapshot(for: [])
+    )
+    let model = EventCreationModel(
+      draft: draft,
+      operation: .reschedule(original),
+      catalog: catalog,
+      scheduleRepository: scheduleRepository,
+      eventRepository: EventCreationEventRepositorySpy(),
+      clock: testClock
+    )
+
+    await model.findCandidates()
+
+    XCTAssertEqual(model.phase, .failed(.input(.noParticipants)))
+    XCTAssertEqual(scheduleRepository.snapshotCallCount, 0)
+  }
+
+  @MainActor
   func testRescheduleExcludesUnsatisfiableAllOrganizersPolicy() throws {
     let users = DemoCatalog.standard.users
     let currentUser = DemoCatalog.standard.currentUser
@@ -1595,7 +1717,9 @@ final class EventCreationTests: XCTestCase {
     )
     draft.title = event.title
     draft.groupID = event.groupID
-    draft.participantIDs = event.participants.map(\.userID)
+    draft.participantIDs = event.participants.compactMap { participant in
+      participant.status == .attending ? participant.userID : nil
+    }
     draft.capacity = event.capacity
     return draft
   }

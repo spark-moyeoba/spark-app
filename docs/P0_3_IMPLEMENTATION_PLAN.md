@@ -250,7 +250,7 @@ Acceptance/verification:
 - 활동 상세 primary action을 `[참여하기] / [참여 취소]` 단일 토글로 교체 (참석/미정/불참 3버튼 제거). UI 계층의 participant 선행 guard(`EventDetailModel`)도 그룹 멤버 기준으로 전환
 - `AttendanceStatus` 축소: `attending`과 `waitlisted`만 유지. `pending`/`maybe`/`declined`는 생성 경로가 사라지므로 domain에서 제거 (V2 수정). 미참여는 participants 부재로 표현, 참여 취소는 participants 제거로 정규화
 - 향후 RSVP나 초대 응답 상태가 필요해져도 participation status에 다시 섞지 않고 별도 domain 개념으로 검토
-- 시간 변경(reschedule) 시 participants 처리: 참여자 유지, waitlist/offer 정리는 기존 규칙 승계. "전원 pending 리셋" 재투표 규칙과 pending 대상 reminder는 pending 제거와 함께 삭제
+- 시간 변경(reschedule) 시 participants 처리: 현재 `.attending` 참여자만 조율 대상으로 삼고 그대로 유지하며, waitlist/offer 정리는 기존 규칙 승계. `creatorID`는 활동 소유권·관리 권한만 나타내므로 참여를 취소한 소유자를 조율 대상이나 participation에 암묵적으로 다시 추가하지 않음. "전원 pending 리셋" 재투표 규칙과 pending 대상 reminder는 pending 제거와 함께 삭제
 - 참가자 명단 표시: 활동 상세에 `참여 N명` + displayName 목록 (기존 catalog lookup 재사용)
 - capacity optional화: `capacity: Int?` (nil=무제한)가 기본. 정원을 명시적으로 설정한 활동에서만 capacity·waitlist·offer UI와 규칙이 동작 (waitlist 서브시스템은 폐기하지 않고 조건화)
 - 정원이 찬 활동에서 미참여 그룹 구성원의 `join`은 기존 `respond`와 동일하게 throw 없이 `capacityFull` 결과를 반환하고, 이어지는 대기 신청은 해당 구성원을 `.waitlisted` participant로 추가하면서 `WaitlistEntry` 생성을 동일 transaction에서 수행. 현재 `joinWaitlist`의 "이미 participant인 사용자만 허용" 전제(`currentUserNotParticipant` 거부)를 그룹 멤버 기준으로 확장하되, waitlist invariant(`.waitlisted` ↔ active entry 하나, `requestedAt` 순서, capacity 예약 회계)는 그대로 유지

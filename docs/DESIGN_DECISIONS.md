@@ -121,7 +121,7 @@ P0.3 C는 P0.1/P0.2의 닫힌 초대-응답 attendance 모델과 이 문서 §9�
 - `join`/`leave`와 waitlist 명령은 acting user의 Event 그룹 membership을 검증하며, 그룹 밖 사용자는 typed error로 거부합니다.
 - `capacity`는 선택값이며 `nil`은 무제한입니다. 제한 정원 활동에서만 waitlist와 offer가 존재할 수 있습니다. 정원 제한을 제거하면 기존 waitlist record는 `.attending`으로 승격하고 queue/offer를 비웁니다.
 - 정원이 찬 활동의 `join`은 상태를 바꾸지 않고 typed `capacityFull` 결과를 반환합니다. 이후 대기 신청은 미참여 그룹 구성원의 `.waitlisted` record와 `WaitlistEntry`를 하나의 root transaction으로 추가합니다.
-- 시간 변경은 `.attending` 참여자를 유지하고 waitlist/offer만 비웁니다. `pending` 재투표와 미응답 reminder 흐름은 제거합니다.
+- 시간 변경의 조율 대상은 현재 `.attending` 참여자뿐입니다. `creatorID`는 활동 소유권과 관리 권한만 나타내며, 참여를 취소한 소유자를 조율 대상이나 participation에 암묵적으로 다시 추가하지 않습니다. 시간 변경은 기존 `.attending` 참여자를 유지하고 waitlist/offer만 비웁니다. `pending` 재투표와 미응답 reminder 흐름은 제거합니다.
 - `Event.location`은 선택 문자열이며 공백값은 `nil`로 정규화하고 생성 후 수정할 수 있습니다.
 - 향후 RSVP나 초대 응답 상태가 필요해지면 participation status에 다시 결합하지 않고 별도 domain 개념으로 검토합니다.
 

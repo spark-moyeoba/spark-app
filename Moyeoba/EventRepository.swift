@@ -62,11 +62,12 @@ enum EventRepositoryError: Error, Equatable, Sendable {
   case permissionDenied
   case emptyTitle
   case invalidInterval
-  case startNotFuture
+  case startInPast
   case invalidCapacity
   case duplicateGroupID(UUID)
   case groupNotFound(UUID)
   case currentUserNotGroupMember(UUID)
+  case eventCreatorNotGroupMember(eventID: UUID, creatorID: UUID)
   case participantNotGroupMember(eventID: UUID, participantID: UUID)
   case eventNotFound(UUID)
   case eventNotUpcoming(UUID)
@@ -188,7 +189,10 @@ final class InMemoryEventRepository: EventRepository {
         throw EventRepositoryError.groupNotFound(event.groupID)
       }
       guard group.memberIDs.contains(event.creatorID) else {
-        throw EventRepositoryError.currentUserNotGroupMember(event.groupID)
+        throw EventRepositoryError.eventCreatorNotGroupMember(
+          eventID: event.id,
+          creatorID: event.creatorID
+        )
       }
       if let participant = event.participants.first(where: {
         !group.memberIDs.contains($0.userID)
@@ -244,7 +248,7 @@ final class InMemoryEventRepository: EventRepository {
       throw EventRepositoryError.currentUserNotGroupMember(input.groupID)
     }
     guard input.start >= clock.now() else {
-      throw EventRepositoryError.startNotFuture
+      throw EventRepositoryError.startInPast
     }
 
     let id = try uuidGenerator.next()

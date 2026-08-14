@@ -94,19 +94,28 @@ struct EventSchedulingAdapter: Sendable {
     draft: EventCreationDraft,
     catalog: DemoCatalog,
     creatorID: UUID,
+    requiresCreatorInTargetSet: Bool = true,
     scheduleSnapshot: ScheduleSnapshot,
     materialization: EventSchedulingMaterialization
   ) throws -> FeasibilityRequest {
     let requiredParticipantIDs = try validateDraft(
       draft,
       catalog: catalog,
-      creatorID: creatorID
+      creatorID: creatorID,
+      requiresCreatorInTargetSet: requiresCreatorInTargetSet
     )
     let participantIDs = orderedParticipantIDs(
       for: draft,
       catalog: catalog,
-      creatorID: creatorID
+      creatorID: creatorID,
+      requiresCreatorInTargetSet: requiresCreatorInTargetSet
     )
+    let currentUserAvailabilityOverrides =
+      participantIDs.contains(creatorID)
+      ? ParticipantAvailabilityOverrides(
+        participantID: Self.identifier(creatorID),
+        cells: materialization.availabilityOverrides
+      ) : nil
 
     let availabilities = scheduleSnapshot.participantBusyIntervals.map {
       participantAvailability in
@@ -127,10 +136,7 @@ struct EventSchedulingAdapter: Sendable {
         requiredParticipantIDs.map(Self.identifier)
       ),
       availabilities: availabilities,
-      currentUserAvailabilityOverrides: ParticipantAvailabilityOverrides(
-        participantID: Self.identifier(creatorID),
-        cells: materialization.availabilityOverrides
-      )
+      currentUserAvailabilityOverrides: currentUserAvailabilityOverrides
     )
   }
 
@@ -138,9 +144,15 @@ struct EventSchedulingAdapter: Sendable {
   func validateDraft(
     _ draft: EventCreationDraft,
     catalog: DemoCatalog,
-    creatorID: UUID
+    creatorID: UUID,
+    requiresCreatorInTargetSet: Bool = true
   ) throws -> Set<UUID> {
-    try validate(draft: draft, catalog: catalog, creatorID: creatorID)
+    try validate(
+      draft: draft,
+      catalog: catalog,
+      creatorID: creatorID,
+      requiresCreatorInTargetSet: requiresCreatorInTargetSet
+    )
   }
 
   func requiredParticipantIDs(
@@ -269,7 +281,8 @@ struct EventSchedulingAdapter: Sendable {
   private func validate(
     draft: EventCreationDraft,
     catalog: DemoCatalog,
-    creatorID: UUID
+    creatorID: UUID,
+    requiresCreatorInTargetSet: Bool
   ) throws -> Set<UUID> {
     guard
       !draft.title.trimmingCharacters(
@@ -299,7 +312,10 @@ struct EventSchedulingAdapter: Sendable {
         throw EventCreationInputError.participantNotInGroup(participantID)
       }
     }
-    guard selectedParticipantIDs.contains(creatorID) else {
+    guard
+      !requiresCreatorInTargetSet
+        || selectedParticipantIDs.contains(creatorID)
+    else {
       throw EventCreationInputError.creatorNotSelected
     }
     let requiredParticipantIDs = try requiredParticipantIDs(
@@ -332,17 +348,18 @@ struct EventSchedulingAdapter: Sendable {
   private func orderedParticipantIDs(
     for draft: EventCreationDraft,
     catalog: DemoCatalog,
-    creatorID: UUID
+    creatorID: UUID,
+    requiresCreatorInTargetSet: Bool
   ) -> [UUID] {
     guard let group = catalog.groups.first(where: { $0.id == draft.groupID })
     else {
       return draft.participantIDs
     }
     let selectedIDs = Set(draft.participantIDs)
-    return [creatorID]
-      + group.memberIDs.filter {
-        $0 != creatorID && selectedIDs.contains($0)
-      }
+    return group.memberIDs.filter { participantID in
+      selectedIDs.contains(participantID)
+        || (requiresCreatorInTargetSet && participantID == creatorID)
+    }
   }
 
   private func isWeekend(_ date: Date) -> Bool {
@@ -761,7 +778,8 @@ final class EventCreationModel {
       try adapter.validateDraft(
         requestedDraft,
         catalog: catalog,
-        creatorID: catalog.currentUser.id
+        creatorID: catalog.currentUser.id,
+        requiresCreatorInTargetSet: !isRescheduling
       )
       let evaluationNow = clock.now()
       guard
@@ -828,6 +846,7 @@ final class EventCreationModel {
         draft: requestedDraft,
         catalog: catalog,
         creatorID: catalog.currentUser.id,
+        requiresCreatorInTargetSet: !isRescheduling,
         scheduleSnapshot: snapshot,
         materialization: materialization
       )
@@ -979,7 +998,8 @@ final class EventCreationModel {
         try adapter.validateDraft(
           draft,
           catalog: catalog,
-          creatorID: catalog.currentUser.id
+          creatorID: catalog.currentUser.id,
+          requiresCreatorInTargetSet: false
         )
         try adapter.validateSelectedCandidate(selectedCandidate)
         event = try await eventRepository.reschedule(
@@ -1041,7 +1061,10 @@ final class EventCreationModel {
     var canonicalDraft = draft
     canonicalDraft.title = event.title
     canonicalDraft.groupID = event.groupID
-    canonicalDraft.participantIDs = event.participants.map(\.userID)
+    canonicalDraft.participantIDs = event.participants.compactMap {
+      participant in
+      participant.status == .attending ? participant.userID : nil
+    }
     canonicalDraft.capacity = event.capacity
     return canonicalDraft
   }
@@ -1194,7 +1217,18 @@ final class EventCreationModel {
     catalog: DemoCatalog,
     clock: AppClock = .system()
   ) -> EventCreationDraft {
-    let participantIDs = event.participants.map(\.userID)
+    let attendingIDs = Set(
+      event.participants.compactMap { participant in
+        participant.status == .attending ? participant.userID : nil
+      }
+    )
+    let participantIDs =
+      catalog.groups.first(where: { $0.id == event.groupID })?.memberIDs.filter {
+        attendingIDs.contains($0)
+      }
+      ?? Array(attendingIDs).sorted {
+        $0.uuidString < $1.uuidString
+      }
     let durationMinutes = max(
       SchedulingEngine.slotMinutes,
       Int(event.end.timeIntervalSince(event.start) / 60)

@@ -172,7 +172,7 @@ final class ActivityCreationModel {
       .input(.emptyTitle)
     case .invalidInterval:
       .input(.invalidInterval)
-    case .startNotFuture:
+    case .startInPast:
       .input(.startNotFuture)
     case .groupNotFound(let groupID):
       .input(.unknownGroup(groupID))

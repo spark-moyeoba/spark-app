@@ -73,6 +73,49 @@ final class AppPersistenceTests: XCTestCase {
     XCTAssertFalse(payload.localizedCaseInsensitiveContains("calendar"))
   }
 
+  func testV2UnlimitedEventOmitsNilLocationAndCapacityCanonically()
+    throws
+  {
+    let base = try minimalSnapshot()
+    let group = try XCTUnwrap(base.catalog.groups.first)
+    let event = try Event(
+      id: uuid("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3"),
+      groupID: group.id,
+      creatorID: base.catalog.currentUser.id,
+      title: "정원과 장소가 없는 활동",
+      location: nil,
+      start: Date(timeIntervalSinceReferenceDate: 600_000),
+      end: Date(timeIntervalSinceReferenceDate: 603_600),
+      capacity: nil,
+      participants: [
+        EventParticipant(
+          userID: base.catalog.currentUser.id,
+          status: .attending
+        )
+      ]
+    )
+    let snapshot = try AppDomainSnapshot(
+      catalog: base.catalog,
+      schedules: base.schedules,
+      participantBusyIntervals: base.participantBusyIntervals,
+      events: [event]
+    )
+    let codec = AppSnapshotV2Codec()
+
+    let first = try codec.encode(snapshot)
+    let second = try codec.encode(snapshot)
+    let root = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: first) as? [String: Any]
+    )
+    let events = try XCTUnwrap(root["events"] as? [[String: Any]])
+    let encodedEvent = try XCTUnwrap(events.first)
+
+    XCTAssertEqual(first, second)
+    XCTAssertNil(encodedEvent["location"])
+    XCTAssertNil(encodedEvent["capacity"])
+    XCTAssertEqual(codec.decode(first), .loaded(snapshot))
+  }
+
   func testStrictVersionUUIDAndDateWireScalarsRejectNonCanonicalForms()
     throws
   {
