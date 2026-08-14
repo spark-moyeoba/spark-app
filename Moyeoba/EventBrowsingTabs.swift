@@ -18,31 +18,19 @@ enum EventPresentation {
 
   static func statusText(_ status: AttendanceStatus?) -> String {
     switch status {
-    case .pending:
-      "응답 대기"
     case .attending:
-      "참석"
-    case .declined:
-      "불참"
-    case .maybe:
-      "미정"
+      "참여 중"
     case .waitlisted:
       "대기 중"
     case nil:
-      "참여 대상 아님"
+      "미참여"
     }
   }
 
   static func statusSymbolName(_ status: AttendanceStatus?) -> String {
     switch status {
-    case .pending:
-      "clock"
     case .attending:
       "checkmark.circle"
-    case .declined:
-      "xmark.circle"
-    case .maybe:
-      "questionmark.circle"
     case .waitlisted:
       "hourglass"
     case nil:
@@ -83,7 +71,10 @@ enum EventPresentation {
   }
 
   static func capacityText(for event: Event) -> String {
-    "참석 \(event.attendingCount)명, 제안 예약 \(event.activeOfferCount)명, 정원 \(event.capacity)명"
+    guard let capacity = event.capacity else {
+      return "참여 \(event.attendingCount)명 · 정원 없음"
+    }
+    return "참여 \(event.attendingCount)명, 제안 예약 \(event.activeOfferCount)명, 정원 \(capacity)명"
   }
 
   static func creatorName(
@@ -122,6 +113,9 @@ enum EventPresentation {
       "그룹 \(groupName(for: event, catalog: catalog))",
       "내 상태 \(attendanceText(for: event, currentUserID: currentUserID))",
     ]
+    if let location = event.location {
+      facts.insert("장소 \(location)", at: 1)
+    }
     if let waitlistState = waitlistStateText(
       for: event,
       participantID: currentUserID
@@ -554,6 +548,7 @@ struct EventsTabRoot: View {
   private let isSelected: Bool
   @State private var model: EventsTabModel
   @State private var creationPresentation: EventCreationPresentation?
+  @State private var activityCreationPresentation: ActivityCreationPresentation?
 
   init(environment: AppEnvironment, isSelected: Bool) {
     self.environment = environment
@@ -565,6 +560,7 @@ struct EventsTabRoot: View {
       )
     )
     _creationPresentation = State(initialValue: nil)
+    _activityCreationPresentation = State(initialValue: nil)
   }
 
   var body: some View {
@@ -576,13 +572,26 @@ struct EventsTabRoot: View {
         }
         .toolbar {
           ToolbarItem(placement: .primaryAction) {
-            Button {
-              presentCreation()
+            Menu {
+              Button {
+                presentActivityCreation()
+              } label: {
+                Label("활동 만들기", systemImage: "calendar.badge.plus")
+              }
+              .accessibilityIdentifier("events.add.activity")
+
+              Button {
+                presentScheduling()
+              } label: {
+                Label("일정 만들기", systemImage: "calendar.badge.clock")
+              }
+              .accessibilityIdentifier("events.add.scheduling")
             } label: {
-              Label("모임 만들기", systemImage: "plus")
+              Label("만들기", systemImage: "plus")
             }
             .disabled(
               creationPresentation != nil
+                || activityCreationPresentation != nil
                 || environment.catalog.groups.isEmpty
             )
             .accessibilityIdentifier("events.add")
@@ -596,6 +605,17 @@ struct EventsTabRoot: View {
         onCancel: { creationPresentation = nil },
         onCreated: { _ in
           creationPresentation = nil
+          Task { @MainActor [model] in await model.reload() }
+        }
+      )
+    }
+    .sheet(item: $activityCreationPresentation) { presentation in
+      ActivityCreationView(
+        model: presentation.model,
+        catalog: environment.catalog,
+        onCancel: { activityCreationPresentation = nil },
+        onCreated: { _ in
+          activityCreationPresentation = nil
           Task { @MainActor [model] in await model.reload() }
         }
       )
@@ -639,14 +659,21 @@ struct EventsTabRoot: View {
           Label("예정된 모임이 없어요", systemImage: "person.3")
             .accessibilityIdentifier("events.empty")
         } description: {
-          Text("새 모임을 만들어 함께할 시간을 찾아보세요.")
+          Text("시간이 정해졌다면 활동을 만들고, 아니라면 일정을 조율해 보세요.")
         } actions: {
-          Button("모임 만들기") {
-            presentCreation()
+          Button("활동 만들기") {
+            presentActivityCreation()
           }
           .buttonStyle(.borderedProminent)
           .disabled(environment.catalog.groups.isEmpty)
-          .accessibilityIdentifier("events.empty.create")
+          .accessibilityIdentifier("events.empty.activity")
+
+          Button("일정 만들기") {
+            presentScheduling()
+          }
+          .buttonStyle(.bordered)
+          .disabled(environment.catalog.groups.isEmpty)
+          .accessibilityIdentifier("events.empty.scheduling")
         }
       } else {
         ScrollView {
@@ -684,8 +711,9 @@ struct EventsTabRoot: View {
     }
   }
 
-  private func presentCreation() {
+  private func presentScheduling() {
     guard creationPresentation == nil,
+      activityCreationPresentation == nil,
       !environment.catalog.groups.isEmpty
     else {
       return
@@ -703,12 +731,39 @@ struct EventsTabRoot: View {
     )
     creationPresentation = EventCreationPresentation(model: creationModel)
   }
+
+  private func presentActivityCreation() {
+    guard creationPresentation == nil,
+      activityCreationPresentation == nil,
+      !environment.catalog.groups.isEmpty
+    else {
+      return
+    }
+    let creationModel = ActivityCreationModel(
+      draft: ActivityCreationModel.defaultDraft(
+        catalog: environment.catalog,
+        clock: environment.clock
+      ),
+      catalog: environment.catalog,
+      eventRepository: environment.eventRepository,
+      clock: environment.clock
+    )
+    activityCreationPresentation = ActivityCreationPresentation(
+      model: creationModel
+    )
+  }
 }
 
 @MainActor
 private struct EventCreationPresentation: Identifiable {
   let id = UUID()
   let model: EventCreationModel
+}
+
+@MainActor
+private struct ActivityCreationPresentation: Identifiable {
+  let id = UUID()
+  let model: ActivityCreationModel
 }
 
 @MainActor
@@ -813,7 +868,7 @@ struct EventCreationFlowView: View {
 
   private var progressText: String {
     if model.phase == .saving {
-      return model.isRescheduling ? "시간 변경 중" : "모임 저장 중"
+      return model.isRescheduling ? "시간 변경 중" : "일정 저장 중"
     }
     return "가능한 시간 계산 중"
   }
@@ -890,22 +945,24 @@ private struct EventCreationFormView: View {
                 .accessibilityAddTraits(.isHeader)
               ForEach(rescheduleParticipants) { user in
                 LabeledContent(user.displayName, value: "참가자")
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(user.displayName)
-                .accessibilityValue("참가자")
-                .accessibilityIdentifier(
-                  model.accessibilityID(
-                    "participants.\(user.id.uuidString.lowercased())"
+                  .accessibilityElement(children: .ignore)
+                  .accessibilityLabel(user.displayName)
+                  .accessibilityValue("참가자")
+                  .accessibilityIdentifier(
+                    model.accessibilityID(
+                      "participants.\(user.id.uuidString.lowercased())"
+                    )
                   )
-                )
               }
-              Text("시간을 다시 정할 때 참가자는 변경되지 않아요.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+              Text(
+                "현재 참여자만 조율 대상이며, 시간 변경 후에도 참여 상태는 바뀌지 않아요."
+              )
+              .font(.footnote)
+              .foregroundStyle(.secondary)
             }
           } else {
             VStack(alignment: .leading, spacing: 14) {
-              schedulingSectionTitle("모임 기본 정보", systemImage: "person.2")
+              schedulingSectionTitle("일정 기본 정보", systemImage: "person.2")
               TextField("모임 이름", text: $model.draft.title)
                 .textFieldStyle(.roundedBorder)
                 .focused($isTitleFocused)
@@ -1091,7 +1148,7 @@ private struct EventCreationFormView: View {
     }
     .background(Color(uiColor: .systemGroupedBackground))
     .scrollDismissesKeyboard(.interactively)
-    .navigationTitle(model.isRescheduling ? "시간 다시 정하기" : "모임 만들기")
+    .navigationTitle(model.isRescheduling ? "시간 다시 정하기" : "일정 만들기")
     .navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier(model.accessibilityID("form"))
     .safeAreaInset(edge: .bottom) {
@@ -1207,7 +1264,11 @@ private struct EventCreationFormView: View {
   private var advancedSettingsSummary: String {
     var details: [String] = []
     if !model.isRescheduling {
-      details.append("정원 \(model.draft.capacity)명")
+      if let capacity = model.draft.capacity {
+        details.append("정원 \(capacity)명")
+      } else {
+        details.append("정원 없음")
+      }
     }
     if !model.draft.avoidancePresets.isEmpty {
       details.append("피하고 싶은 시간 \(model.draft.avoidancePresets.count)개")
@@ -1278,7 +1339,7 @@ private struct EventCreationFormView: View {
     }
     var draft = model.draft
     draft.participantIDs = group.memberIDs
-    draft.capacity = max(1, group.memberIDs.count)
+    draft.capacity = nil
     model.draft = draft
   }
 
@@ -1360,15 +1421,22 @@ private struct EventCreationAdvancedSettingsView: View {
     Form {
       if !model.isRescheduling {
         Section {
-          Stepper(
-            onIncrement: { changeCapacity(by: 1) },
-            onDecrement: { changeCapacity(by: -1) }
-          ) {
-            LabeledContent("정원", value: "\(model.draft.capacity)명")
+          Toggle("정원 설정", isOn: capacityEnabledBinding)
+            .accessibilityIdentifier("event.creation.capacity.enabled")
+
+          if let capacity = model.draft.capacity {
+            Stepper(
+              onIncrement: { changeCapacity(by: 1) },
+              onDecrement: { changeCapacity(by: -1) }
+            ) {
+              LabeledContent("정원", value: "\(capacity)명")
+            }
+            .accessibilityIdentifier("event.creation.capacity")
           }
-          .accessibilityIdentifier("event.creation.capacity")
         } header: {
           Text("참여 정원")
+        } footer: {
+          Text("정원을 끄면 인원 제한 없이 참여할 수 있어요.")
         }
       }
 
@@ -1556,8 +1624,22 @@ private struct EventCreationAdvancedSettingsView: View {
 
   private func changeCapacity(by amount: Int) {
     var draft = model.draft
-    draft.capacity = max(1, draft.capacity + amount)
+    draft.capacity = max(1, (draft.capacity ?? 1) + amount)
     model.draft = draft
+  }
+
+  private var capacityEnabledBinding: Binding<Bool> {
+    Binding(
+      get: { model.draft.capacity != nil },
+      set: { isEnabled in
+        var draft = model.draft
+        draft.capacity =
+          isEnabled
+          ? max(1, draft.participantIDs.count)
+          : nil
+        model.draft = draft
+      }
+    )
   }
 
 }
@@ -2230,7 +2312,7 @@ private struct EventCreationRecommendationsView: View {
     .safeAreaInset(edge: .bottom) {
       VStack(spacing: 8) {
         if showsRescheduleResetNotice {
-          Text("시간을 변경하면 기존 참석 응답과 대기 상태가 초기화돼요.")
+          Text("시간을 변경해도 참여자는 유지되고 대기 명단은 비워져요.")
             .font(.footnote)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2291,7 +2373,7 @@ private struct EventCreationRecommendationsView: View {
     if model.isBaselineSelected {
       return "현재 일정 유지"
     }
-    return model.isRescheduling ? "이 시간으로 변경" : "이 시간으로 모임 만들기"
+    return model.isRescheduling ? "이 시간으로 변경" : "이 시간으로 일정 확정"
   }
 
   private var selectedOutsideTopCandidates: RankedCandidate? {
@@ -2950,7 +3032,7 @@ private enum EventCreationCopy {
   ) -> String {
     switch failure {
     case .input(let error):
-      inputMessage(error)
+      inputMessage(error, isRescheduling: isRescheduling)
     case .schedulingScope(let error):
       schedulingScopeMessage(error)
     case .scheduling(let error):
@@ -2971,7 +3053,8 @@ private enum EventCreationCopy {
   }
 
   private static func inputMessage(
-    _ error: EventCreationInputError
+    _ error: EventCreationInputError,
+    isRescheduling: Bool
   ) -> String {
     switch error {
     case .emptyTitle:
@@ -2981,7 +3064,9 @@ private enum EventCreationCopy {
     case .creatorNotInGroup:
       "현재 사용자가 속한 그룹을 선택해 주세요."
     case .noParticipants:
-      "참가자를 한 명 이상 선택해 주세요."
+      isRescheduling
+        ? "현재 참여자가 없어 시간을 다시 정할 수 없어요."
+        : "참가자를 한 명 이상 선택해 주세요."
     case .duplicateParticipant:
       "중복된 참가자가 있어요."
     case .participantNotInGroup:
@@ -3216,11 +3301,9 @@ private struct EventSummaryRow: View {
     switch event.participant(withID: currentUserID)?.status {
     case .attending:
       return .green
-    case .declined:
-      return .red
-    case .maybe, .waitlisted:
+    case .waitlisted:
       return .orange
-    case .pending, nil:
+    case nil:
       return .secondary
     }
   }

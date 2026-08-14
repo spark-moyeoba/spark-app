@@ -45,12 +45,16 @@ final class AppleCalendarIntegrationTests: XCTestCase {
       clippedTo: query
     )
 
-    XCTAssertEqual(busy.map(\.start), [
-      date(hour: 10), date(hour: 12), date(hour: 14), date(hour: 16),
-    ])
-    XCTAssertEqual(busy.map(\.end), [
-      date(hour: 11), date(hour: 13), date(hour: 15), date(hour: 17),
-    ])
+    XCTAssertEqual(
+      busy.map(\.start),
+      [
+        date(hour: 10), date(hour: 12), date(hour: 14), date(hour: 16),
+      ])
+    XCTAssertEqual(
+      busy.map(\.end),
+      [
+        date(hour: 11), date(hour: 13), date(hour: 15), date(hour: 17),
+      ])
   }
 
   func testProjectionClipsAllDayRecurringAndCrossMidnightInstancesWithoutBuffer()
@@ -94,9 +98,11 @@ final class AppleCalendarIntegrationTests: XCTestCase {
       clippedTo: query
     )
 
-    XCTAssertEqual(projected, [
-      try BusyInterval(start: query.start, end: date(hour: 10)),
-    ])
+    XCTAssertEqual(
+      projected,
+      [
+        try BusyInterval(start: query.start, end: date(hour: 10))
+      ])
   }
 
   func testProjectionDoesNotApplyEngineBufferAgain() throws {
@@ -118,12 +124,14 @@ final class AppleCalendarIntegrationTests: XCTestCase {
       clippedTo: query
     )
 
-    XCTAssertEqual(busy, [
-      try BusyInterval(
-        start: date(hour: 8, minute: 45),
-        end: date(hour: 9)
-      ),
-    ])
+    XCTAssertEqual(
+      busy,
+      [
+        try BusyInterval(
+          start: date(hour: 8, minute: 45),
+          end: date(hour: 9)
+        )
+      ])
     XCTAssertEqual(
       Set(Mirror(reflecting: calendarEvent).children.compactMap(\.label)),
       ["availability", "end", "isCancelled", "start"]
@@ -149,7 +157,7 @@ final class AppleCalendarIntegrationTests: XCTestCase {
             try BusyInterval(
               start: date(hour: 10),
               end: date(hour: 11)
-            ),
+            )
           ]
         ),
       ]
@@ -207,7 +215,8 @@ final class AppleCalendarIntegrationTests: XCTestCase {
         currentUserID: currentUserID
       ),
       eventRepository: try InMemoryEventRepository(
-        currentUserID: currentUserID
+        currentUserID: currentUserID,
+        groups: DemoCatalog.standard.groups
       ),
       appleCalendarBusyProvider: provider,
       clock: .fixed(date(hour: 8))
@@ -282,14 +291,18 @@ final class AppleCalendarIntegrationTests: XCTestCase {
     )
     XCTAssertEqual(model.draft, originalDraft)
     XCTAssertEqual(provider.fetchCallCount, 1)
-    XCTAssertEqual(provider.queryCalls, [[
-      try XCTUnwrap(
-        AppleCalendarQueryRange(
-          start: date(hour: 8, minute: 30),
-          end: date(hour: 12, minute: 30)
-        )
-      ),
-    ]])
+    XCTAssertEqual(
+      provider.queryCalls,
+      [
+        [
+          try XCTUnwrap(
+            AppleCalendarQueryRange(
+              start: date(hour: 8, minute: 30),
+              end: date(hour: 12, minute: 30)
+            )
+          )
+        ]
+      ])
 
     await model.continueWithoutAppleCalendarAfterFetchFailure()
 
@@ -409,8 +422,8 @@ final class AppleCalendarIntegrationTests: XCTestCase {
       status: .fullAccess,
       fetchResults: [
         .success([
-          try BusyInterval(start: date(hour: 9), end: date(hour: 10)),
-        ]),
+          try BusyInterval(start: date(hour: 9), end: date(hour: 10))
+        ])
       ]
     )
     let model = try makeModel(provider: provider)
@@ -420,9 +433,10 @@ final class AppleCalendarIntegrationTests: XCTestCase {
 
     XCTAssertEqual(model.phase, .recommendations)
     XCTAssertFalse(model.allCandidates.isEmpty)
-    XCTAssertTrue(model.allCandidates.allSatisfy {
-      $0.candidate.interval.start >= date(hour: 10, minute: 30)
-    })
+    XCTAssertTrue(
+      model.allCandidates.allSatisfy {
+        $0.candidate.interval.start >= date(hour: 10, minute: 30)
+      })
   }
 
   @MainActor
@@ -437,8 +451,8 @@ final class AppleCalendarIntegrationTests: XCTestCase {
           try BusyInterval(
             start: date(hour: 8, minute: 30),
             end: date(hour: 12, minute: 30)
-          ),
-        ]),
+          )
+        ])
       ]
     )
     let model = try makeModel(provider: provider, rescheduling: event)
@@ -448,9 +462,10 @@ final class AppleCalendarIntegrationTests: XCTestCase {
 
     XCTAssertEqual(model.phase, .noCandidates([.requiredParticipantUnavailable]))
     XCTAssertEqual(model.baselineEvent, event)
-    XCTAssertFalse(model.timelineEvaluations.contains(where: {
-      $0.interval.start == event.start && $0.interval.end == event.end
-    }))
+    XCTAssertFalse(
+      model.timelineEvaluations.contains(where: {
+        $0.interval.start == event.start && $0.interval.end == event.end
+      }))
 
     model.selectBaseline()
     XCTAssertEqual(model.keepBaseline(), event)
@@ -509,6 +524,7 @@ final class AppleCalendarIntegrationTests: XCTestCase {
     } else {
       eventRepository = try InMemoryEventRepository(
         currentUserID: currentUserID,
+        groups: catalog.groups,
         events: event.map { [$0] } ?? [],
         clock: .fixed(date(hour: 8))
       )
@@ -563,9 +579,9 @@ final class AppleCalendarIntegrationTests: XCTestCase {
               id: uuid(901),
               start: date(hour: 9),
               end: date(hour: 12)
-            ),
+            )
           ]
-        ),
+        )
       ],
       availabilityOverrides: []
     )
@@ -583,10 +599,7 @@ final class AppleCalendarIntegrationTests: XCTestCase {
       end: date(hour: 10),
       capacity: group.memberIDs.count,
       participants: group.memberIDs.map {
-        EventParticipant(
-          userID: $0,
-          status: $0 == catalog.currentUser.id ? .attending : .pending
-        )
+        EventParticipant(userID: $0, status: .attending)
       },
       waitlist: []
     )
@@ -799,11 +812,17 @@ private final class SuspendedCalendarSaveEventRepository: EventRepository {
     throw AppleCalendarTestError.fetchFailed
   }
 
-  func respond(
-    to eventID: UUID,
-    with response: AttendanceResponse,
+  func join(
+    eventID: UUID,
     actingUserID: UUID
-  ) async throws -> AttendanceChangeResult {
+  ) async throws -> EventJoinResult {
+    throw AppleCalendarTestError.fetchFailed
+  }
+
+  func leave(
+    eventID: UUID,
+    actingUserID: UUID
+  ) async throws -> Event {
     throw AppleCalendarTestError.fetchFailed
   }
 

@@ -10,7 +10,7 @@
 
 이 계획은 구체적인 Swift 파일 수나 type 배치를 고정하지 않습니다. 명세에 나열된 type 목록을 파일 목록으로 해석하지 않으며, 필요한 abstraction은 실제 사용처가 생기는 묶음에서 도입합니다.
 
-> 개정 이력: 2026-08-13 초판 작성 후 같은 날 팀 리뷰를 반영해 개정. 주요 변경 — 묶음 A~F를 A~E로 재편(policy 정렬을 활동 생성보다 앞으로), reschedule policy 계약 모순 해소, SchedulingSession durable 입력 확장, `join/leave` 명령 전환, `GroupMemberRole` 명명, V1 처리 단순화. 같은 날 2차 리뷰 반영 — 세션 재개가 `latestCandidateEnd`를 자동 연장하지 않는 계약(D), 정원이 찬 활동에서 미참여 구성원의 waitlist 진입 계약(C).
+> 개정 이력: 2026-08-13 초판 작성 후 같은 날 팀 리뷰를 반영해 개정. 주요 변경 — 묶음 A~F를 A~E로 재편(policy 정렬을 활동 생성보다 앞으로), reschedule policy 계약 모순 해소, SchedulingSession durable 입력 확장, `join/leave` 명령 전환, `GroupMemberRole` 명명, V1 처리 단순화. 같은 날 2차 리뷰 반영 — 세션 재개가 `latestCandidateEnd`를 자동 연장하지 않는 계약(D), 정원이 찬 활동에서 미참여 구성원의 waitlist 진입 계약(C). C 시작 전 합의로 participation status는 `attending`/`waitlisted`만 유지하고 `pending`/`maybe`/`declined`를 제거하며, 향후 RSVP·초대 응답은 별도 개념으로 검토하기로 확정.
 
 ## 배경: 설계-구현 정렬 진단 (2026-08-13)
 
@@ -249,7 +249,8 @@ Acceptance/verification:
 - repository 명령 전환: `respond(with: AttendanceResponse)`를 `join(eventID:)` / `leave(eventID:)`로 대체. repository가 acting user의 그룹 membership을 검증할 수 있도록 경계에 group context를 제공 (두 생성 지점 모두 catalog가 스코프에 있어 주입 확장으로 충분). `AttendanceResponse`는 사용처가 소멸하므로 제거
 - 활동 상세 primary action을 `[참여하기] / [참여 취소]` 단일 토글로 교체 (참석/미정/불참 3버튼 제거). UI 계층의 participant 선행 guard(`EventDetailModel`)도 그룹 멤버 기준으로 전환
 - `AttendanceStatus` 축소: `attending`과 `waitlisted`만 유지. `pending`/`maybe`/`declined`는 생성 경로가 사라지므로 domain에서 제거 (V2 수정). 미참여는 participants 부재로 표현, 참여 취소는 participants 제거로 정규화
-- 시간 변경(reschedule) 시 participants 처리: 참여자 유지, waitlist/offer 정리는 기존 규칙 승계. "전원 pending 리셋" 재투표 규칙과 pending 대상 reminder는 pending 제거와 함께 삭제
+- 향후 RSVP나 초대 응답 상태가 필요해져도 participation status에 다시 섞지 않고 별도 domain 개념으로 검토
+- 시간 변경(reschedule) 시 participants 처리: 현재 `.attending` 참여자만 조율 대상으로 삼고 그대로 유지하며, waitlist/offer 정리는 기존 규칙 승계. `creatorID`는 활동 소유권·관리 권한만 나타내므로 참여를 취소한 소유자를 조율 대상이나 participation에 암묵적으로 다시 추가하지 않음. "전원 pending 리셋" 재투표 규칙과 pending 대상 reminder는 pending 제거와 함께 삭제
 - 참가자 명단 표시: 활동 상세에 `참여 N명` + displayName 목록 (기존 catalog lookup 재사용)
 - capacity optional화: `capacity: Int?` (nil=무제한)가 기본. 정원을 명시적으로 설정한 활동에서만 capacity·waitlist·offer UI와 규칙이 동작 (waitlist 서브시스템은 폐기하지 않고 조건화)
 - 정원이 찬 활동에서 미참여 그룹 구성원의 `join`은 기존 `respond`와 동일하게 throw 없이 `capacityFull` 결과를 반환하고, 이어지는 대기 신청은 해당 구성원을 `.waitlisted` participant로 추가하면서 `WaitlistEntry` 생성을 동일 transaction에서 수행. 현재 `joinWaitlist`의 "이미 participant인 사용자만 허용" 전제(`currentUserNotParticipant` 거부)를 그룹 멤버 기준으로 확장하되, waitlist invariant(`.waitlisted` ↔ active entry 하나, `requestedAt` 순서, capacity 예약 회계)는 그대로 유지
@@ -338,12 +339,14 @@ Schema V2에 최종 반영되어야 하는 durable 의미와 소유 묶음:
 - 세션 durable 범위: 계산 파생 값을 제외한 사용자 입력 전체
 - 확정 Event에 policy 비보존, 재조율은 새 세션 + policy 재선택
 - 참여 명령은 `respond` 변형이 아니라 `join/leave` 신설
+- C participation status는 `attending`/`waitlisted`만 유지. `pending`/`maybe`/`declined`는 제거하고 미참여·참여 취소는 participant record 부재로 표현
+- 향후 RSVP·초대 응답 상태는 participation status와 분리된 별도 개념으로 검토
 
-묶음 시작 전 합의가 남은 항목 (권장안 포함):
+묶음 시작 전 합의 상태:
 
-1. **organizer 권한 범위** (A): 권장 — P0.3에서는 role을 policy 계산에만 사용하고 조작 권한은 현행 creator 기준 유지
-2. **`maybe`(미정) 표현력 제거 수용 여부** (C): 권장 — 제거. 참여하기/취소 이분법이 설계 §13의 최종 이미지이며, 미정 상태는 open join 모델에서 존재 이유가 약함. 단 기능 축소임을 인지하고 결정
-3. **C 묶음 분리 여부** (C): 구현 중 독립 review 가치가 확인될 때만 활동 생성/참여 모델로 분리
+1. **organizer 권한 범위** (A, 합의 완료): P0.3에서는 role을 policy 계산에만 사용하고 조작 권한은 현행 creator 기준 유지
+2. **`maybe`(미정) 표현력 제거 수용 여부** (C, 합의 완료): 제거. `AttendanceStatus`에는 `attending`/`waitlisted`만 남기고 미참여·취소는 participant record 부재로 표현
+3. **C 묶음 분리 여부** (C, 운영 기준): 구현 중 독립 review 가치가 확인될 때만 활동 생성/참여 모델로 분리
 
 ## 검증 기준
 

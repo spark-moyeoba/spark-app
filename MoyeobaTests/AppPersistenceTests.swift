@@ -39,6 +39,8 @@ final class AppPersistenceTests: XCTestCase {
 
     let originalEvent = try XCTUnwrap(snapshot.events.first)
     let decodedEvent = try XCTUnwrap(decoded.events.first)
+    XCTAssertEqual(decodedEvent.location, "회의실 3")
+    XCTAssertEqual(decodedEvent.capacity, 2)
     assertSameBits(originalEvent.start, decodedEvent.start)
     assertSameBits(originalEvent.end, decodedEvent.end)
     XCTAssertEqual(
@@ -69,6 +71,49 @@ final class AppPersistenceTests: XCTestCase {
     XCTAssertFalse(payload.contains("requiredParticipantIDs"))
     XCTAssertFalse(payload.contains("minimumParticipants"))
     XCTAssertFalse(payload.localizedCaseInsensitiveContains("calendar"))
+  }
+
+  func testV2UnlimitedEventOmitsNilLocationAndCapacityCanonically()
+    throws
+  {
+    let base = try minimalSnapshot()
+    let group = try XCTUnwrap(base.catalog.groups.first)
+    let event = try Event(
+      id: uuid("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3"),
+      groupID: group.id,
+      creatorID: base.catalog.currentUser.id,
+      title: "정원과 장소가 없는 활동",
+      location: nil,
+      start: Date(timeIntervalSinceReferenceDate: 600_000),
+      end: Date(timeIntervalSinceReferenceDate: 603_600),
+      capacity: nil,
+      participants: [
+        EventParticipant(
+          userID: base.catalog.currentUser.id,
+          status: .attending
+        )
+      ]
+    )
+    let snapshot = try AppDomainSnapshot(
+      catalog: base.catalog,
+      schedules: base.schedules,
+      participantBusyIntervals: base.participantBusyIntervals,
+      events: [event]
+    )
+    let codec = AppSnapshotV2Codec()
+
+    let first = try codec.encode(snapshot)
+    let second = try codec.encode(snapshot)
+    let root = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: first) as? [String: Any]
+    )
+    let events = try XCTUnwrap(root["events"] as? [[String: Any]])
+    let encodedEvent = try XCTUnwrap(events.first)
+
+    XCTAssertEqual(first, second)
+    XCTAssertNil(encodedEvent["location"])
+    XCTAssertNil(encodedEvent["capacity"])
+    XCTAssertEqual(codec.decode(first), .loaded(snapshot))
   }
 
   func testStrictVersionUUIDAndDateWireScalarsRejectNonCanonicalForms()
@@ -182,7 +227,7 @@ final class AppPersistenceTests: XCTestCase {
     )
   }
 
-  func testCancelledEventWithWaitlistAndUnknownEnumAreClassified()
+  func testCancelledEventAndRemovedParticipationStatusesAreClassified()
     throws
   {
     let codec = AppSnapshotV2Codec()
@@ -199,14 +244,17 @@ final class AppPersistenceTests: XCTestCase {
       .corrupt(.domainInvalid)
     )
 
-    let unknownAttendance = canonical.replacingOccurrences(
-      of: "\"status\":\"attending\"",
-      with: "\"status\":\"unknown\""
-    )
-    XCTAssertEqual(
-      codec.decode(Data(unknownAttendance.utf8)),
-      .corrupt(.malformedRecord)
-    )
+    for removedStatus in ["pending", "maybe", "declined", "unknown"] {
+      let invalidAttendance = canonical.replacingOccurrences(
+        of: "\"status\":\"attending\"",
+        with: "\"status\":\"\(removedStatus)\""
+      )
+      XCTAssertEqual(
+        codec.decode(Data(invalidAttendance.utf8)),
+        .corrupt(.malformedRecord),
+        "\(removedStatus) must not decode as a participation status"
+      )
+    }
   }
 
   func testIncompleteOfferIsClassified() throws {
@@ -529,6 +577,7 @@ final class AppPersistenceTests: XCTestCase {
       for: eventBefore.id,
       with: EventDetailsUpdateInput(
         title: "수정된 행사",
+        location: eventBefore.location,
         capacity: eventBefore.capacity
       ),
       actingUserID: initial.catalog.currentUser.id
@@ -541,6 +590,48 @@ final class AppPersistenceTests: XCTestCase {
     )
     XCTAssertEqual(persistence.replacedSnapshots.count, 2)
     XCTAssertEqual(store.revision, 2)
+  }
+
+  @MainActor
+  func testPersistentJoinAndLeaveEachCommitExactlyOneRootTransaction()
+    async throws
+  {
+    let initial = try snapshot(for: DemoScenarios.standard)
+    let persistence = RecordingSnapshotPersistence(outcome: .loaded(initial))
+    let store = LocalAppStore(snapshot: initial, persistence: persistence)
+    let repository = PersistentEventRepository(
+      store: store,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
+    let event = try XCTUnwrap(initial.events.first)
+    let currentUserID = initial.catalog.currentUser.id
+
+    let left = try await repository.leave(
+      eventID: event.id,
+      actingUserID: currentUserID
+    )
+    XCTAssertNil(left.participant(withID: currentUserID))
+    XCTAssertEqual(store.revision, 1)
+    XCTAssertEqual(persistence.replacedSnapshots.count, 1)
+
+    let joined = try await repository.join(
+      eventID: event.id,
+      actingUserID: currentUserID
+    )
+    XCTAssertEqual(joined.event.participant(withID: currentUserID)?.status, .attending)
+    XCTAssertEqual(store.revision, 2)
+    XCTAssertEqual(persistence.replacedSnapshots.count, 2)
+
+    await XCTAssertThrowsErrorAsync(
+      try await repository.leave(
+        eventID: event.id,
+        actingUserID: initial.catalog.users[1].id
+      )
+    ) {
+      XCTAssertEqual($0 as? EventRepositoryError, .permissionDenied)
+    }
+    XCTAssertEqual(store.revision, 2)
+    XCTAssertEqual(persistence.replacedSnapshots.count, 2)
   }
 
   @MainActor
@@ -730,6 +821,7 @@ final class AppPersistenceTests: XCTestCase {
       groupID: group.id,
       creatorID: currentUser.id,
       title: "지속성 행사",
+      location: "회의실 3",
       start: Date(timeIntervalSinceReferenceDate: 423_456.222_222_222_25),
       end: Date(timeIntervalSinceReferenceDate: 427_056.333_333_333_31),
       capacity: 2,

@@ -86,22 +86,19 @@ final class DomainAndRuntimeTests: XCTestCase {
     let start = MoyeobaTime.testReferenceDate
     let end = start.addingTimeInterval(60 * 60)
 
-    XCTAssertThrowsError(
-      try Event(
-        id: UUID(),
-        groupID: UUID(),
-        creatorID: creatorID,
-        title: "Event",
-        start: start,
-        end: end,
-        capacity: 2,
-        participants: [
-          EventParticipant(userID: otherID, status: .pending),
-        ],
-      )
-    ) {
-      XCTAssertEqual($0 as? DomainValidationError, .creatorNotParticipant)
-    }
+    let creatorAbsentEvent = try Event(
+      id: UUID(),
+      groupID: UUID(),
+      creatorID: creatorID,
+      title: "Event",
+      start: start,
+      end: end,
+      capacity: 2,
+      participants: [
+        EventParticipant(userID: otherID, status: .attending)
+      ]
+    )
+    XCTAssertNil(creatorAbsentEvent.participant(withID: creatorID))
 
     XCTAssertThrowsError(
       try Event(
@@ -136,13 +133,13 @@ final class DomainAndRuntimeTests: XCTestCase {
         capacity: 2,
         participants: [
           EventParticipant(userID: creatorID, status: .attending),
-          EventParticipant(userID: otherID, status: .pending),
+          EventParticipant(userID: otherID, status: .attending),
         ],
         waitlist: [
           WaitlistEntry(
             participantID: missingParticipantID,
             requestedAt: start
-          ),
+          )
         ]
       )
     ) {
@@ -188,10 +185,10 @@ final class DomainAndRuntimeTests: XCTestCase {
         capacity: 2,
         participants: [
           EventParticipant(userID: creatorID, status: .attending),
-          EventParticipant(userID: otherID, status: .pending),
+          EventParticipant(userID: otherID, status: .attending),
         ],
         waitlist: [
-          WaitlistEntry(participantID: otherID, requestedAt: start),
+          WaitlistEntry(participantID: otherID, requestedAt: start)
         ]
       )
     ) {
@@ -321,14 +318,13 @@ final class DomainAndRuntimeTests: XCTestCase {
     }
   }
 
-  func testEventAcceptsParticipantsWithoutSchedulingPolicyState() throws {
+  func testEventAllowsCreatorAbsenceAndUnlimitedCapacity() throws {
     let creatorID = UUID()
     let otherID = UUID()
     let start = MoyeobaTime.testReferenceDate
     let end = start.addingTimeInterval(60 * 60)
     let participants = [
-      EventParticipant(userID: creatorID, status: .attending),
-      EventParticipant(userID: otherID, status: .pending),
+      EventParticipant(userID: otherID, status: .attending)
     ]
 
     let event = try Event(
@@ -336,14 +332,17 @@ final class DomainAndRuntimeTests: XCTestCase {
       groupID: UUID(),
       creatorID: creatorID,
       title: "Event",
+      location: "   ",
       start: start,
       end: end,
-      capacity: 1,
+      capacity: nil,
       participants: participants
     )
 
-    XCTAssertEqual(event.participants.map(\.userID), [creatorID, otherID])
-    XCTAssertEqual(event.capacity, 1)
+    XCTAssertEqual(event.participants.map(\.userID), [otherID])
+    XCTAssertNil(event.participant(withID: creatorID))
+    XCTAssertNil(event.capacity)
+    XCTAssertNil(event.location)
   }
 
   func testCancelledEventRejectsWaitlistState() {
@@ -367,7 +366,7 @@ final class DomainAndRuntimeTests: XCTestCase {
           EventParticipant(userID: otherID, status: .waitlisted),
         ],
         waitlist: [
-          WaitlistEntry(participantID: otherID, requestedAt: start),
+          WaitlistEntry(participantID: otherID, requestedAt: start)
         ]
       )
     ) {
@@ -469,7 +468,7 @@ final class DomainAndRuntimeTests: XCTestCase {
         WaitlistEntry(
           participantID: DemoCatalog.standard.currentUser.id,
           requestedAt: MoyeobaTime.testReferenceDate.addingTimeInterval(-3_600)
-        ),
+        )
       ]
     )
     XCTAssertEqual(

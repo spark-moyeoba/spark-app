@@ -110,6 +110,23 @@ P0.3 B는 P0.1의 validation-only `minimumParticipants`와 P0.2의 durable `requ
 - 조율 대상은 포함/제외만 선택합니다. `minimumParticipants`와 사람별 required 지정, 관련 domain/repository invariant와 사용자 문구는 제거합니다.
 - SchedulingEngine의 required-set API와 내부 오류 vocabulary는 P0.3에서 바꾸지 않습니다. app adapter와 표시 계층이 policy 의미로 컴파일·번역합니다.
 
+### P0.3 C — 활동 생성과 participation 모델
+
+P0.3 C는 P0.1/P0.2의 닫힌 초대-응답 attendance 모델과 이 문서 §9–10의 기존 Event 생성·attendance 결정을 다음과 같이 대체합니다.
+
+- 시간과 장소가 이미 정해진 `활동 만들기`는 SchedulingEngine을 거치지 않고 제목·그룹·시작·종료·선택 장소로 완성 Event를 한 번 생성합니다. 시간 미정 `일정 만들기`만 기존 추천 flow를 사용합니다.
+- `Event.participants`는 초대 대상 전체가 아니라 실제 participation record의 집합입니다. 생성 직후에는 creator의 `.attending` record 하나만 존재합니다.
+- `AttendanceStatus`에는 `.attending`과 `.waitlisted`만 존재합니다. `pending`, `maybe`, `declined`는 domain과 V2 wire mapping에서 제거합니다.
+- 그룹 구성원의 미참여와 참여 취소는 별도 status가 아니라 participant record의 부재로 표현합니다. `join`은 `.attending` record를 추가하고 `leave`는 record를 제거합니다.
+- `join`/`leave`와 waitlist 명령은 acting user의 Event 그룹 membership을 검증하며, 그룹 밖 사용자는 typed error로 거부합니다.
+- `capacity`는 선택값이며 `nil`은 무제한입니다. 제한 정원 활동에서만 waitlist와 offer가 존재할 수 있습니다. 정원 제한을 제거하면 기존 waitlist record는 `.attending`으로 승격하고 queue/offer를 비웁니다.
+- 정원이 찬 활동의 `join`은 상태를 바꾸지 않고 typed `capacityFull` 결과를 반환합니다. 이후 대기 신청은 미참여 그룹 구성원의 `.waitlisted` record와 `WaitlistEntry`를 하나의 root transaction으로 추가합니다.
+- 시간 변경의 조율 대상은 현재 `.attending` 참여자뿐입니다. `creatorID`는 활동 소유권과 관리 권한만 나타내며, 참여를 취소한 소유자를 조율 대상이나 participation에 암묵적으로 다시 추가하지 않습니다. 시간 변경은 기존 `.attending` 참여자를 유지하고 waitlist/offer만 비웁니다. `pending` 재투표와 미응답 reminder 흐름은 제거합니다.
+- `Event.location`은 선택 문자열이며 공백값은 `nil`로 정규화하고 생성 후 수정할 수 있습니다.
+- 향후 RSVP나 초대 응답 상태가 필요해지면 participation status에 다시 결합하지 않고 별도 domain 개념으로 검토합니다.
+
+P0.3은 아직 배포 전이므로 이 변경은 `schemaVersion: 2`를 유지한 채 DTO와 golden fixture를 함께 갱신합니다. V2에 남아 있는 `pending`/`maybe`/`declined` 값은 migration하지 않고 malformed record로 거부합니다.
+
 ### P1
 
 - Onboarding과 실제 학교 이메일 인증
@@ -356,13 +373,15 @@ Feature-local 입력 draft
 
 ## 10. Attendance, Capacity와 Waitlist
 
+> 최신 participation 계약은 위 “P0.3 C — 활동 생성과 participation 모델”이 이 절의 P0.1 규칙을 대체합니다.
+
 ### Capacity와 attendance
 
-- `attending`만 정원 차지
-- 자리가 있을 때만 attending 전환
+- `.attending` record와 active offer만 좌석을 예약
+- `capacity == nil`이면 정원 제한과 waitlist가 없음
 - 정원 마감 시 `capacityFull` 결과와 대기 CTA
-- Attending 사용자가 불참을 선택하면 declined
-- 참가자는 자신의 attendance와 waitlist만 변경
+- 미참여와 참여 취소는 participant record 부재로 표현
+- 그룹 구성원은 자신의 participation과 waitlist만 변경
 
 ### Waitlist invariant
 
@@ -370,7 +389,7 @@ Feature-local 입력 draft
 - `.waitlisted`이면 해당 Event/participant의 WaitlistEntry가 정확히 하나 존재
 - WaitlistEntry가 있으면 status가 `.waitlisted`
 - 대기 신청은 status와 entry를 하나의 repository mutation에서 함께 변경
-- 대기 취소는 entry를 제거하고 status를 `.pending`으로 함께 변경
+- 대기 취소는 entry와 `.waitlisted` participant record를 함께 제거
 - 부분 상태와 중복 WaitlistEntry 금지
 - 대기 신청·취소가 실패하면 mutation 전 repository state를 그대로 유지
 - Waitlisted 상태에서 attendance를 직접 변경할 수 없음
@@ -378,7 +397,8 @@ Feature-local 입력 draft
 허용 흐름은 다음과 같습니다.
 
 ```text
-waitlisted → 대기 취소 → pending → attendance 응답
+record 부재 → join → attending → leave → record 부재
+record 부재 → capacityFull → waitlisted → 대기 취소 → record 부재
 ```
 
 운영자 승인, 순차 초대, 응답 만료와 자동 승급은 P0.2입니다.
@@ -386,8 +406,7 @@ waitlisted → 대기 취소 → pending → attendance 응답
 ### 권한 의미
 
 - Creator만 완성 Event를 생성
-- Creator만 reminder flow 사용
-- 참가자는 자신의 attendance와 waitlist만 변경
+- 그룹 구성원은 자신의 participation과 waitlist만 변경
 
 이는 P0.1의 실제 local product rule이지만 보안 경계는 아닙니다. 실제 권한 검증은 P1 backend에서 수행합니다.
 
@@ -512,6 +531,8 @@ Buffer 충족은 모든 유효 후보의 공통 전제이므로 기본 추천 �
 가능한 시간을 줄이는 기능이 아니라 동일한 feasible candidate 중 사용자가 더 적합한 시간을 선택하도록 돕는 설명 가능한 reranking을 제공합니다.
 
 ## 12. Reminder
+
+> P0.3 C에서 `pending`과 초대-응답 attendance 모델을 제거하면서 이 reminder flow도 삭제했습니다. 아래 내용은 P0.1 당시 결정의 이력이며 현재 계약이 아닙니다. 향후 RSVP·초대 응답이 필요하면 participation과 분리된 별도 개념으로 다시 설계합니다.
 
 ### 결정
 
