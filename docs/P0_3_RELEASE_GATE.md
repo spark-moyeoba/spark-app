@@ -118,7 +118,7 @@ element.label=모임, 남은 세션 취소 button=0
 
 보강 후 local 재검증: `swift-format lint --strict` 통과, CI YAML parse 통과, 최종 통합 UI suite 20/20 통과(0 skipped, 839.3초).
 
-### 진단 보강 이후 재실행 — 원인 확정 (2026-08-20)
+### 진단 보강 이후 재실행 — 첫 실패 원인 확정 (2026-08-20)
 
 CI를 quick gate와 수동 Xcode Gate로 분리한 뒤(`637f3e1`), `main`에서 Xcode Gate를 `level=full`로 실행했습니다: [workflow run #32375764319](https://github.com/spark-moyeoba/spark-app/actions/runs/32375764319). `full`은 `-testPlan Moyeoba ... clean test`로 unit과 UI를 함께 실행합니다.
 
@@ -139,7 +139,7 @@ element.isHittable=false, element.label=[일정 조율 중] 후보 없는 UI 모
 
 업로드된 result bundle의 실패 시점 screenshot은 그룹 상세가 아니라 **일정 만들기 sheet**를 보여줍니다. 즉 `세션 취소` 탭이 취소 button이 아니라 그 위의 세션 row에 들어가 form이 다시 열렸고, 세션은 취소되지 않았습니다. `alert 없음`·`isHittable=false`·`남은 취소 button=1`이 모두 이 설명과 일치합니다.
 
-원인은 production 결함이 아니라 test의 준비 상태 판정입니다. 같은 test의 첫 form 취소는 sheet가 사라졌는지 확인한 뒤 진행합니다.
+첫 실패의 원인은 production 결함이 아니라 test의 준비 상태 판정입니다. 같은 test의 첫 form 취소는 sheet가 사라졌는지 확인한 뒤 진행합니다.
 
 ```swift
 tap(app.buttons["event.creation.cancel"], in: app)
@@ -159,6 +159,22 @@ row는 sheet 뒤에서도 `exists == true`이므로 이 대기는 준비 완료 
 두 번째 실패(`assertLabel("그룹", for: schedulingPicker)`)도 같은 계열입니다. 활동 만들기 sheet를 닫자마자 대기 없이 일정 만들기를 여는 자리이며, 첫 form 취소와 달리 sheet 해제 확인이 없습니다. 다만 이 test에는 상태 진단이 없어 원인을 확정하지는 못했습니다.
 
 수정은 두 자리 모두 sheet 해제를 명시적으로 기다리도록 맞추고, `assertLabel`·`assertValue`가 실패할 때 실제 label·value를 message에 남기도록 했습니다. 후자는 두 번째 실패가 재발할 경우 추정을 확정으로 바꾸기 위한 것입니다. Local에서 두 test 모두 통과했지만, 이 결함은 지금까지 local에서 재현된 적이 없으므로 local 통과는 수정의 증거가 아닙니다. 실제 확인은 원격 gate에서만 가능합니다.
+
+### Local stress A/B — 불확정 (2026-08-21)
+
+GitHub Actions quota 소진으로 원격 gate를 실행할 수 없어, runner 지연을 CPU 부하로 대신해 수정 전후를 비교하려 했습니다. 이 실험은 **수정 전 코드에서 같은 실패가 재현되어야만** 검증력이 생깁니다.
+
+- 수정 전: `637f3e1`을 별도 worktree·derivedData로 준비
+- 부하: `yes` 7개(논리 코어 8 − 1), 메모리·디스크 부하 없음
+- 실행: `testEventCreationNoCandidatesPreservesDraftAndCancels` 10회, `-run-tests-until-failure`
+
+결과는 **10/10 통과**이며 재현되지 않았습니다. Iteration당 60.5–65.0초로, 부하 없을 때의 약 54초 대비 약 15% 느려지는 데 그쳤습니다.
+
+따라서 수정 후 실행은 하지 않았습니다. 수정 전이 재현되지 않은 조건에서는 수정 후 통과가 새로운 증거가 되지 못하고, 증거처럼 보이는 기록만 남기 때문입니다. 이 실험은 불확정으로 종료합니다.
+
+CPU 부하는 runner 지연의 거친 대리 변수일 뿐입니다. 원격 runner는 CPU 속도 외에 가상화된 simulator, 느린 I/O와 animation 처리에서도 달라, 15% 지연으로는 sheet 해제 경합 구간에 도달하지 못한 것으로 보입니다. 수정의 실제 검증은 여전히 Actions 복구 후 Xcode Gate에서만 가능합니다.
+
+이 결과는 수정 방향을 반증하지도 않습니다. 첫 실패의 원인은 원격 screenshot과 상태 진단으로 이미 확정되어 있고, 이번 실험이 실패한 것은 그 조건을 local에서 만들어내지 못했다는 의미입니다.
 
 ## PR synthetic full의 actual-main 승계 계약
 
