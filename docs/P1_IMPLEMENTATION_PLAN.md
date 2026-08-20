@@ -13,7 +13,7 @@
 
 이 계획은 구체적인 Swift 파일 수나 type 배치를 고정하지 않습니다. 필요한 abstraction은 실제 사용처가 생기는 묶음에서 도입합니다.
 
-> 개정 이력: 2026-08-20 초안 작성. 코드베이스 전수 감사(domain·persistence·repository·composition·scheduling·Calendar·UI/CI), 세 가지 순서 대안(backend-first / local-value-first / thin-vertical-slice) 비교, 계약 정합성·완결성 검증 2회와 팀 리뷰 2회를 반영해 작성. 같은 날 CI 2-workflow 개편(PR Quick Gate / Xcode Gate)과 `637f3e1` 대상 Xcode Gate `full` 결과를 검증·선행 조건 문구에 반영.
+> 개정 이력: 2026-08-20 초안 작성. 코드베이스 전수 감사(domain·persistence·repository·composition·scheduling·Calendar·UI/CI), 세 가지 순서 대안(backend-first / local-value-first / thin-vertical-slice) 비교, 계약 정합성·완결성 검증 2회와 팀 리뷰 2회를 반영해 작성. 같은 날 CI 2-workflow 개편(PR Quick Gate / Xcode Gate)과 `637f3e1` 대상 Xcode Gate `full` 결과를 검증·선행 조건 문구에 반영. 2026-08-21 Actions 사용량 소진에 따른 임시 운영 규율(merge-less queue·local 대체 검증·복구 시 일괄 검증)을 추가 — 사용량 복구 시 해당 절은 삭제.
 
 ## P1 완료 판정 (한 문장)
 
@@ -23,8 +23,20 @@
 
 ## 시작 전 선행 단계 (P1 밖)
 
-1. **P0.3 잔여 sign-off 2건** ([P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md) "남은 최종 gate"): 최신 `main`에서 Xcode Gate(`level: full`) 전체 통과 기록과 실제 VoiceOver 수동 확인. CI 개편 직후 `637f3e1` 대상 full run(2026-08-20)은 UI test 2건 실패로 미통과이며 조사가 진행 중입니다(실행 기록과 진단은 release gate 문서 소유). 완료 전에는 P0.3을 완료로 판정하지 않습니다.
+1. **P0.3 잔여 sign-off** ([P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md) "남은 최종 gate"): 원래 기준은 최신 `main`의 Xcode Gate(`level: full`) 전체 통과와 실제 VoiceOver 수동 확인입니다. `637f3e1` 대상 full run(2026-08-20)의 UI test 2건 실패는 test 준비 상태 판정 결함으로 확정되어 [PR #16](https://github.com/spark-moyeoba/spark-app/pull/16)이 수정합니다(진단·실험 기록은 release gate 문서 소유). Actions 사용량 소진으로 원격 재검증이 불가능하므로 아래 "임시 운영 규율"의 대체 판정을 적용하고, 원격 full run 재실행과 VoiceOver 수동 확인은 보류 항목으로 이월합니다.
 2. **UI/UX Polish + 사용자 검증**: 홈 3-섹션(내 그룹/예정된 활동/일정 조율 중) 재편과 화면 수 축소. Polish 착수 전 `EventBrowsingTabs.swift`(약 103KB)의 scheduling 생성 flow view·홈/모임 tab root를 동작 무변경 `refactor/` PR로 분리합니다(기존 UI 테스트 green이 acceptance). UI 테스트 20개의 identifier·navigation 재작성 비용과 P0.2 gate의 미체크 UX·접근성 항목 승계는 Polish에 편성합니다. Polish 빌드로 실제 사용자 검증을 실행·기록하고, 그 결과로 이 문서의 A~F 범위를 재확정합니다.
+
+## 임시 운영 규율 — GitHub Actions 사용량 소진 기간
+
+> **이 절은 임시 규율입니다. GitHub Actions 사용량이 복구되어 정상 CI 운영이 재개되면 아래 "복구 시 일괄 검증"을 수행한 뒤 이 절 전체를 삭제합니다.**
+
+2026-08-20 macOS full gate 실행으로 Actions 사용량이 소진되어 required check인 Quick Gate를 포함한 모든 workflow가 실행되지 않습니다(job이 runner 배정 전에 거부됨). WORKFLOW의 "유료 plan을 필수 조건으로 만들지 않습니다" 원칙에 따라 다음으로 운영합니다.
+
+- **Merge-less queue**: 이 기간에는 `main`에 merge하지 않습니다. local 전용 integration branch(`integration/pre-verified`, `origin/main`에서 시작, push하지 않음)에 review가 끝난 branch를 순서대로 local squash로 쌓고, 의존 작업은 그 tip에서 시작합니다. stacked PR 기본 금지에 대한 명시적 임시 예외이며 Issue에 한 줄로 기록합니다.
+- **Queue 순서**: [PR #16](https://github.com/spark-moyeoba/spark-app/pull/16)(UI gate sheet 전환 대기) → Polish 선행 `refactor/` 분리 → Polish 이후 작업. #16이 UI test 파일을 선점하므로 순서를 바꾸지 않습니다.
+- **Local 대체 검증**: Quick Gate 대체는 `git diff --check` + SchedulingEngine `swift test`, unit 대체는 `-only-testing:MoyeobaTests` 실행이며, 각 PR 본문에 실행 명령·결과·환경을 기록합니다. PR은 평소대로 올려 review만 진행하고 check 실패 상태로 둡니다(본문에 "CI 소진으로 dispatch 보류" 명시).
+- **P0.3 sign-off 대체**: 원격 full gate 대신 최신 통합 상태에 대한 동일 사양(macOS 26.5·Xcode 26.6·iPhone 17 Pro/iOS 26.5) local full clean gate 실행·xcresult 기록을 판정 근거로 사용합니다(release gate 문서의 판정 문구 개정은 팀 합의 필요). 실제 VoiceOver 수동 확인은 보류 항목으로 유지합니다.
+- **복구 시 일괄 검증**: queue의 PR을 순서대로 최신 `main`에 rebase → Quick Gate(자동, Linux 1×) → merge를 반복하고, Xcode Gate는 queue 마지막 PR에서 `unit` 1회 + 전체 merge 후 최종 `main`에서 `full` 1회로 한정합니다. **이 `full` 1회가 PR #16 수정의 유일한 원격 실검증이므로 복구 직후 최우선으로 수행합니다.**
 
 ## 계획 전제와 원칙
 
@@ -173,13 +185,14 @@ Substitute/대타 obsolete 판정도 DESIGN_DECISIONS에 함께 기록합니다.
 - **actor isolation**: 선제 refactor 금지, 실측 후 분리. 재검토 결론은 B에서 기록.
 - **TestFlight를 P1 중간에 시작하는 경우**: 그 시점에 durable schema(V2 또는 도입된 V3)를 조기 고정해야 합니다(배포 전 진화 전제의 소멸).
 - **UI test 부담**: auth·network가 새 테스트 차원을 추가합니다. fake 계약 테스트로 하한을 지키고, P1 신규 테스트의 gate 층 배치를 F에서 결정합니다. PR 자동 gate는 Linux Quick Gate뿐이므로 merge 전 Xcode Gate `unit` + provenance 기록 규율의 준수가 전제입니다.
+- **Actions 사용량**: macOS runner는 10× 과금이라 full gate 1회(약 28분 실행)가 약 280 과금분을 소모해 사용량을 빠르게 소진합니다. `full`은 milestone 판정에 한정하고 평시에는 `unit`을 사용하며, 소진 시 위 임시 운영 규율로 전환합니다. spending limit 상향, repo 공개 전환(Actions 무료), self-hosted runner는 Gate 0 전에 팀이 결정할 운영 선택지입니다.
 
 ## 검증 기준
 
-로컬 기본 명령은 P0.3과 동일합니다([README.md](../README.md) 검증 절). CI는 P0.3 완료 국면의 개편으로 두 workflow로 나뉩니다: 모든 PR에서 자동 실행되는 **PR Quick Gate**(Ubuntu container의 diff hygiene + SchedulingEngine test)와 수동 dispatch **Xcode Gate**(`unit`: build + MoyeobaTests, `full`: 전체 test plan). 코드 PR은 merge 전 `pr_number`를 지정한 Xcode Gate `unit` 통과와 run URL 기록이 규율입니다([WORKFLOW.md](WORKFLOW.md) "Main 보호와 CI"). 각 묶음은 다음을 추가합니다.
+로컬 기본 명령은 P0.3과 동일합니다([README.md](../README.md) 검증 절). CI는 P0.3 완료 국면의 개편으로 두 workflow로 나뉩니다: 모든 PR에서 자동 실행되는 **PR Quick Gate**(Ubuntu container의 diff hygiene + SchedulingEngine test)와 수동 dispatch **Xcode Gate**(`unit`: build + MoyeobaTests, `full`: 전체 test plan). 코드 PR은 merge 전 `pr_number`를 지정한 Xcode Gate `unit` 통과와 run URL 기록이 규율입니다([WORKFLOW.md](WORKFLOW.md) "Main 보호와 CI"). Actions를 실행할 수 없는 기간에는 위 "임시 운영 규율" 절의 local 대체 검증을 적용합니다. 각 묶음은 다음을 추가합니다.
 
 - A~E: deterministic fake server 기반 계약·통합 테스트 — MoyeobaTests에 속하므로 자동 실행 지점은 Xcode Gate `unit`이며 네트워크 없이 실행 가능해야 합니다. 실제 backend 대상 수동 E2E는 run·기기 기록으로 남깁니다.
 - D: 동시성 test(정원 race, stale confirm)와 서버 authoritative 전이의 회귀.
-- F: 실계정 2개·실기기 2대 수동 E2E 체크리스트, P0.2 실기기 gate, Xcode Gate `full` 전체 통과.
+- F: 실계정 2개·실기기 2대 수동 E2E 체크리스트, P0.2 실기기 gate, Xcode Gate `full` 전체 통과(원격 실행이 불가능한 기간에는 동일 사양 local full 기록으로 대체).
 
 실행하지 않은 검증을 성공으로 기록하지 않습니다.
