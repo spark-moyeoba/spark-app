@@ -13,7 +13,7 @@
 
 이 계획은 구체적인 Swift 파일 수나 type 배치를 고정하지 않습니다. 필요한 abstraction은 실제 사용처가 생기는 묶음에서 도입합니다.
 
-> 개정 이력: 2026-08-20 초안 작성. 코드베이스 전수 감사(domain·persistence·repository·composition·scheduling·Calendar·UI/CI), 세 가지 순서 대안(backend-first / local-value-first / thin-vertical-slice) 비교, 계약 정합성·완결성 검증 2회와 팀 리뷰 2회를 반영해 작성.
+> 개정 이력: 2026-08-20 초안 작성. 코드베이스 전수 감사(domain·persistence·repository·composition·scheduling·Calendar·UI/CI), 세 가지 순서 대안(backend-first / local-value-first / thin-vertical-slice) 비교, 계약 정합성·완결성 검증 2회와 팀 리뷰 2회를 반영해 작성. 같은 날 CI 2-workflow 개편(PR Quick Gate / Xcode Gate)과 `637f3e1` 대상 Xcode Gate `full` 결과를 검증·선행 조건 문구에 반영.
 
 ## P1 완료 판정 (한 문장)
 
@@ -23,7 +23,7 @@
 
 ## 시작 전 선행 단계 (P1 밖)
 
-1. **P0.3 잔여 sign-off 2건** ([P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md) "남은 최종 gate"): 최신 `main` `workflow_dispatch` 전체 통과 기록(현재 UI step 1건 실패 조사 중)과 실제 VoiceOver 수동 확인. 완료 전에는 P0.3을 완료로 판정하지 않습니다.
+1. **P0.3 잔여 sign-off 2건** ([P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md) "남은 최종 gate"): 최신 `main`에서 Xcode Gate(`level: full`) 전체 통과 기록과 실제 VoiceOver 수동 확인. CI 개편 직후 `637f3e1` 대상 full run(2026-08-20)은 UI test 2건 실패로 미통과이며 조사가 진행 중입니다(실행 기록과 진단은 release gate 문서 소유). 완료 전에는 P0.3을 완료로 판정하지 않습니다.
 2. **UI/UX Polish + 사용자 검증**: 홈 3-섹션(내 그룹/예정된 활동/일정 조율 중) 재편과 화면 수 축소. Polish 착수 전 `EventBrowsingTabs.swift`(약 103KB)의 scheduling 생성 flow view·홈/모임 tab root를 동작 무변경 `refactor/` PR로 분리합니다(기존 UI 테스트 green이 acceptance). UI 테스트 20개의 identifier·navigation 재작성 비용과 P0.2 gate의 미체크 UX·접근성 항목 승계는 Polish에 편성합니다. Polish 빌드로 실제 사용자 검증을 실행·기록하고, 그 결과로 이 문서의 A~F 범위를 재확정합니다.
 
 ## 계획 전제와 원칙
@@ -138,7 +138,7 @@ Acceptance: 계정 A가 code 공유 → 계정 B가 입력 → 가입 완료 E2E
 
 - **실계정 2개·실기기 2대 수동 E2E 체크리스트** 실행·기록: P1 완료 판정 한 문장의 전체 경로. SIWA 시스템 sheet는 XCUITest 자동화가 불가하므로 이 E2E는 수동 script이며, 자동화는 deterministic fake 계약 테스트까지로 한정합니다.
 - P0.2 이월 실기기 gate 실행·기록: Calendar 권한 4-state, System Calendar editor, Data Protection, snapshot backup 포함 여부 문서화.
-- 전체 회귀(package/unit/UI)와 `workflow_dispatch`. CI의 PR smoke subset / dispatch full suite 분리 여부 결정·기록.
+- 전체 회귀(package/unit/UI)와 Xcode Gate `full` 실행·기록. CI의 Quick/`unit`/`full` 층 구조는 P0.3 후 CI 개편으로 이미 도입됐으므로, F에서는 P1에서 추가된 테스트(fake server 계약·동시성·통합)를 어느 층에 배치할지만 결정·기록합니다.
 - V3가 실제로 도입된 경우에만 golden fixture 최종 고정. 도입되지 않았으면 V2 golden 유지 확인.
 - 문서 정합: README(제품 상태·known limitations), DESIGN_DECISIONS supersede 기록 정리, CONTRIBUTING milestone 참조, P1.x 후보 목록.
 
@@ -172,14 +172,14 @@ Substitute/대타 obsolete 판정도 DESIGN_DECISIONS에 함께 기록합니다.
 - **membership 이탈 cascade 미정의**: B/D 설계 항목으로 명시. 정의 전에는 탈퇴 UI를 노출하지 않습니다.
 - **actor isolation**: 선제 refactor 금지, 실측 후 분리. 재검토 결론은 B에서 기록.
 - **TestFlight를 P1 중간에 시작하는 경우**: 그 시점에 durable schema(V2 또는 도입된 V3)를 조기 고정해야 합니다(배포 전 진화 전제의 소멸).
-- **UI test 부담**: auth·network가 새 테스트 차원을 추가합니다. fake 계약 테스트로 하한을 지키고, PR smoke/dispatch full 분리를 F에서 결정.
+- **UI test 부담**: auth·network가 새 테스트 차원을 추가합니다. fake 계약 테스트로 하한을 지키고, P1 신규 테스트의 gate 층 배치를 F에서 결정합니다. PR 자동 gate는 Linux Quick Gate뿐이므로 merge 전 Xcode Gate `unit` + provenance 기록 규율의 준수가 전제입니다.
 
 ## 검증 기준
 
-로컬 기본 명령과 CI는 P0.3과 동일하며([README.md](../README.md) 검증 절), 각 묶음은 다음을 추가합니다.
+로컬 기본 명령은 P0.3과 동일합니다([README.md](../README.md) 검증 절). CI는 P0.3 완료 국면의 개편으로 두 workflow로 나뉩니다: 모든 PR에서 자동 실행되는 **PR Quick Gate**(Ubuntu container의 diff hygiene + SchedulingEngine test)와 수동 dispatch **Xcode Gate**(`unit`: build + MoyeobaTests, `full`: 전체 test plan). 코드 PR은 merge 전 `pr_number`를 지정한 Xcode Gate `unit` 통과와 run URL 기록이 규율입니다([WORKFLOW.md](WORKFLOW.md) "Main 보호와 CI"). 각 묶음은 다음을 추가합니다.
 
-- A~E: deterministic fake server 기반 계약·통합 테스트(네트워크 없이 CI에서 실행 가능), 실제 backend 대상 수동 E2E 기록.
+- A~E: deterministic fake server 기반 계약·통합 테스트 — MoyeobaTests에 속하므로 자동 실행 지점은 Xcode Gate `unit`이며 네트워크 없이 실행 가능해야 합니다. 실제 backend 대상 수동 E2E는 run·기기 기록으로 남깁니다.
 - D: 동시성 test(정원 race, stale confirm)와 서버 authoritative 전이의 회귀.
-- F: 실계정 2개·실기기 2대 수동 E2E 체크리스트, P0.2 실기기 gate, `workflow_dispatch` 전체 통과.
+- F: 실계정 2개·실기기 2대 수동 E2E 체크리스트, P0.2 실기기 gate, Xcode Gate `full` 전체 통과.
 
 실행하지 않은 검증을 성공으로 기록하지 않습니다.
