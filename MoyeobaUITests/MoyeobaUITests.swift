@@ -307,6 +307,10 @@ final class MoyeobaUITests: XCTestCase {
       add(activityAttachment)
 
       tap(creationApp.buttons["activity.creation.cancel"], in: creationApp)
+      assertDoesNotExist(
+        creationApp.navigationBars["활동 만들기"],
+        timeout: 10
+      )
       tap(creationApp.buttons["events.empty.scheduling"], in: creationApp)
       XCTAssertTrue(
         creationApp.descendants(matching: .any)["event.creation.form"]
@@ -971,6 +975,9 @@ final class MoyeobaUITests: XCTestCase {
     assertValue(title, for: titleField)
     tap(app.buttons["event.creation.cancel"], in: app)
 
+    // row는 sheet 뒤에서도 exists == true이므로 존재 확인만으로는
+    // 다음 탭이 안전한지 알 수 없다. sheet가 실제로 닫힌 뒤에 진행한다.
+    assertDoesNotExist(app.navigationBars["일정 만들기"], timeout: 10)
     XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 10))
     tap(app.buttons["세션 취소"], in: app)
     assertDoesNotExist(
@@ -1473,9 +1480,13 @@ final class MoyeobaUITests: XCTestCase {
       predicate: NSPredicate(format: "value == %@", value),
       object: element
     )
+    let result = XCTWaiter.wait(for: [expectation], timeout: 5)
     XCTAssertEqual(
-      XCTWaiter.wait(for: [expectation], timeout: 5),
+      result,
       .completed,
+      result == .completed
+        ? ""
+        : "기대 value=\(value), 실제 value=\(element.value ?? "nil")",
       file: file,
       line: line
     )
@@ -1497,9 +1508,13 @@ final class MoyeobaUITests: XCTestCase {
       predicate: NSPredicate(format: "label == %@", label),
       object: element
     )
+    let result = XCTWaiter.wait(for: [expectation], timeout: 5)
     XCTAssertEqual(
-      XCTWaiter.wait(for: [expectation], timeout: 5),
+      result,
       .completed,
+      result == .completed
+        ? ""
+        : "기대 label=\(label), 실제 label=\(element.label)",
       file: file,
       line: line
     )

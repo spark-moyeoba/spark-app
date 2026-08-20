@@ -118,6 +118,48 @@ element.label=모임, 남은 세션 취소 button=0
 
 보강 후 local 재검증: `swift-format lint --strict` 통과, CI YAML parse 통과, 최종 통합 UI suite 20/20 통과(0 skipped, 839.3초).
 
+### 진단 보강 이후 재실행 — 원인 확정 (2026-08-20)
+
+CI를 quick gate와 수동 Xcode Gate로 분리한 뒤(`637f3e1`), `main`에서 Xcode Gate를 `level=full`로 실행했습니다: [workflow run #32375764319](https://github.com/spark-moyeoba/spark-app/actions/runs/32375764319). `full`은 `-testPlan Moyeoba ... clean test`로 unit과 UI를 함께 실행합니다.
+
+결과는 실패이며 UI 2건이 실패했습니다.
+
+| 실패 test | 위치 |
+|---|---|
+| `testEventCreationNoCandidatesPreservesDraftAndCancels` | `MoyeobaUITests.swift:976` |
+| `testP03CoreScreensPassAccessibilityAuditAtLargestDynamicType` | `MoyeobaUITests.swift:319` |
+
+보강한 진단이 동작해 첫 실패의 상태 요약이 원격 log에 남았습니다.
+
+```text
+조율 세션 row이(가) 사라지지 않음. alert 없음, element.exists=true,
+element.isHittable=false, element.label=[일정 조율 중] 후보 없는 UI 모임,
+남은 세션 취소 button=1
+```
+
+업로드된 result bundle의 실패 시점 screenshot은 그룹 상세가 아니라 **일정 만들기 sheet**를 보여줍니다. 즉 `세션 취소` 탭이 취소 button이 아니라 그 위의 세션 row에 들어가 form이 다시 열렸고, 세션은 취소되지 않았습니다. `alert 없음`·`isHittable=false`·`남은 취소 button=1`이 모두 이 설명과 일치합니다.
+
+원인은 production 결함이 아니라 test의 준비 상태 판정입니다. 같은 test의 첫 form 취소는 sheet가 사라졌는지 확인한 뒤 진행합니다.
+
+```swift
+tap(app.buttons["event.creation.cancel"], in: app)
+assertDoesNotExist(app.navigationBars["일정 만들기"], timeout: 10)
+```
+
+두 번째 form 취소는 이 확인 없이 row의 존재만 봅니다.
+
+```swift
+tap(app.buttons["event.creation.cancel"], in: app)
+XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 10))
+tap(app.buttons["세션 취소"], in: app)
+```
+
+row는 sheet 뒤에서도 `exists == true`이므로 이 대기는 준비 완료 신호가 되지 못합니다. Sheet가 아직 닫히는 중에 다음 탭이 진행되고, 좌표가 세션 row로 흘러갑니다. Local이 빠를수록 sheet가 먼저 닫혀 통과하고 느린 runner에서 드러나므로, 지금까지 원격에서만 재현된 양상과 맞습니다.
+
+두 번째 실패(`assertLabel("그룹", for: schedulingPicker)`)도 같은 계열입니다. 활동 만들기 sheet를 닫자마자 대기 없이 일정 만들기를 여는 자리이며, 첫 form 취소와 달리 sheet 해제 확인이 없습니다. 다만 이 test에는 상태 진단이 없어 원인을 확정하지는 못했습니다.
+
+수정은 두 자리 모두 sheet 해제를 명시적으로 기다리도록 맞추고, `assertLabel`·`assertValue`가 실패할 때 실제 label·value를 message에 남기도록 했습니다. 후자는 두 번째 실패가 재발할 경우 추정을 확정으로 바꾸기 위한 것입니다. Local에서 두 test 모두 통과했지만, 이 결함은 지금까지 local에서 재현된 적이 없으므로 local 통과는 수정의 증거가 아닙니다. 실제 확인은 원격 gate에서만 가능합니다.
+
 ## PR synthetic full의 actual-main 승계 계약
 
 P0.3에 한해 PR #16의 synthetic merge tree에서 통과한 Xcode Gate `full`은 아래 조건을 **모두** 충족하면 실제 merge 후 `main` tree의 중복 `full`로 승계할 수 있습니다. 이는 동일한 source tree에 같은 자동 gate를 두 번 실행하지 않기 위한 P0.3 전용 예외이며, [WORKFLOW.md](WORKFLOW.md)의 일반 milestone·release candidate `full` 규율을 대체하지 않습니다.
@@ -135,4 +177,4 @@ P0.3에 한해 PR #16의 synthetic merge tree에서 통과한 Xcode Gate `full`�
 - [ ] PR #16의 최신 synthetic merge에서 Xcode Gate(`level: full`) 전체 통과 기록을 남기고, merge 후 위 승계 계약의 exact tree 동일성을 기록하거나 actual `main`에서 `full`을 재실행하기 (CI 개편 전 workflow 기준 `80eb3b5`에서 1회 실행했으나 UI step 실패, 전체 통과 기록 없음)
 - [ ] 실제 VoiceOver를 켜고 그룹 상세, 활동 만들기, 일정 만들기의 focus 순서·label·hint·primary action 탐색 확인
 
-두 항목이 완료되기 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다. P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)의 별도 미완료 항목으로 유지합니다.
+위 항목이 모두 완료되기 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다. P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)의 별도 미완료 항목으로 유지합니다.
