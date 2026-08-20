@@ -103,7 +103,7 @@ MoyeobaUITests.swift:976: XCTAssertEqual failed:
 같은 실패가 반복될 때 원격에서 가설을 좁힐 수 있도록 다음을 추가했습니다.
 
 - `assertDoesNotExist`에 선택적 진단 인자를 두고, 실패 시 `세션을 취소하지 못했어요` alert 유무, `exists`/`isHittable`/`label`, 남은 세션 취소 button 수를 **실패 message 본문**에 넣습니다. 원격 진단 step은 xcresult test tree만 출력해 screenshot·activity가 log에 남지 않으므로, 상태 요약이 message에 들어가야 원격에서 읽힙니다.
-- 같은 시점의 screenshot을 attachment로 남기고, UI step 실패 시 result bundle 전체를 `MoyeobaUI-xcresult` artifact로 업로드합니다(보존 14일).
+- 같은 시점의 screenshot을 attachment로 남기고, UI step 실패 시 result bundle 전체를 `MoyeobaUI-xcresult` artifact로 업로드합니다(보존 14일). 이후 CI 개편으로 이 upload는 Xcode Gate `full`의 `MoyeobaFull-xcresult` artifact(보존 7일)로 이동했습니다.
 
 이 진단으로 alert가 나타나면 `model.cancel`이 false를 반환한 경로로 좁혀집니다. 다만 `cancellationFailure`는 `await` 이후에 설정되므로, alert가 없더라도 repository·reload Task가 아직 끝나지 않았을 가능성이 남아 네 가설이 모두 갈리지는 않습니다.
 
@@ -120,7 +120,7 @@ element.label=모임, 남은 세션 취소 button=0
 
 ## 남은 최종 gate
 
-- [ ] E 변경을 merge한 최신 `main`에서 `workflow_dispatch`를 실행해 package/build/unit/UI 전체 통과 기록 남기기 (`80eb3b5`에서 1회 실행했으나 UI step 실패, 전체 통과 기록 없음)
+- [ ] 최신 `main`에서 Xcode Gate(`level: full`)를 실행해 package/build/unit/UI 전체 통과 기록 남기기 (CI 개편 전 workflow 기준 `80eb3b5`에서 1회 실행했으나 UI step 실패, 전체 통과 기록 없음)
 - [ ] 실제 VoiceOver를 켜고 그룹 상세, 활동 만들기, 일정 만들기의 focus 순서·label·hint·primary action 탐색 확인
 
 두 항목이 완료되기 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다. P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)의 별도 미완료 항목으로 유지합니다.
