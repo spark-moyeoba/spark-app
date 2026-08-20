@@ -114,7 +114,7 @@ Acceptance: 상태표의 각 상태 전이가 unit test로 고정됨. 실기기�
 
 - **Membership 이탈(leave/kick/role-transfer) 전체 — P1 제외.** 현행 root invariant는 과거·취소 Event의 creator/participant와 confirmed/cancelled 세션 target까지 현재 group member일 것을 요구하고 마지막 organizer 이탈은 Group invariant를 깨뜨리므로, 이탈은 former-member/tombstone·history·waitlist·busy/profile 제거·마지막 organizer 규칙을 갖춘 전면 설계(V3 후보)와 함께 P1.x에서 도입합니다. P1은 가입만 지원합니다.
 
-Acceptance: 계정 2개로 생성 → code 가입 → 양쪽에서 같은 그룹·구성원·role 조회 E2E(수동, refresh 계약 시점 포함). cache 반영 후 `AppDomainSnapshot` invariant 전체 통과. 같은 mutation의 중복 전송이 idempotent함을 (a)·(b)층 테스트로 고정.
+Acceptance: 계정 2개로 생성 → code 가입 → 양쪽에서 같은 그룹·구성원·role 조회 E2E(수동, refresh 계약 시점 포함). cache 반영 후 `AppDomainSnapshot` invariant 전체 통과. 같은 mutation의 중복 전송이 idempotent함을 (a)·(b)층 테스트로 고정. 서버 그룹에서 Event/SchedulingSession 쓰기 진입점이 노출되지 않음을 확인(B~D 전환기 gating).
 
 ### C — Multi-user Availability (`feat/multi-user-availability`)
 
