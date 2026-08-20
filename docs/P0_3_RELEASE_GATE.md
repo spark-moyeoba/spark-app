@@ -4,7 +4,7 @@
 
 ## 현재 판정
 
-**Local 자동 gate는 통과했지만 P0.3 전체 완료 판정은 보류합니다.** E 변경을 merge한 최신 `main`에서 수동 `workflow_dispatch` 전체 gate가 통과해야 합니다. 실제 VoiceOver를 켠 순차 탐색도 아직 실행하지 않았습니다.
+**Local 자동 gate는 통과했지만 P0.3 전체 완료 판정은 보류합니다.** E 변경을 merge한 최신 `main`에서 실행한 수동 `workflow_dispatch`가 UI step 한 건에서 실패했고, 아직 전체 통과 기록이 없습니다. 실제 VoiceOver를 켠 순차 탐색도 아직 실행하지 않았습니다.
 
 ## 검증 환경
 
@@ -71,9 +71,56 @@
 
 원격 log에는 실패한 test 이름만 있고 assertion·screenshot·xcresult artifact가 없어 production 결함인지 runner timing인지 판정할 증거가 부족합니다. 따라서 test의 navigation 경계를 공용 scroll-aware `tap`과 10초 state transition 대기로 강화했고, 수동 UI workflow가 실패하면 같은 step에서 xcresult test tree를 출력하도록 CI를 보강했습니다. 진단용 `xcresulttool` 자체가 실패하더라도 warning만 남기고 원래 UI test exit code로 종료하므로 원래 실패 원인이 진단 경로에 덮이지 않습니다.
 
+### E merge 이후 재실행 (2026-08-20)
+
+E 변경을 merge한 `main` `80eb3b5`에서 [workflow run #32346135043](https://github.com/spark-moyeoba/spark-app/actions/runs/32346135043)을 실행했습니다.
+
+- SchedulingEngine, clean build와 app unit test는 통과했습니다.
+- 전체 UI step은 19개 통과, 1개 실패로 exit 65였습니다.
+- 실패는 다시 `testEventCreationNoCandidatesPreservesDraftAndCancels` 한 건이며, 이번에는 보강한 진단이 동작해 정확한 위치를 확보했습니다.
+- E에서 추가한 `testP03CoreScreensPassAccessibilityAuditAtLargestDynamicType`는 CI에서 3분 38초에 통과했습니다. `coordinating-session` scenario도 원격에서 정상 동작합니다.
+
+```text
+MoyeobaUITests.swift:976: XCTAssertEqual failed:
+("XCTWaiterResult(rawValue: 2)") is not equal to ("XCTWaiterResult(rawValue: 1)")
+```
+
+`XCTWaiterResult`는 `Completed = 1`, `TimedOut = 2`이므로 `세션 취소`를 탭한 뒤 조율 세션 row의 `exists == false`가 10초 안에 성립하지 않았다는 뜻입니다. 직전 두 실패에는 assertion 기록이 없어 test 이름만 같을 뿐 동일한 지점이었다고 확정할 수 없습니다.
+
+이 실패에 대해 추가로 실행한 검증은 다음과 같습니다.
+
+| 검증 | 결과 |
+|---|---|
+| 같은 사양 local Simulator에서 해당 test `-test-iterations 5 -run-tests-until-failure` | 5/5 통과 (54.3–55.1초, 편차 1초 미만) |
+| `testGroupDetailShowsOnlyCoordinatingSessionsAndCancellationHidesIt` | 통과 (app unit 193/193에 포함) |
+
+두 번째 test는 `GroupDetailModel.cancel` → `PersistentSchedulingSessionRepository.cancel` → `reload()` 경로가 `coordinatingSessions`를 비우고 durable status를 `cancelled`로 commit하는지 model·repository·store 수준에서 결정적으로 확인합니다. 따라서 취소 자체가 항상 실패하는 종류의 결함은 아닙니다. 다만 이 test는 SwiftUI `Task` 실행, Button action 전달, View 갱신과 XCUI 관찰 경계는 검증하지 않습니다. Local 5/5 통과도 재현 실패의 증거일 뿐 local flake가 없다는 증명은 아닙니다.
+
+현재 확인된 사실은 원격에서 row가 사라지지 않았다는 것뿐입니다. repository 취소 실패, view revision 반영 누락, tap action 전달 실패, XCUI 상태 갱신 지연 중 어느 것인지는 확정하지 못했습니다. Local 재현이 되지 않아 단순 navigation timeout 가능성은 낮아졌지만, production 결함으로 판정하기에는 이릅니다.
+
+### 다음 dispatch를 위한 진단 보강
+
+같은 실패가 반복될 때 원격에서 가설을 좁힐 수 있도록 다음을 추가했습니다.
+
+- `assertDoesNotExist`에 선택적 진단 인자를 두고, 실패 시 `세션을 취소하지 못했어요` alert 유무, `exists`/`isHittable`/`label`, 남은 세션 취소 button 수를 **실패 message 본문**에 넣습니다. 원격 진단 step은 xcresult test tree만 출력해 screenshot·activity가 log에 남지 않으므로, 상태 요약이 message에 들어가야 원격에서 읽힙니다.
+- 같은 시점의 screenshot을 attachment로 남기고, UI step 실패 시 result bundle 전체를 `MoyeobaUI-xcresult` artifact로 업로드합니다(보존 14일).
+
+이 진단으로 alert가 나타나면 `model.cancel`이 false를 반환한 경로로 좁혀집니다. 다만 `cancellationFailure`는 `await` 이후에 설정되므로, alert가 없더라도 repository·reload Task가 아직 끝나지 않았을 가능성이 남아 네 가설이 모두 갈리지는 않습니다.
+
+진단 경로 자체는 실패해야만 실행되므로, 임시 probe test로 실제 동작을 확인한 뒤 probe를 제거했습니다. 확인된 출력은 다음과 같습니다.
+
+```text
+XCTAssertEqual failed: ("XCTWaiterResult(rawValue: 2)") is not equal to
+("XCTWaiterResult(rawValue: 1)") - probe 대상이(가) 사라지지 않음.
+alert 없음, element.exists=true, element.isHittable=true,
+element.label=모임, 남은 세션 취소 button=0
+```
+
+보강 후 local 재검증: `swift-format lint --strict` 통과, CI YAML parse 통과, 최종 통합 UI suite 20/20 통과(0 skipped, 839.3초).
+
 ## 남은 최종 gate
 
-- [ ] E 변경을 merge한 최신 `main`에서 `workflow_dispatch`를 실행해 package/build/unit/UI 전체 통과 기록 남기기
+- [ ] E 변경을 merge한 최신 `main`에서 `workflow_dispatch`를 실행해 package/build/unit/UI 전체 통과 기록 남기기 (`80eb3b5`에서 1회 실행했으나 UI step 실패, 전체 통과 기록 없음)
 - [ ] 실제 VoiceOver를 켜고 그룹 상세, 활동 만들기, 일정 만들기의 focus 순서·label·hint·primary action 탐색 확인
 
 두 항목이 완료되기 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다. P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)의 별도 미완료 항목으로 유지합니다.

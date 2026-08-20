@@ -973,7 +973,12 @@ final class MoyeobaUITests: XCTestCase {
 
     XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 10))
     tap(app.buttons["세션 취소"], in: app)
-    assertDoesNotExist(coordinatingTitle, timeout: 10)
+    assertDoesNotExist(
+      coordinatingTitle,
+      timeout: 10,
+      diagnosingIn: app,
+      diagnosticName: "조율 세션 row"
+    )
   }
 
   @MainActor
@@ -1552,10 +1557,15 @@ final class MoyeobaUITests: XCTestCase {
     )
   }
 
+  // 원격 gate의 진단 step은 xcresult test tree만 출력하므로 screenshot이나
+  // activity는 log에 남지 않는다. 사라지지 않은 이유를 원격에서도 구분하려면
+  // 상태 요약이 실패 message 본문에 들어가야 한다.
   @MainActor
   private func assertDoesNotExist(
     _ element: XCUIElement,
     timeout: TimeInterval = 5,
+    diagnosingIn app: XCUIApplication? = nil,
+    diagnosticName: String = "element",
     file: StaticString = #filePath,
     line: UInt = #line
   ) {
@@ -1563,12 +1573,58 @@ final class MoyeobaUITests: XCTestCase {
       predicate: NSPredicate(format: "exists == false"),
       object: element
     )
+    let result = XCTWaiter.wait(for: [expectation], timeout: timeout)
+    var message = ""
+    if result != .completed, let app {
+      message = disappearanceDiagnostics(
+        for: element,
+        named: diagnosticName,
+        in: app
+      )
+    }
     XCTAssertEqual(
-      XCTWaiter.wait(for: [expectation], timeout: timeout),
+      result,
       .completed,
+      message,
       file: file,
       line: line
     )
+  }
+
+  @MainActor
+  private func disappearanceDiagnostics(
+    for element: XCUIElement,
+    named name: String,
+    in app: XCUIApplication
+  ) -> String {
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = "\(name) 미삭제 시점 화면"
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+
+    let cancellationAlert = app.alerts["세션을 취소하지 못했어요"]
+    let alertState: String
+    if cancellationAlert.exists {
+      alertState = "취소 실패 alert 있음"
+    } else if app.alerts.count > 0 {
+      alertState = "다른 alert 있음(\(app.alerts.firstMatch.label))"
+    } else {
+      alertState = "alert 없음"
+    }
+    let cancelButtons = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier BEGINSWITH %@",
+        "group.detail.session.cancel."
+      )
+    ).count
+
+    return """
+      \(name)이(가) 사라지지 않음. \(alertState), \
+      element.exists=\(element.exists), \
+      element.isHittable=\(element.isHittable), \
+      element.label=\(element.label), \
+      남은 세션 취소 button=\(cancelButtons)
+      """
   }
 
   @MainActor
