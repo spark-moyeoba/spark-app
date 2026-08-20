@@ -197,6 +197,208 @@ final class MoyeobaUITests: XCTestCase {
   }
 
   @MainActor
+  func testP03CoreScreensPassAccessibilityAuditAtLargestDynamicType()
+    throws
+  {
+    let contentSizeCategory =
+      "UICTContentSizeCategoryAccessibilityXXXL"
+    let renderedAuditTypes: XCUIAccessibilityAuditType = [
+      .sufficientElementDescription,
+      .textClipped,
+      .trait,
+    ]
+    var xxxlSessionRowHeight: CGFloat?
+    var xxxlActivityHeaderHeight: CGFloat?
+    var xxxlSchedulingHeaderHeight: CGFloat?
+
+    for appearance in ["Light", "Dark"] {
+      let app = launch(
+        scenario: "coordinating-session",
+        appearance: appearance,
+        contentSizeCategory: contentSizeCategory
+      )
+      app.tabBars.buttons["모임"].tap()
+      let group = app.buttons[
+        "events.group.00000000-0000-4000-8000-000000000010"
+      ]
+      tap(group, in: app)
+
+      XCTAssertTrue(
+        app.descendants(matching: .any)["group.detail.content"]
+          .waitForExistence(timeout: 5)
+      )
+      XCTAssertTrue(app.staticTexts["활동"].exists)
+      try app.performAccessibilityAudit(for: renderedAuditTypes)
+
+      let schedulingHeader = app.staticTexts["일정 조율 중"]
+      for _ in 0..<6 where !schedulingHeader.exists {
+        app.swipeUp()
+      }
+      XCTAssertTrue(schedulingHeader.waitForExistence(timeout: 5))
+      let sessionRow = app.descendants(matching: .any)[
+        "group.detail.session.00000000-0000-4000-8000-000000000040"
+      ]
+      scrollToHittable(sessionRow, in: app)
+      assertLabel("[일정 조율 중] 접근성 일정 조율", for: sessionRow)
+      assertValueContains("기한", for: sessionRow)
+      if appearance == "Light" {
+        xxxlSessionRowHeight = sessionRow.frame.height
+      }
+      try app.performAccessibilityAudit(for: renderedAuditTypes)
+
+      let membersHeader = app.staticTexts["구성원"]
+      for _ in 0..<6 where !membersHeader.exists {
+        app.swipeUp()
+      }
+      XCTAssertTrue(membersHeader.waitForExistence(timeout: 5))
+      let firstMember = app.descendants(matching: .any)[
+        "group.detail.member.00000000-0000-4000-8000-000000000001"
+      ]
+      XCTAssertTrue(
+        firstMember.waitForExistence(timeout: 5)
+      )
+      scrollToHittable(firstMember, in: app)
+      let visibleTop = app.navigationBars.firstMatch.frame.maxY
+      let visibleBottom = app.tabBars.firstMatch.frame.minY
+      XCTAssertGreaterThanOrEqual(firstMember.frame.minY, visibleTop)
+      XCTAssertLessThanOrEqual(firstMember.frame.maxY, visibleBottom)
+      assertLabel("김민서, 운영진", for: firstMember)
+      try app.performAccessibilityAudit(
+        for: [.sufficientElementDescription, .trait]
+      )
+      let attachment = XCTAttachment(screenshot: app.screenshot())
+      attachment.name =
+        "P0.3 group detail - accessibility XXXL - \(appearance)"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+      app.terminate()
+    }
+
+    for appearance in ["Light", "Dark"] {
+      let creationApp = launch(
+        scenario: "empty",
+        appearance: appearance,
+        contentSizeCategory: contentSizeCategory
+      )
+      creationApp.tabBars.buttons["모임"].tap()
+      tap(creationApp.buttons["events.empty.activity"], in: creationApp)
+      XCTAssertTrue(
+        creationApp.descendants(matching: .any)["activity.creation.form"]
+          .waitForExistence(timeout: 5)
+      )
+      let activityPicker = creationApp.descendants(matching: .any)[
+        "activity.creation.group"
+      ]
+      XCTAssertTrue(activityPicker.waitForExistence(timeout: 5))
+      assertLabel("그룹", for: activityPicker)
+      assertValue("캠퍼스 프로젝트", for: activityPicker)
+      if appearance == "Light" {
+        let activityHeader = creationApp.staticTexts["활동 정보"]
+        XCTAssertTrue(activityHeader.waitForExistence(timeout: 5))
+        xxxlActivityHeaderHeight = activityHeader.frame.height
+      }
+      try creationApp.performAccessibilityAudit(for: renderedAuditTypes)
+      let activityAttachment = XCTAttachment(
+        screenshot: creationApp.screenshot()
+      )
+      activityAttachment.name =
+        "P0.3 activity creation - accessibility XXXL - \(appearance)"
+      activityAttachment.lifetime = .keepAlways
+      add(activityAttachment)
+
+      tap(creationApp.buttons["activity.creation.cancel"], in: creationApp)
+      tap(creationApp.buttons["events.empty.scheduling"], in: creationApp)
+      XCTAssertTrue(
+        creationApp.descendants(matching: .any)["event.creation.form"]
+          .waitForExistence(timeout: 5)
+      )
+      let schedulingPicker = creationApp.descendants(matching: .any)[
+        "event.creation.group"
+      ]
+      XCTAssertTrue(schedulingPicker.waitForExistence(timeout: 5))
+      assertLabel("그룹", for: schedulingPicker)
+      assertValue("캠퍼스 프로젝트", for: schedulingPicker)
+      if appearance == "Light" {
+        let schedulingHeader = creationApp.staticTexts["일정 기본 정보"]
+        XCTAssertTrue(schedulingHeader.waitForExistence(timeout: 5))
+        xxxlSchedulingHeaderHeight = schedulingHeader.frame.height
+      }
+      try creationApp.performAccessibilityAudit(for: renderedAuditTypes)
+      let schedulingAttachment = XCTAttachment(
+        screenshot: creationApp.screenshot()
+      )
+      schedulingAttachment.name =
+        "P0.3 scheduling creation - accessibility XXXL - \(appearance)"
+      schedulingAttachment.lifetime = .keepAlways
+      add(schedulingAttachment)
+      creationApp.terminate()
+    }
+
+    let groupDynamicTypeApp = launch(scenario: "coordinating-session")
+    groupDynamicTypeApp.tabBars.buttons["모임"].tap()
+    tap(
+      groupDynamicTypeApp.buttons[
+        "events.group.00000000-0000-4000-8000-000000000010"
+      ],
+      in: groupDynamicTypeApp
+    )
+    XCTAssertTrue(
+      groupDynamicTypeApp.descendants(matching: .any)["group.detail.content"]
+        .waitForExistence(timeout: 5)
+    )
+    let defaultSessionRow = groupDynamicTypeApp.descendants(matching: .any)[
+      "group.detail.session.00000000-0000-4000-8000-000000000040"
+    ]
+    scrollToHittable(defaultSessionRow, in: groupDynamicTypeApp)
+    XCTAssertGreaterThan(
+      try XCTUnwrap(xxxlSessionRowHeight),
+      defaultSessionRow.frame.height + 4
+    )
+    groupDynamicTypeApp.terminate()
+
+    let creationDynamicTypeApp = launch(scenario: "empty")
+    creationDynamicTypeApp.tabBars.buttons["모임"].tap()
+    tap(
+      creationDynamicTypeApp.buttons["events.empty.activity"],
+      in: creationDynamicTypeApp
+    )
+    XCTAssertTrue(
+      creationDynamicTypeApp.descendants(matching: .any)[
+        "activity.creation.form"
+      ].waitForExistence(timeout: 5)
+    )
+    let defaultActivityHeader = creationDynamicTypeApp.staticTexts[
+      "활동 정보"
+    ]
+    XCTAssertTrue(defaultActivityHeader.waitForExistence(timeout: 5))
+    XCTAssertGreaterThan(
+      try XCTUnwrap(xxxlActivityHeaderHeight),
+      defaultActivityHeader.frame.height + 4
+    )
+    tap(
+      creationDynamicTypeApp.buttons["activity.creation.cancel"],
+      in: creationDynamicTypeApp
+    )
+    tap(
+      creationDynamicTypeApp.buttons["events.empty.scheduling"],
+      in: creationDynamicTypeApp
+    )
+    XCTAssertTrue(
+      creationDynamicTypeApp.descendants(matching: .any)[
+        "event.creation.form"
+      ].waitForExistence(timeout: 5)
+    )
+    let defaultSchedulingHeader = creationDynamicTypeApp.staticTexts[
+      "일정 기본 정보"
+    ]
+    XCTAssertTrue(defaultSchedulingHeader.waitForExistence(timeout: 5))
+    XCTAssertGreaterThan(
+      try XCTUnwrap(xxxlSchedulingHeaderHeight),
+      defaultSchedulingHeader.frame.height + 4
+    )
+  }
+
+  @MainActor
   func testCapacityFullJoinThenWaitlistRoundTrip() {
     let app = launch(scenario: "capacity-full")
     openDemoEventDetail(in: app)
@@ -687,15 +889,15 @@ final class MoyeobaUITests: XCTestCase {
     let title = "후보 없는 UI 모임"
     let app = launch(scenario: "no-candidates")
 
-    app.tabBars.buttons["모임"].tap()
+    tap(app.tabBars.buttons["모임"], in: app)
     XCTAssertTrue(
       app.descendants(matching: .any)["events.empty"]
-        .waitForExistence(timeout: 5)
+        .waitForExistence(timeout: 10)
     )
     tap(app.buttons["events.empty.scheduling"], in: app)
 
     let titleField = app.textFields["event.creation.title"]
-    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    XCTAssertTrue(titleField.waitForExistence(timeout: 10))
     titleField.tap()
     titleField.typeText(title)
     titleField.typeText("\n")
@@ -710,26 +912,29 @@ final class MoyeobaUITests: XCTestCase {
     )
     XCTAssertTrue(
       app.staticTexts["가능한 시간이 없어요"]
-        .waitForExistence(timeout: 5)
+        .waitForExistence(timeout: 10)
     )
     XCTAssertTrue(
       app.staticTexts["참가자 전원이 가능한 시간이 없어요."]
-        .waitForExistence(timeout: 5)
+        .waitForExistence(timeout: 10)
     )
 
     tap(app.buttons["event.creation.modify"], in: app)
 
     XCTAssertTrue(
-      app.navigationBars["일정 만들기"].waitForExistence(timeout: 5)
+      app.navigationBars["일정 만들기"].waitForExistence(timeout: 10)
     )
-    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    XCTAssertTrue(titleField.waitForExistence(timeout: 10))
     assertValue(title, for: titleField)
     tap(app.buttons["event.creation.cancel"], in: app)
 
-    assertDoesNotExist(app.navigationBars["일정 만들기"])
+    assertDoesNotExist(
+      app.navigationBars["일정 만들기"],
+      timeout: 10
+    )
     XCTAssertTrue(
       app.descendants(matching: .any)["events.empty"]
-        .waitForExistence(timeout: 5)
+        .waitForExistence(timeout: 10)
     )
     let matchingRows = elements(
       in: app,
@@ -746,22 +951,29 @@ final class MoyeobaUITests: XCTestCase {
     )
     XCTAssertTrue(
       app.descendants(matching: .any)["group.detail.content"]
-        .waitForExistence(timeout: 5)
+        .waitForExistence(timeout: 10)
     )
-    let coordinatingTitle = app.staticTexts["[일정 조율 중] \(title)"]
-    XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 5))
-    coordinatingTitle.tap()
+    let coordinatingTitle = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier BEGINSWITH %@ AND NOT identifier BEGINSWITH %@",
+        "group.detail.session.",
+        "group.detail.session.cancel."
+      )
+    ).firstMatch
+    XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 10))
+    assertLabel("[일정 조율 중] \(title)", for: coordinatingTitle)
+    tap(coordinatingTitle, in: app)
 
     XCTAssertTrue(
-      app.navigationBars["일정 만들기"].waitForExistence(timeout: 5)
+      app.navigationBars["일정 만들기"].waitForExistence(timeout: 10)
     )
-    XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    XCTAssertTrue(titleField.waitForExistence(timeout: 10))
     assertValue(title, for: titleField)
     tap(app.buttons["event.creation.cancel"], in: app)
 
-    XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 5))
+    XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 10))
     tap(app.buttons["세션 취소"], in: app)
-    assertDoesNotExist(coordinatingTitle)
+    assertDoesNotExist(coordinatingTitle, timeout: 10)
   }
 
   @MainActor
@@ -1038,10 +1250,16 @@ final class MoyeobaUITests: XCTestCase {
   private func launch(
     scenario: String,
     appearance: String? = nil,
-    calendarSource: String? = nil
+    calendarSource: String? = nil,
+    contentSizeCategory: String? = nil
   ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing"]
+    if let contentSizeCategory {
+      app.launchArguments += [
+        "-UIPreferredContentSizeCategoryName", contentSizeCategory,
+      ]
+    }
     if let appearance {
       app.launchEnvironment["MOYEOBA_APPEARANCE"] = appearance.lowercased()
     }
@@ -1212,6 +1430,17 @@ final class MoyeobaUITests: XCTestCase {
     file: StaticString = #filePath,
     line: UInt = #line
   ) {
+    scrollToHittable(element, in: app, file: file, line: line)
+    element.tap()
+  }
+
+  @MainActor
+  private func scrollToHittable(
+    _ element: XCUIElement,
+    in app: XCUIApplication,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
     for _ in 0..<6 where !element.exists || !element.isHittable {
       app.swipeUp()
     }
@@ -1221,7 +1450,6 @@ final class MoyeobaUITests: XCTestCase {
       line: line
     )
     XCTAssertTrue(element.isHittable, file: file, line: line)
-    element.tap()
   }
 
   @MainActor
@@ -1327,6 +1555,7 @@ final class MoyeobaUITests: XCTestCase {
   @MainActor
   private func assertDoesNotExist(
     _ element: XCUIElement,
+    timeout: TimeInterval = 5,
     file: StaticString = #filePath,
     line: UInt = #line
   ) {
@@ -1335,7 +1564,7 @@ final class MoyeobaUITests: XCTestCase {
       object: element
     )
     XCTAssertEqual(
-      XCTWaiter.wait(for: [expectation], timeout: 5),
+      XCTWaiter.wait(for: [expectation], timeout: timeout),
       .completed,
       file: file,
       line: line

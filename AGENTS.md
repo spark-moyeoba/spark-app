@@ -2,7 +2,7 @@
 
 이 파일은 구현·review 중 항상 적용하는 project-wide runtime contract의 single source of truth입니다. Branch·PR·협업·검증 절차는 [WORKFLOW.md](docs/WORKFLOW.md), 제품·architecture 결정과 이력은 [DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md), 현재 묶음의 범위와 순서는 해당 implementation plan이 소유합니다.
 
-Contract cache verified through: P0.3 C merge (`2486299`); active bundle: P0.3 D (`feat/scheduling-sessions`)
+Contract cache verified through: P0.3 D merge (`454b8b6`); active bundle: P0.3 E (`test/p0-3-release-gate`)
 
 ## Context loading
 
@@ -14,7 +14,7 @@ Contract cache verified through: P0.3 C merge (`2486299`); active bundle: P0.3 D
 
 - 날짜 계산은 `Asia/Seoul`, 월요일 시작, 주입 clock을 사용하고 View에 직접 결합하지 않습니다. Test는 fixed clock·Seoul calendar·deterministic UUID를 사용합니다. → `docs/DESIGN_DECISIONS.md` §6–7
 - Scheduling adapter는 Seoul 기준 같은 날짜의 range만 허용하고 자정을 넘는 candidate/Event를 거부하며 timezone 실패를 typed app error로 변환합니다. → `docs/DESIGN_DECISIONS.md` §11
-- P0.3의 persisted root는 배포 전 V2입니다. B–D의 shape 변경은 version을 다시 올리거나 migration을 만들지 않고 golden fixture를 함께 갱신하며, 다른 유효 version은 번호를 보존한 `unsupportedVersion`으로 처리합니다. Encode는 deterministic/canonical이어야 하고 commit은 atomic full-root replace입니다. → `docs/P0_3_IMPLEMENTATION_PLAN.md` “Persisted schema 전략”
+- P0.3의 persisted root는 배포 전 V2이며 A–D의 최종 shape를 E golden fixture로 고정합니다. E 이후 durable shape 변경은 V2를 덮어쓰지 않고 V3와 명시적 migration으로 처리합니다. 다른 유효 version은 번호를 보존한 `unsupportedVersion`이며, encode는 deterministic/canonical이고 commit은 atomic full-root replace입니다. → `docs/P0_3_IMPLEMENTATION_PLAN.md` “Persisted schema 전략”, `docs/DESIGN_DECISIONS.md` “P0.3 E — release gate와 V2 고정”
 - Domain type은 `Codable`로 만들지 않습니다. Wire shape와 엄격한 mapping은 versioned persistence DTO/codec 경계에만 둡니다. → `Moyeoba/AppPersistence.swift`
 - Production durable state는 하나의 app snapshot이 authoritative하며 mutation 실패 시 snapshot과 revision을 바꾸지 않습니다. Repository command는 invariant가 성립한 새 root를 한 번만 commit합니다. → `docs/DESIGN_DECISIONS.md` §8, §10
 - `AttendancePolicy`와 engine required set은 Event에 저장하지 않습니다. Policy는 조율 입력이며 확정 Event 재조율 때 다시 선택합니다. → `docs/DESIGN_DECISIONS.md` “P0.3 B — 일정 추천 정책”

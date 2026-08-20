@@ -1,17 +1,18 @@
 # Moyeoba
 
-Moyeoba는 시간이 정해진 활동의 열린 참여와 여러 사람의 일정 조율을 함께 제공하는 iOS 프로토타입입니다. 현재 구현 범위는 실제 로그인을 마친 사용자를 가정한 **P0.3 local-first prototype**입니다.
+Moyeoba는 그룹 활동의 참여자를 관리하고, 필요할 때 구성원의 시간표를 비교해 최적의 모임 시간을 찾아주는 앱입니다. 현재 구현 범위는 실제 로그인을 마친 사용자를 가정한 **P0.3 local-first prototype**입니다.
 
 ## 현재 구현된 흐름
 
 - 홈에서 날짜별 모임을 확인하고 상세 화면으로 이동
 - 일정 탭에서 내 일정 등록·수정·삭제
 - 모임 탭에서 예정 모임 조회, 시간 확정 `활동 만들기`와 추천 기반 `일정 만들기`
+- 그룹 상세에서 확정 활동, 재개 가능한 `[일정 조율 중]`, 구성원과 역할 확인
 - 참가자, 날짜별 검색 범위, 검색 종료 상한, 소요 시간과 선호 조건을 이용한 전체 가능 시간 계산
 - 당일의 미래 slot을 포함한 Top 3 추천, 전체 timeline, availability 예외와 reschedule
 - 활동 정보·장소 수정과 취소, 그룹 구성원의 참여하기·참여 취소, 참여자 이름 명단 확인
 - 운영자 승인, 순차 제안, 응답 만료와 자동 승급을 포함한 대기 명단 lifecycle
-- Schedule, Event와 waitlist를 함께 저장하는 단일 V2 JSON snapshot, 재실행 복원과 명시적 recovery/reset
+- Schedule, Event·waitlist와 SchedulingSession을 함께 저장하는 단일 V2 JSON snapshot, 재실행 복원과 명시적 recovery/reset
 - 선택적인 Apple Calendar busy 반영, 확정 모임의 one-way Calendar export와 최소 정보 공유
 - 검증된 가상 사용자 정보를 표시하는 내 정보 탭
 
@@ -20,14 +21,14 @@ Moyeoba는 시간이 정해진 활동의 열린 참여와 여러 사람의 일�
 | 영역 | 책임 |
 |---|---|
 | SwiftUI feature | 네 개의 tab, feature-local navigation, 필요한 흐름에만 사용하는 `@Observable` model |
-| App domain | 사용자, 그룹, 일정, 모임, 참석 상태와 대기 명단의 값 및 invariant |
-| Repository | `async throws` protocol, InMemory fixture와 같은 local store를 공유하는 persistent Schedule/Event facade |
+| App domain | 사용자, 역할 있는 그룹, 개인 일정, 활동 participation·대기 명단과 일정 조율 세션의 값 및 invariant |
+| Repository | `async throws` protocol, InMemory fixture와 같은 local store를 공유하는 persistent Schedule/Event/SchedulingSession facade |
 | Persistence | explicit V2 DTO, 전체 domain invariant 검증과 atomic single-snapshot replace |
 | SchedulingEngine | 앱 model과 timezone에 의존하지 않는 가능 시간 계산 및 설명 가능한 추천 |
 | Calendar 경계 | EventKit 원문을 busy interval로 즉시 축소하는 optional input과 사용자 주도 one-way export |
-| AppEnvironment | catalog, 두 repository, Calendar provider와 clock의 단일 composition root |
+| AppEnvironment | catalog, 세 repository, Calendar provider와 clock의 단일 composition root |
 
-화면은 같은 `AppEnvironment`가 소유한 repository snapshot을 읽고, mutation 뒤 다시 불러옵니다. Production에서는 두 repository가 하나의 `LocalAppStore`와 V2 파일을 공유해 Schedule/Event/waitlist 변경을 전체 snapshot 단위로 commit합니다. 모임 생성 adapter만 Seoul calendar와 앱 domain을 [SchedulingEngine](Packages/SchedulingEngine)에 맞는 입력으로 변환합니다. 자세한 범위와 invariant는 [설계 결정](docs/DESIGN_DECISIONS.md)을 따릅니다.
+화면은 같은 `AppEnvironment`가 소유한 repository snapshot을 읽고, mutation 뒤 다시 불러옵니다. Production에서는 세 repository가 하나의 `LocalAppStore`와 V2 파일을 공유해 Schedule/Event/waitlist/SchedulingSession 변경을 전체 snapshot 단위로 commit합니다. 일정 조율 adapter만 Seoul calendar와 앱 domain을 [SchedulingEngine](Packages/SchedulingEngine)에 맞는 입력으로 변환합니다. 자세한 범위와 invariant는 [설계 결정](docs/DESIGN_DECISIONS.md)을 따릅니다.
 
 ## 실행
 
@@ -63,14 +64,14 @@ xcodebuild -project Moyeoba.xcodeproj -scheme Moyeoba -testPlan Moyeoba \
   -destination-timeout 120 -only-testing:MoyeobaUITests test
 ```
 
-Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행합니다. 전체 UI quality gate는 수동 workflow 실행 시 추가로 수행합니다. 실행하지 않은 검증은 성공으로 기록하지 않습니다.
+Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행합니다. 전체 UI quality gate는 수동 workflow 실행 시 추가로 수행합니다. 실행하지 않은 검증은 성공으로 기록하지 않습니다. 현재 P0.3 E의 실행 결과와 남은 sign-off는 [P0.3 release gate](docs/P0_3_RELEASE_GATE.md)에 기록합니다.
 
 ## Roadmap
 
 - **P0.1:** InMemory 기반 일정 CRUD, 모임 생성·추천, 조회, RSVP·대기와 리마인드 UX 검증
 - **P0.2:** 당일 포함 추천 우선 scheduling과 검색 종료 상한, Event 수정·취소, single versioned JSON persistence와 recovery, 확장 waitlist, Apple Calendar busy 반영·one-way export와 품질 보강
 - **P0.3:** 그룹 역할·추천 policy, 활동 직접 생성과 열린 participation, 재개 가능한 일정 조율로 제품 모델 정렬
-- **P1:** 실제 학교 이메일 인증, backend/network repository, 실제 알림, deep link와 권한 검증, OCR·자연어·AI 보조, 반복 모임과 대타 기능
+- **P1:** 실제 인증과 그룹 생성·가입, backend 동기화, 사용자별 기본 시간표, Calendar 연동 고도화, 반복 모임, 알림·초대 링크와 OCR import
 - **P2:** 낯선 사용자 공강 matching, 고급 추천·개인화와 운영 분석
 
 현재 실행 순서와 완료 판정은 [P0.3 구현 계획](docs/P0_3_IMPLEMENTATION_PLAN.md)을 참고합니다.
@@ -82,8 +83,8 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 - 일정 조율은 `전원 / 운영진 전원 / 최대 참석` 추천 기준 중 하나를 사용하며 사람별 필수 지정이나 별도 최소 인원을 두지 않습니다.
 - Apple Calendar 연동은 현재 사용자의 busy-only 입력과 사용자 주도 one-way copy입니다. Export한 복사본을 모임 수정·취소 시 자동 갱신·삭제하지 않으며 managed link, background sync와 durable busy cache가 없습니다.
 - Export한 Calendar 복사본은 reschedule 후보에서 self-conflict가 될 수 있어 현재 시간 baseline은 별도로 유지합니다.
-- V2보다 새로운 schema migration, 실제 알림/deep link, OCR·자연어·AI 입력, 반복 모임과 대타 기능은 P1 이후 범위입니다.
+- V3 migration, 실제 알림·초대/deep link, OCR 입력, 반복 모임은 구현되어 있지 않습니다. E에서 V2를 고정했으므로 향후 durable shape 변경은 V3와 명시적 migration을 전제로 합니다.
 
 ## Contributing
 
-작은 commit으로 구현 과정을 남기되, 사용자에게 확인 가능한 수직 흐름 단위로 통합 PR을 만듭니다. 자세한 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md), [작업 workflow](docs/WORKFLOW.md), 완료된 [P0.1 계획](docs/P0_1_IMPLEMENTATION_PLAN.md)과 현재 [P0.2 계획](docs/P0_2_IMPLEMENTATION_PLAN.md)을 따릅니다.
+작은 commit으로 구현 과정을 남기되, 사용자에게 확인 가능한 수직 흐름 단위로 통합 PR을 만듭니다. 자세한 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md), [작업 workflow](docs/WORKFLOW.md), 완료된 [P0.1](docs/P0_1_IMPLEMENTATION_PLAN.md)·[P0.2 계획](docs/P0_2_IMPLEMENTATION_PLAN.md)과 현재 [P0.3 계획](docs/P0_3_IMPLEMENTATION_PLAN.md)을 따릅니다.

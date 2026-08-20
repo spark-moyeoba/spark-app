@@ -127,6 +127,8 @@ struct MoyeobaApp: App {
           return DemoScenarios.currentUserOfferExpired
         case "no-candidates":
           return DemoScenarios.noSchedulingCandidates
+        case "coordinating-session":
+          return DemoScenarios.accessibilityCoordinatingSession
         default:
           return DemoScenarios.standard
         }
@@ -186,7 +188,8 @@ struct MoyeobaApp: App {
       catalog: scenario.catalog,
       schedules: scenario.schedules,
       participantBusyIntervals: scenario.participantBusyIntervals,
-      events: scenario.events
+      events: scenario.events,
+      schedulingSessions: scenario.schedulingSessions
     )
   }
 

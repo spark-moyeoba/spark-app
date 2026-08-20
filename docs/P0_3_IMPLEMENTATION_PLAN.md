@@ -6,6 +6,7 @@
 - 공통 작업·파일 구성·agent 규칙: [WORKFLOW.md](WORKFLOW.md)
 - 제품·architecture·domain 결정: [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)
 - 완료된 P0.2 baseline: [P0_2_IMPLEMENTATION_PLAN.md](P0_2_IMPLEMENTATION_PLAN.md)
+- E 실행 결과와 남은 sign-off: [P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md)
 - 기여자가 먼저 읽을 요약: [../CONTRIBUTING.md](../CONTRIBUTING.md)
 
 이 계획은 구체적인 Swift 파일 수나 type 배치를 고정하지 않습니다. 명세에 나열된 type 목록을 파일 목록으로 해석하지 않으며, 필요한 abstraction은 실제 사용처가 생기는 묶음에서 도입합니다.

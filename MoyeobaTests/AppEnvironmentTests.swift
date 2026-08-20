@@ -101,7 +101,8 @@ final class AppEnvironmentTests: XCTestCase {
       catalog: scenario.catalog,
       schedules: scenario.schedules,
       participantBusyIntervals: scenario.participantBusyIntervals,
-      events: scenario.events
+      events: scenario.events,
+      schedulingSessions: scenario.schedulingSessions
     )
     let persistence = AppEnvironmentSnapshotPersistenceStub()
     let provider = DisconnectedAppleCalendarBusyProvider()
@@ -128,6 +129,9 @@ final class AppEnvironmentTests: XCTestCase {
     )
     let noCandidatesEnvironment = try AppEnvironment.demo(
       scenario: DemoScenarios.noSchedulingCandidates
+    )
+    let coordinatingEnvironment = try AppEnvironment.demo(
+      scenario: DemoScenarios.accessibilityCoordinatingSession
     )
 
     let emptySchedule = try await emptyEnvironment.scheduleRepository.snapshot(
@@ -168,6 +172,25 @@ final class AppEnvironmentTests: XCTestCase {
         $0.intervals == DemoScenarios.noSchedulingCandidateRanges
       }
     )
+
+    let coordinatingRepository = try XCTUnwrap(
+      coordinatingEnvironment.schedulingSessionRepository
+    )
+    let coordinatingSnapshot = try await coordinatingRepository.snapshot()
+    XCTAssertEqual(
+      coordinatingSnapshot.coordinatingSessions.map(\.title),
+      ["접근성 일정 조율"]
+    )
+  }
+
+  func testProductionStandardScenariosKeepSchedulingSessionsEmpty()
+    throws
+  {
+    XCTAssertTrue(DemoScenarios.standard.schedulingSessions.isEmpty)
+    let shiftedStandard = try DemoScenarios.standard(
+      relativeTo: MoyeobaTime.testReferenceDate.addingTimeInterval(86_400)
+    )
+    XCTAssertTrue(shiftedStandard.schedulingSessions.isEmpty)
   }
 
   private func uuid(_ suffix: Int) -> UUID {

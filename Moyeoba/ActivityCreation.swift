@@ -208,6 +208,11 @@ struct ActivityCreationView: View {
     case location
   }
 
+  private var selectedGroupName: String {
+    catalog.groups.first(where: { $0.id == model.draft.groupID })?.name
+      ?? "선택되지 않음"
+  }
+
   var body: some View {
     NavigationStack {
       Form {
@@ -216,12 +221,22 @@ struct ActivityCreationView: View {
             .focused($focusedField, equals: .title)
             .accessibilityIdentifier("activity.creation.title")
 
-          Picker("그룹", selection: $model.draft.groupID) {
-            ForEach(catalog.groups) { group in
-              Text(group.name).tag(group.id)
+          VStack(alignment: .leading, spacing: 8) {
+            Text("그룹")
+              .font(.subheadline.weight(.semibold))
+              .accessibilityHidden(true)
+            Picker("그룹", selection: $model.draft.groupID) {
+              ForEach(catalog.groups) { group in
+                Text(group.name).tag(group.id)
+              }
             }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("그룹")
+            .accessibilityValue(selectedGroupName)
+            .accessibilityIdentifier("activity.creation.group")
           }
-          .accessibilityIdentifier("activity.creation.group")
 
           TextField("장소 (선택)", text: $model.draft.location)
             .focused($focusedField, equals: .location)

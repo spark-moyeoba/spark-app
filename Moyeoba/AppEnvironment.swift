@@ -40,7 +40,7 @@ final class AppEnvironment {
       schedules: scenario.schedules,
       participantBusyIntervals: scenario.participantBusyIntervals,
       events: scenario.events,
-      schedulingSessions: []
+      schedulingSessions: scenario.schedulingSessions
     )
     let store = LocalAppStore(
       snapshot: snapshot,

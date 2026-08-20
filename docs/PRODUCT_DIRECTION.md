@@ -353,7 +353,7 @@ MeetingSeries
 
 **권장하지 않는다.**
 
-현재 P0.1/P0.2에서 만든 scheduling engine, Event 생성 흐름, repository 구조, navigation 등 재사용 가능한 부분이 많다.
+P0.1/P0.2에서 만든 scheduling engine, Event 생성 흐름, repository 구조, navigation 등 재사용 가능한 부분이 많았고 P0.3은 이를 두 제품 flow에 맞게 선택적으로 정렬했다.
 
 문제가 되는 것은 구현 품질보다 **제품의 interaction model이 충분히 명확하지 않았다는 점**이다.
 
@@ -366,8 +366,7 @@ MeetingSeries
 보다는
 
 ```text
-P0.2를 안정된 기준점으로 merge
-→ domain과 flow를 선택적으로 수정
+P0.3에서 활동 참여와 일정 조율의 domain·flow를 분리
 → 그 위에서 UI/UX 재설계
 ```
 
@@ -377,17 +376,9 @@ P0.2를 안정된 기준점으로 merge
 
 ## 11. 권장 개발 진행 순서
 
-### 현재
+### 현재: P0.3 — Product Model 정렬 release gate
 
-P0.2를 먼저 완결하고 `main`에 merge한다.
-
-이때 UI의 완성도를 이유로 P0.2를 계속 확장하지 않는다.
-
----
-
-### 다음 단계: P0.3 — Product Model 정렬
-
-P0.3에서는 새 기능을 대량 추가하기보다 **현재 구현을 제품 방향에 맞게 정렬**한다.
+P0.3에서는 새 기능을 대량 추가하기보다 **기존 구현을 제품 방향에 맞게 정렬**했으며, 현재 최종 회귀와 sign-off를 진행하고 있다.
 
 주요 범위:
 
@@ -400,7 +391,7 @@ P0.3에서는 새 기능을 대량 추가하기보다 **현재 구현을 제품 
 7. availability 입력이 자동 시간표를 보조하도록 구조 정리
 8. When2meet-style Grid는 필요 시 보조 UI로만 연결
 
-이 단계에서는 실제 backend나 복잡한 invite system까지 만들 필요가 없다.
+실제 backend나 복잡한 invite system은 포함하지 않았다.
 
 ---
 
@@ -442,21 +433,15 @@ Product model이 정리된 뒤 화면을 다시 구성한다.
 
 ### P1
 
-P1에서는 실제 서비스에 필요한 확장 기능을 붙인다.
+P1에서는 실제 서비스에 필요한 확장 기능을 붙인다. 정확한 범위는 UI/UX Polish 결과와 실제 사용자 검증을 바탕으로 다시 결정하며, 후보는 다음과 같다.
 
-후보:
-
-- Apple Calendar import/export
-- 사용자별 기본 시간표
-- 실제 그룹 생성/가입
+- 실제 인증과 그룹 생성/가입
 - backend synchronization
+- 사용자별 기본 시간표
+- 현재 busy input·one-way export를 넘어서는 Apple Calendar 연동 고도화
 - 정기 모임
-- 알림
-- 초대 링크/코드
+- 알림과 초대 링크/코드
 - timetable image/OCR import
-- 필요 시 availability Grid 고도화
-
-정확한 P1 범위는 P0.3 이후 다시 결정한다.
 
 ---
 
@@ -534,7 +519,7 @@ P0.1과 P0.2는 다음을 검증하는 단계였다.
 - 일정 추천 기준으로 `전원 / 운영진 / 최대 참석`을 사용한다.
 - 정기 모임은 중요하지만 초기 domain 재정렬 이후 단계적으로 구현한다.
 - 현재 구현을 전부 폐기하지 않는다.
-- **P0.2 merge → P0.3 product model 정렬 → UI/UX polish → P1 확장** 순서를 권장한다.
+- **P0.3 product model 정렬 → UI/UX polish → P1 확장** 순서로 진행한다.
 
 ---
 

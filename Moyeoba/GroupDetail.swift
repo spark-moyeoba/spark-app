@@ -164,6 +164,7 @@ struct GroupDetailRoot: View {
   private let environment: AppEnvironment
   private let group: Group?
   private let isSelected: Bool
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var model: GroupDetailModel?
   @State private var schedulingPresentation: GroupSchedulingPresentation?
   @State private var cancellationFailure = false
@@ -250,9 +251,10 @@ struct GroupDetailRoot: View {
     snapshot: GroupDetailSnapshot
   ) -> some View {
     List {
-      Section("활동") {
+      Section {
         if snapshot.events.isEmpty {
           Text("아직 확정된 활동이 없어요.")
+            .font(.body)
             .foregroundStyle(.secondary)
         } else {
           ForEach(snapshot.events) { event in
@@ -263,43 +265,75 @@ struct GroupDetailRoot: View {
                 currentUserID: environment.catalog.currentUser.id
               )
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(event.title)
+            .accessibilityValue(
+              EventPresentation.accessibilitySummary(
+                for: event,
+                catalog: environment.catalog,
+                currentUserID: environment.catalog.currentUser.id
+              )
+            )
+            .accessibilityHint("모임 상세를 엽니다.")
             .accessibilityIdentifier(
               "group.detail.event.\(event.id.uuidString.lowercased())"
             )
           }
         }
+      } header: {
+        Text("활동")
+          .font(.headline)
       }
 
-      Section("일정 조율 중") {
+      Section {
         if snapshot.coordinatingSessions.isEmpty {
           Text("진행 중인 일정 조율이 없어요.")
+            .font(.body)
             .foregroundStyle(.secondary)
         } else {
           ForEach(snapshot.coordinatingSessions) { item in
             schedulingSessionRow(item, events: snapshot.events)
           }
         }
+      } header: {
+        Text("일정 조율 중")
+          .font(.headline)
       }
 
-      Section("구성원") {
+      Section {
         ForEach(group.members, id: \.userID) { member in
-          HStack {
+          memberRowLayout {
             Text(
               environment.catalog.user(withID: member.userID)?.displayName
                 ?? "알 수 없음"
             )
-            Spacer()
+            .font(.body)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
             Text(member.role == .organizer ? "운영진" : "구성원")
+              .font(.body)
               .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
           }
           .accessibilityElement(children: .combine)
           .accessibilityIdentifier(
             "group.detail.member.\(member.userID.uuidString.lowercased())"
           )
         }
+      } header: {
+        Text("구성원")
+          .font(.headline)
       }
     }
     .accessibilityIdentifier("group.detail.content")
+  }
+
+  private var memberRowLayout: AnyLayout {
+    if dynamicTypeSize.isAccessibilitySize {
+      AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+    } else {
+      AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+    }
   }
 
   private func schedulingSessionRow(
@@ -319,6 +353,7 @@ struct GroupDetailRoot: View {
             systemName: isExpired || isTargetUnavailable
               ? "clock.badge.exclamationmark" : "clock"
           )
+          .accessibilityHidden(true)
           .foregroundStyle(
             isExpired || isTargetUnavailable ? Color.orange : Color.accentColor
           )
@@ -343,12 +378,22 @@ struct GroupDetailRoot: View {
           }
           Spacer()
           Image(systemName: "chevron.right")
+            .accessibilityHidden(true)
             .foregroundStyle(.tertiary)
         }
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .disabled(!isOwner || isTargetUnavailable)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("[일정 조율 중] \(session.title)")
+      .accessibilityValue(accessibilityValue(for: item))
+      .accessibilityHint(
+        accessibilityHint(
+          isOwner: isOwner,
+          isTargetUnavailable: isTargetUnavailable
+        )
+      )
       .accessibilityIdentifier(
         "group.detail.session.\(session.id.uuidString.lowercased())"
       )
@@ -370,6 +415,33 @@ struct GroupDetailRoot: View {
         )
       }
     }
+  }
+
+  private func accessibilityValue(
+    for item: GroupDetailSchedulingSession
+  ) -> String {
+    let deadline =
+      "기한 \(MoyeobaDateText.dateAndTime(item.session.schedulingScope.latestCandidateEnd))"
+    switch item.state {
+    case .active:
+      return deadline
+    case .deadlineExpired:
+      return "\(deadline), 기한 만료, 기한 재설정 또는 취소 필요"
+    case .rescheduleTargetUnavailable:
+      return "\(deadline), 대상 활동 종료, 세션 취소 필요"
+    }
+  }
+
+  private func accessibilityHint(
+    isOwner: Bool,
+    isTargetUnavailable: Bool
+  ) -> String {
+    if isTargetUnavailable {
+      return "대상 활동이 종료되어 세션을 재개할 수 없습니다."
+    }
+    return isOwner
+      ? "일정 조율을 재개합니다."
+      : "세션 소유자만 일정 조율을 재개할 수 있습니다."
   }
 
   private func present(

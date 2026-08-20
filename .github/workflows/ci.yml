@@ -67,6 +67,8 @@ jobs:
       - name: Run full UI quality gate
         if: github.event_name == 'workflow_dispatch'
         run: |
+          ui_result_bundle="$RUNNER_TEMP/MoyeobaUI.xcresult"
+          set +e
           xcodebuild -quiet \
             -project Moyeoba.xcodeproj \
             -scheme Moyeoba \
@@ -76,4 +78,14 @@ jobs:
             -destination-timeout 120 \
             -derivedDataPath "$RUNNER_TEMP/MoyeobaDerivedData" \
             -only-testing:MoyeobaUITests \
+            -resultBundlePath "$ui_result_bundle" \
             test
+          ui_test_exit=$?
+          set -e
+          if (( ui_test_exit != 0 )); then
+            if ! xcrun xcresulttool get test-results tests \
+              --path "$ui_result_bundle"; then
+              echo "::warning::Failed to extract UI test diagnostics from $ui_result_bundle"
+            fi
+          fi
+          exit "$ui_test_exit"

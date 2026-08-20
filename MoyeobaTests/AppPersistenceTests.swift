@@ -5,17 +5,18 @@ import XCTest
 
 final class AppPersistenceTests: XCTestCase {
   func testV2GoldenPayloadIsCanonicalAndDeterministic() throws {
-    let snapshot = try minimalSnapshot()
+    let snapshot = try finalP03Snapshot()
     let codec = AppSnapshotV2Codec()
 
     let first = try codec.encode(snapshot)
     let second = try codec.encode(snapshot)
+    let payload = String(decoding: first, as: UTF8.self)
 
     XCTAssertEqual(first, second)
     XCTAssertEqual(
-      String(decoding: first, as: UTF8.self),
+      payload,
       """
-      {"currentUserID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","events":[],"groups":[{"id":"cccccccc-cccc-4ccc-8ccc-ccccccccccc1","members":[{"role":"organizer","userID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"}],"name":"그룹"}],"participantBusyIntervals":[],"schedules":[],"schemaVersion":2,"sessions":[],"users":[{"displayName":"민서","emailAddress":"민서@example.invalid","id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","isVerified":true}]}
+      {"currentUserID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","events":[{"capacity":2,"creatorID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","end":"427056.3333333333","groupID":"ffffffff-ffff-4fff-8fff-fffffffffff1","id":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2","lifecycle":"active","location":"회의실 3","participants":[{"status":"attending","userID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"},{"status":"waitlisted","userID":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"},{"status":"waitlisted","userID":"cccccccc-cccc-4ccc-8ccc-ccccccccccc3"},{"status":"waitlisted","userID":"dddddddd-dddd-4ddd-8ddd-ddddddddddd4"}],"start":"423456.22222222225","title":"지속성 행사","waitlist":[{"offerExpiresAt":"509856.4444444445","participantID":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2","requestedAt":"323456.1111111111","status":"offered"},{"participantID":"cccccccc-cccc-4ccc-8ccc-ccccccccccc3","requestedAt":"323456.1111111111","status":"approved"},{"participantID":"dddddddd-dddd-4ddd-8ddd-ddddddddddd4","requestedAt":"323456.1111111111","status":"requested"}]}],"groups":[{"id":"ffffffff-ffff-4fff-8fff-fffffffffff1","members":[{"role":"member","userID":"dddddddd-dddd-4ddd-8ddd-ddddddddddd4"},{"role":"organizer","userID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"},{"role":"member","userID":"cccccccc-cccc-4ccc-8ccc-ccccccccccc3"},{"role":"organizer","userID":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"}],"name":"지속성 그룹"}],"participantBusyIntervals":[{"intervals":[{"end":"227056.987654321","start":"223456.123456789"}],"participantID":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2"}],"schedules":[{"end":"127057.123456789","id":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1","ownerID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","start":"123456.7891234568","title":"정밀 일정"}],"schemaVersion":2,"sessions":[{"attendancePolicy":"allOrganizers","availabilityOverrides":[{"cellStart":"522000.0","status":"available"},{"cellStart":"523800.0","status":"unavailable"}],"avoidancePresets":["dinner","lunch"],"capacity":4,"creatorID":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","durationMinutes":90,"groupID":"ffffffff-ffff-4fff-8fff-fffffffffff1","id":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee4","latestCandidateEnd":"550800.0","preset":"custom","rangeOverrides":[{"day":"486000.0","ranges":[{"end":"550800.0","id":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5","start":"522000.0"}]}],"rescheduleOf":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2","searchStartDay":"486000.0","status":"coordinating","targetParticipantIDs":["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2","cccccccc-cccc-4ccc-8ccc-ccccccccccc3","dddddddd-dddd-4ddd-8ddd-ddddddddddd4"],"timeOrdering":"later","title":"최종 V2 일정 조율"}],"users":[{"displayName":"민서","emailAddress":"민서@example.invalid","id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","isVerified":true},{"displayName":"도윤","emailAddress":"도윤@example.invalid","id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2","isVerified":true},{"displayName":"서연","emailAddress":"서연@example.invalid","id":"cccccccc-cccc-4ccc-8ccc-ccccccccccc3","isVerified":true},{"displayName":"지우","emailAddress":"지우@example.invalid","id":"dddddddd-dddd-4ddd-8ddd-ddddddddddd4","isVerified":true}]}
 
       """
     )
@@ -861,6 +862,64 @@ final class AppPersistenceTests: XCTestCase {
     )
   }
 
+  private func finalP03Snapshot() throws -> AppDomainSnapshot {
+    let base = try lifecycleSnapshot()
+    let group = try XCTUnwrap(base.catalog.groups.first)
+    let calendar = MoyeobaTime.seoulCalendar()
+    let searchStartDay = calendar.startOfDay(
+      for: Date(timeIntervalSinceReferenceDate: 523_456)
+    )
+    let rangeStart = searchStartDay.addingTimeInterval(10 * 3_600)
+    let rangeEnd = searchStartDay.addingTimeInterval(18 * 3_600)
+    let session = try SchedulingSession(
+      id: uuid("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee4"),
+      groupID: group.id,
+      creatorID: base.catalog.currentUser.id,
+      title: "최종 V2 일정 조율",
+      rescheduleOf: try XCTUnwrap(base.events.first?.id),
+      durationMinutes: 90,
+      attendancePolicy: .allOrganizers,
+      targetParticipantIDs: group.memberIDs,
+      schedulingScope: EventSchedulingScope(
+        searchStartDay: searchStartDay,
+        preset: .custom,
+        latestCandidateEnd: rangeEnd,
+        rangeOverrides: [
+          EventCandidateDayOverride(
+            day: searchStartDay,
+            ranges: [
+              EventCandidateRangeDraft(
+                id: uuid("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5"),
+                start: rangeStart,
+                end: rangeEnd
+              )
+            ]
+          )
+        ],
+        availabilityOverrides: [
+          EventAvailabilityOverride(
+            cellStart: rangeStart,
+            status: .available
+          ),
+          EventAvailabilityOverride(
+            cellStart: rangeStart.addingTimeInterval(1_800),
+            status: .unavailable
+          ),
+        ]
+      ),
+      avoidancePresets: [.dinner, .lunch],
+      timeOrdering: .later,
+      capacity: 4
+    )
+    return try AppDomainSnapshot(
+      catalog: base.catalog,
+      schedules: base.schedules,
+      participantBusyIntervals: base.participantBusyIntervals,
+      events: base.events,
+      schedulingSessions: [session]
+    )
+  }
+
   private func snapshot(for scenario: DemoScenario) throws
     -> AppDomainSnapshot
   {
@@ -868,7 +927,8 @@ final class AppPersistenceTests: XCTestCase {
       catalog: scenario.catalog,
       schedules: scenario.schedules,
       participantBusyIntervals: scenario.participantBusyIntervals,
-      events: scenario.events
+      events: scenario.events,
+      schedulingSessions: scenario.schedulingSessions
     )
   }
 
