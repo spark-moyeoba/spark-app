@@ -31,9 +31,11 @@ jobs:
         run: swift --version
 
       # Required check가 path filter로 skip되면 pending으로 merge가 막히므로
-      # path filter 없이 모든 PR에서 실행한다.
+      # path filter 없이 모든 PR에서 실행한다. checkout의 safe.directory 설정은
+      # 임시 HOME에 기록되어 container job의 이후 step에는 남지 않으므로 직접 등록한다.
       - name: Check diff hygiene
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git diff --check \
             "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}"
 
