@@ -989,15 +989,25 @@ private struct EventCreationFormView: View {
                 .onSubmit { isTitleFocused = false }
                 .accessibilityIdentifier("event.creation.title")
 
-              Picker("그룹", selection: $model.draft.groupID) {
-                ForEach(catalog.groups) { group in
-                  Text(group.name).tag(group.id)
+              VStack(alignment: .leading, spacing: 8) {
+                Text("그룹")
+                  .font(.subheadline.weight(.semibold))
+                  .accessibilityHidden(true)
+                Picker("그룹", selection: $model.draft.groupID) {
+                  ForEach(catalog.groups) { group in
+                    Text(group.name).tag(group.id)
+                  }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .onChange(of: model.draft.groupID) { _, groupID in
+                  selectGroup(groupID)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("그룹")
+                .accessibilityValue(selectedGroupName)
+                .accessibilityIdentifier("event.creation.group")
               }
-              .onChange(of: model.draft.groupID) { _, groupID in
-                selectGroup(groupID)
-              }
-              .accessibilityIdentifier("event.creation.group")
 
               if case .failed(.input(.emptyTitle)) = model.phase {
                 validationLabel("모임 이름을 입력해 주세요.")
@@ -1328,6 +1338,11 @@ private struct EventCreationFormView: View {
       return []
     }
     return group.memberIDs.compactMap(catalog.user(withID:))
+  }
+
+  private var selectedGroupName: String {
+    catalog.groups.first(where: { $0.id == model.draft.groupID })?.name
+      ?? "선택되지 않음"
   }
 
   private var rescheduleParticipants: [UserProfile] {
@@ -3231,6 +3246,8 @@ private struct WeekDateSelector: View {
 }
 
 struct EventSummaryRow: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
   let event: Event
   let catalog: DemoCatalog
   let currentUserID: UUID
@@ -3242,29 +3259,26 @@ struct EventSummaryRow: View {
           .font(.headline)
           .foregroundStyle(.primary)
           .multilineTextAlignment(.leading)
+          .fixedSize(horizontal: false, vertical: true)
 
-        Label(
-          MoyeobaDateText.interval(start: event.start, end: event.end),
-          systemImage: "clock"
-        )
+        HStack(spacing: 8) {
+          Image(systemName: "clock")
+            .accessibilityHidden(true)
+          Text(MoyeobaDateText.interval(start: event.start, end: event.end))
+            .fixedSize(horizontal: false, vertical: true)
+        }
 
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: 10) {
-            groupLabel
-            Spacer(minLength: 4)
-            statusLabel
-          }
-
-          VStack(alignment: .leading, spacing: 8) {
-            groupLabel
-            statusLabel
-          }
+        participantSummaryLayout {
+          groupLabel
+          Spacer(minLength: 4)
+          statusLabel
         }
       }
 
       Image(systemName: "chevron.right")
         .font(.caption.bold())
         .foregroundStyle(.tertiary)
+        .accessibilityHidden(true)
     }
     .font(.subheadline)
     .foregroundStyle(.secondary)
@@ -3277,21 +3291,34 @@ struct EventSummaryRow: View {
   }
 
   private var groupLabel: some View {
-    Label(
-      EventPresentation.groupName(for: event, catalog: catalog),
-      systemImage: "person.3"
-    )
-    .lineLimit(1)
+    HStack(spacing: 8) {
+      Image(systemName: "person.3")
+        .accessibilityHidden(true)
+      Text(EventPresentation.groupName(for: event, catalog: catalog))
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private var participantSummaryLayout: AnyLayout {
+    if dynamicTypeSize.isAccessibilitySize {
+      AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+    } else {
+      AnyLayout(HStackLayout(spacing: 10))
+    }
   }
 
   private var statusLabel: some View {
-    Label(statusText, systemImage: statusSymbolName)
-      .font(.caption.weight(.semibold))
-      .foregroundStyle(statusColor)
-      .padding(.horizontal, 9)
-      .padding(.vertical, 6)
-      .background(statusColor.opacity(0.12), in: Capsule())
-      .fixedSize(horizontal: true, vertical: false)
+    HStack(spacing: 6) {
+      Image(systemName: statusSymbolName)
+        .accessibilityHidden(true)
+      Text(statusText)
+    }
+    .font(.caption.weight(.semibold))
+    .foregroundStyle(statusColor)
+    .padding(.horizontal, 9)
+    .padding(.vertical, 6)
+    .background(statusColor.opacity(0.12), in: Capsule())
+    .fixedSize(horizontal: true, vertical: false)
   }
 
   private var statusText: String {

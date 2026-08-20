@@ -221,18 +221,18 @@ final class P0_2ReleaseGateTests: XCTestCase {
     XCTAssertEqual(calendar.fetchCallCount, 0)
   }
 
-  func testV2PayloadRecursivelyExcludesCalendarAndRecommendationMetadata()
+  func testV2PayloadRecursivelyExcludesTransientCalendarAndRecommendationMetadata()
     throws
   {
-    let snapshot = try snapshot(for: DemoScenarios.currentUserOfferExpired)
+    let snapshot = try snapshotWithSchedulingSession(
+      for: DemoScenarios.currentUserOfferExpired
+    )
     let payload = try AppSnapshotV2Codec().encode(snapshot)
     let object = try JSONSerialization.jsonObject(with: payload)
     let keys = recursiveJSONKeys(in: object)
     let lowercaseKeys = Set(keys.map { $0.lowercased() })
     let forbiddenKeys: Set<String> = [
       "attendees",
-      "availabilityoverrides",
-      "avoidancepresets",
       "calendareventidentifier",
       "calendaridentifier",
       "calendaritemidentifier",
@@ -240,19 +240,15 @@ final class P0_2ReleaseGateTests: XCTestCase {
       "candidateranges",
       "eventcreationdraft",
       "eventidentifier",
-      "latestcandidateend",
-      "location",
       "manualcalendarfallback",
       "minimumparticipants",
       "notes",
-      "rangeoverrides",
       "recommendationresult",
       "schedulingmaterialization",
       "schedulingscope",
       "selectedcandidate",
       "sharepayload",
       "timelineevaluations",
-      "timeordering",
       "url",
     ]
 
@@ -261,7 +257,9 @@ final class P0_2ReleaseGateTests: XCTestCase {
     XCTAssertFalse(lowercaseKeys.contains { $0.contains("recommendation") })
     XCTAssertTrue(
       keys.isSuperset(of: [
-        "events", "offerExpiresAt", "schemaVersion", "waitlist",
+        "attendancePolicy", "events", "latestCandidateEnd",
+        "offerExpiresAt", "schemaVersion", "searchStartDay", "sessions",
+        "targetParticipantIDs", "waitlist",
       ]))
   }
 
@@ -430,7 +428,42 @@ final class P0_2ReleaseGateTests: XCTestCase {
       catalog: scenario.catalog,
       schedules: scenario.schedules,
       participantBusyIntervals: scenario.participantBusyIntervals,
-      events: scenario.events
+      events: scenario.events,
+      schedulingSessions: scenario.schedulingSessions
+    )
+  }
+
+  private func snapshotWithSchedulingSession(
+    for scenario: DemoScenario
+  ) throws -> AppDomainSnapshot {
+    let base = try snapshot(for: scenario)
+    let event = try XCTUnwrap(base.events.first)
+    let group = try XCTUnwrap(
+      base.catalog.groups.first { $0.id == event.groupID }
+    )
+    let calendar = MoyeobaTime.seoulCalendar()
+    let schedulingScope = EventSchedulingScopeMaterializer(
+      calendar: calendar
+    ).defaultScope(capturedNow: MoyeobaTime.testReferenceDate)
+    let session = try SchedulingSession(
+      id: uuid(9_003),
+      groupID: group.id,
+      creatorID: event.creatorID,
+      title: "V2 transient metadata 검증",
+      durationMinutes: 60,
+      attendancePolicy: .allOrganizers,
+      targetParticipantIDs: group.memberIDs,
+      schedulingScope: schedulingScope,
+      avoidancePresets: [.lunch],
+      timeOrdering: .earlier,
+      capacity: group.memberIDs.count
+    )
+    return try AppDomainSnapshot(
+      catalog: base.catalog,
+      schedules: base.schedules,
+      participantBusyIntervals: base.participantBusyIntervals,
+      events: base.events,
+      schedulingSessions: [session]
     )
   }
 

@@ -5,6 +5,7 @@
 - 작업과 coding agent 규칙: [WORKFLOW.md](WORKFLOW.md)
 - P0.1 통합 PR과 작업 체크리스트: [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md)
 - P0.2 통합 PR과 완료 기준: [P0_2_IMPLEMENTATION_PLAN.md](P0_2_IMPLEMENTATION_PLAN.md)
+- P0.3 제품 모델 정렬과 완료 기준: [P0_3_IMPLEMENTATION_PLAN.md](P0_3_IMPLEMENTATION_PLAN.md)
 - 빠른 참여 규범: [../CONTRIBUTING.md](../CONTRIBUTING.md)
 
 ## 1. 이름과 제품 관계
@@ -87,6 +88,17 @@ P0.2의 첫 wire schema는 V1로 고정합니다. 실제 V2가 필요한 persist
 
 구체적인 A~G 순서, 포함·제외와 verification은 [P0.2 구현 계획](P0_2_IMPLEMENTATION_PLAN.md)이 소유합니다.
 
+### P0.3 — 그룹 활동 참여와 일정 조율의 분리
+
+> P0.3은 P0.1/P0.2에서 일정 추천을 사실상 유일한 모임 생성 flow로 다루던 제품 모델을 대체합니다.
+
+모여봐의 제품 정의는 “그룹 활동의 참여자를 관리하고, 필요할 때 구성원의 시간표를 비교해 최적의 모임 시간을 찾아주는 앱”입니다. 그룹을 중심으로 다음 두 flow를 분리합니다.
+
+- 시간이 정해진 `활동 만들기`: SchedulingEngine 없이 활동을 확정하고 그룹 구성원이 `참여하기`/`참여 취소`로 명단을 관리합니다.
+- 시간이 미정인 `일정 만들기`: `AttendancePolicy`에 따라 추천을 계산하고 durable `SchedulingSession`으로 재개한 뒤 활동으로 확정합니다.
+
+P0.3은 A의 그룹 역할·V2 도입, B의 policy 전환, C의 활동과 열린 participation, D의 재개 가능한 일정 조율, E의 회귀·문서·wire 계약 고정으로 완결합니다. 홈 3-섹션 재편과 화면 수 축소는 후속 UI/UX Polish가 소유합니다.
+
 ### P0.3 A — 그룹 역할과 V2 schema
 
 P0.3 A는 P0.2의 평평한 `Group.memberIDs`와 V1 wire schema 결정을 다음과 같이 대체합니다.
@@ -142,16 +154,26 @@ P0.3 D는 추천 화면을 transient draft로만 유지하던 결정을 다음�
 - V2 schema version은 올리지 않고 top-level `sessions` record와 명시적 DTO mapping을 추가합니다. Domain type은 `Codable`로 만들지 않으며, session nested date/UUID/enum도 기존 canonical scalar 규칙을 적용합니다.
 - 모임 탭의 그룹 진입점에서 그룹별 활동, 진행 중 조율 세션, 구성원 role을 확인합니다. 진행 중 세션은 같은 flow로 재개하고, 확정 후 세션 목록에서 사라진 Event가 활동 목록에 나타납니다. 활동 이력은 숨기지 않되 활성 예정 활동을 과거·취소 활동보다 먼저 표시합니다. 세션 만료와 재개 가능 여부는 View가 아니라 주입 clock을 사용하는 feature model이 계산합니다.
 
+### P0.3 E — release gate와 V2 고정
+
+P0.3 E는 A~D의 통합 회귀와 문서 정합을 확인하고 배포 전 진화 상태였던 V2 wire 계약을 다음과 같이 고정합니다.
+
+- V2 golden은 role 있는 그룹 멤버십, Schedule·busy interval, `location`·선택 `capacity`·`attending/waitlisted`·waitlist lifecycle을 포함한 Event, 재개 입력 전체를 가진 SchedulingSession의 canonical shape를 함께 고정합니다.
+- V2 encode는 동일 snapshot에 대해 byte-for-byte deterministic하고, UUID·date scalar와 collection order는 기존 canonical 규칙을 유지합니다. Calendar 원문, materialization, 추천 결과와 선택 candidate 같은 파생·외부 metadata는 저장하지 않습니다.
+- 이 gate 이후 durable shape 변경은 `schemaVersion: 2` 정의를 덮어쓰지 않습니다. V3 DTO와 지원 범위에 맞는 명시적 migration 또는 typed unsupported 경로를 설계합니다.
+- P0.3 완료 판정은 package·app unit·UI 전체 회귀, 최신 main의 수동 `workflow_dispatch`, 두 제품 flow의 happy path/경계와 접근성·appearance 확인, README·CONTRIBUTING·제품 방향 문서 일치를 실제 실행 기록으로 남긴 뒤 이루어집니다.
+
 ### P1
 
-- Onboarding과 실제 학교 이메일 인증
-- Backend와 network repository
-- Push/local notification과 NotificationService
-- Deep link와 실제 권한 검증
-- 시간표 OCR과 자연어 Event 생성
-- AI 공지·리마인드 보조
-- 반복 Event
-- Substitute와 대타 제안
+정확한 범위는 후속 UI/UX·사용자 검증 후 결정하며, 아래 항목은 후보입니다.
+
+- 실제 인증과 그룹 생성·가입
+- Backend synchronization과 network repository
+- 사용자별 기본 시간표
+- 현재 busy input·one-way export를 넘어서는 Apple Calendar 연동 고도화
+- 반복 Event와 시간 재조율형 정기 모임
+- Push/local notification과 초대 link/code
+- 시간표 image/OCR import
 
 Network repository를 도입할 때 decoding, mapping과 계산 비용을 포함해 repository actor isolation을 다시 검토합니다.
 

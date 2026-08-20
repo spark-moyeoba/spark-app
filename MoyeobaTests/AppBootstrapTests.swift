@@ -247,8 +247,9 @@ final class AppBootstrapTests: XCTestCase {
     guard case .recovery(let recovery) = model.phase else {
       return XCTFail("Reset failure must restore recovery")
     }
-    guard case .unsupportedVersion(let version, let mismatch) =
-      recovery.reason
+    guard
+      case .unsupportedVersion(let version, let mismatch) =
+        recovery.reason
     else {
       return XCTFail("Reset failure must preserve the original reason")
     }
@@ -463,7 +464,8 @@ final class AppBootstrapTests: XCTestCase {
       catalog: scenario.catalog,
       schedules: scenario.schedules,
       participantBusyIntervals: scenario.participantBusyIntervals,
-      events: scenario.events
+      events: scenario.events,
+      schedulingSessions: scenario.schedulingSessions
     )
   }
 

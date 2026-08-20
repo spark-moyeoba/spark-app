@@ -58,6 +58,21 @@ struct DemoScenario: Hashable, Sendable {
   let schedules: [ScheduleBlock]
   let participantBusyIntervals: [ParticipantBusyIntervals]
   let events: [Event]
+  let schedulingSessions: [SchedulingSession]
+
+  init(
+    catalog: DemoCatalog,
+    schedules: [ScheduleBlock],
+    participantBusyIntervals: [ParticipantBusyIntervals],
+    events: [Event],
+    schedulingSessions: [SchedulingSession] = []
+  ) {
+    self.catalog = catalog
+    self.schedules = schedules
+    self.participantBusyIntervals = participantBusyIntervals
+    self.events = events
+    self.schedulingSessions = schedulingSessions
+  }
 }
 
 enum DemoScenarios {
@@ -74,6 +89,8 @@ enum DemoScenarios {
     DemoDataFactory.makeCurrentUserOfferedScenario(offerExpiresAtNow: true)
   static let noSchedulingCandidates =
     DemoDataFactory.makeNoSchedulingCandidatesScenario()
+  static let accessibilityCoordinatingSession =
+    DemoDataFactory.makeAccessibilityCoordinatingSessionScenario()
 
   static let noSchedulingCandidateRanges = (0..<3).map {
     DemoDataFactory.interval(
@@ -170,7 +187,8 @@ private enum DemoDataFactory {
         catalog: catalog,
         schedules: [try currentUserSchedule()],
         participantBusyIntervals: standardBusyIntervals(),
-        events: [event]
+        events: [event],
+        schedulingSessions: []
       )
     }
   }
@@ -248,8 +266,39 @@ private enum DemoDataFactory {
       catalog: scenario.catalog,
       schedules: schedules,
       participantBusyIntervals: participantBusyIntervals,
-      events: events
+      events: events,
+      schedulingSessions: []
     )
+  }
+
+  static func makeAccessibilityCoordinatingSessionScenario()
+    -> DemoScenario
+  {
+    checked {
+      let scenario = makeStandardScenario()
+      let session = try SchedulingSession(
+        id: uuid("00000000-0000-4000-8000-000000000040"),
+        groupID: groupID,
+        creatorID: currentUserID,
+        title: "접근성 일정 조율",
+        durationMinutes: 60,
+        attendancePolicy: .allOrganizers,
+        targetParticipantIDs: scenario.catalog.groups[0].memberIDs,
+        schedulingScope: EventSchedulingScopeMaterializer().defaultScope(
+          capturedNow: MoyeobaTime.testReferenceDate
+        ),
+        avoidancePresets: [.dinner],
+        timeOrdering: .standard,
+        capacity: nil
+      )
+      return DemoScenario(
+        catalog: scenario.catalog,
+        schedules: scenario.schedules,
+        participantBusyIntervals: scenario.participantBusyIntervals,
+        events: scenario.events,
+        schedulingSessions: [session]
+      )
+    }
   }
 
   static func makeEmptyScenario() -> DemoScenario {
