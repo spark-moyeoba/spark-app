@@ -1,102 +1,42 @@
-name: CI
+name: PR Quick Gate
 
 "on":
   pull_request:
     branches:
       - main
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: pr-quick-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-  DESTINATION: platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5
-
 jobs:
-  build-and-unit-test:
-    name: Build and Unit Tests
-    runs-on: macos-26
-    timeout-minutes: 30
+  quick-gate:
+    name: Quick Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: swift:6.3.3-noble
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Record toolchain
+        run: swift --version
+
+      # Required check가 path filter로 skip되면 pending으로 merge가 막히므로
+      # path filter 없이 모든 PR에서 실행한다.
+      - name: Check diff hygiene
         run: |
-          sw_vers
-          xcodebuild -version
-          xcrun swiftc --version
-          xcrun simctl list runtimes
+          git diff --check \
+            "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}"
 
       - name: Test SchedulingEngine
         working-directory: Packages/SchedulingEngine
         run: swift test
-
-      - name: Build app
-        run: |
-          xcodebuild -quiet \
-            -project Moyeoba.xcodeproj \
-            -scheme Moyeoba \
-            -configuration Debug \
-            -destination "$DESTINATION" \
-            -destination-timeout 120 \
-            -derivedDataPath "$RUNNER_TEMP/MoyeobaDerivedData" \
-            clean build
-
-      - name: Run unit tests
-        run: |
-          xcodebuild -quiet \
-            -project Moyeoba.xcodeproj \
-            -scheme Moyeoba \
-            -testPlan Moyeoba \
-            -configuration Debug \
-            -destination "$DESTINATION" \
-            -destination-timeout 120 \
-            -derivedDataPath "$RUNNER_TEMP/MoyeobaDerivedData" \
-            -only-testing:MoyeobaTests \
-            test
-
-      - name: Run full UI quality gate
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          ui_result_bundle="$RUNNER_TEMP/MoyeobaUI.xcresult"
-          set +e
-          xcodebuild -quiet \
-            -project Moyeoba.xcodeproj \
-            -scheme Moyeoba \
-            -testPlan Moyeoba \
-            -configuration Debug \
-            -destination "$DESTINATION" \
-            -destination-timeout 120 \
-            -derivedDataPath "$RUNNER_TEMP/MoyeobaDerivedData" \
-            -only-testing:MoyeobaUITests \
-            -resultBundlePath "$ui_result_bundle" \
-            test
-          ui_test_exit=$?
-          set -e
-          if (( ui_test_exit != 0 )); then
-            if ! xcrun xcresulttool get test-results tests \
-              --path "$ui_result_bundle"; then
-              echo "::warning::Failed to extract UI test diagnostics from $ui_result_bundle"
-            fi
-          fi
-          exit "$ui_test_exit"
-
-      # test tree 출력에는 screenshot attachment가 포함되지 않으므로
-      # 실패 화면을 확인하려면 result bundle 자체가 필요하다.
-      - name: Upload UI result bundle
-        if: failure() && github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: MoyeobaUI-xcresult
-          path: ${{ runner.temp }}/MoyeobaUI.xcresult
-          retention-days: 14
-          if-no-files-found: warn

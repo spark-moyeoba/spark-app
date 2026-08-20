@@ -117,7 +117,20 @@ P0.1에는 복잡한 production emergency 절차를 만들지 않습니다.
 
 P0.1에서는 필수 승인 인원, CODEOWNERS, stale approval 취소, 모든 conversation 해결, signed commit, merge queue와 path별 reviewer 규칙을 강제하지 않습니다. GitHub plan이나 repository visibility로 기술적 보호를 사용할 수 없더라도 같은 원칙을 팀 합의로 운영하며 유료 plan을 필수 조건으로 만들지 않습니다.
 
-Shared scheme과 test plan이 준비되면 기본 CI를 추가합니다. CI Baseline이 merge됐다는 이유만으로 즉시 required check로 지정하지 않고, package 변경과 app/unit-test 변경을 포함한 실제 PR에서 build와 unit test check가 안정적으로 성공한 뒤 활성화합니다. 구체적인 PR 번호나 성공 횟수는 강제하지 않으며 required check는 build와 unit test만 유지합니다. 모든 UI test나 전체 test plan을 매 PR마다 강제하지 않습니다.
+CI는 macOS runner 비용을 iteration loop에서 분리하기 위해 두 workflow로 운영합니다.
+
+- **PR Quick Gate** (`.github/workflows/ci.yml`): 모든 `main` 대상 PR에서 자동 실행합니다. Ubuntu의 Swift 6.3.3 container에서 diff hygiene(`git diff --check`)과 SchedulingEngine package test를 실행합니다. Required check가 path filter 때문에 skip되면 pending으로 남아 merge를 막을 수 있으므로 path filter 없이 항상 실행하며, required check로는 Quick Gate만 지정합니다.
+- **Xcode Gate** (`.github/workflows/xcode-gate.yml`): macOS 26 runner에서 `workflow_dispatch`로만 실행합니다. `pr_number`를 지정하면 GitHub API로 mergeability 재계산을 강제한 뒤 해당 PR의 synthetic merge commit(`refs/pull/<N>/merge`)을 checkout하고 `merge_commit_sha` 일치를 확인하므로, 자동 `pull_request` CI와 같은 의미의 merged result를 검사합니다. Conflict 상태 PR은 명시적으로 실패합니다. `pr_number`를 비우면 dispatch한 ref의 HEAD를 검사합니다. 두 level 모두 Darwin Foundation에서 SchedulingEngine package test를 함께 실행합니다.
+  - `unit`: app build + unit test (`MoyeobaTests`)
+  - `full`: clean build + 전체 test plan(unit + UI). 실패하면 `.xcresult` result bundle을 artifact로 업로드합니다(보존 7일).
+
+Merge discipline은 다음과 같습니다.
+
+- Code PR은 merge 전에 `pr_number`를 지정한 Xcode Gate `unit` 통과를 확인하고, 실행한 workflow run URL을 PR description이나 comment에 기록해 verification provenance를 남깁니다. 문서만 변경한 PR은 Xcode Gate를 생략할 수 있습니다.
+- Milestone 완료와 release candidate에는 Xcode Gate `full`을 실행합니다.
+- CI workflow 자체나 Xcode 환경(`DEVELOPER_DIR`, `DESTINATION` 등)을 바꾸는 PR은 main의 workflow가 아직 옛 버전이므로 해당 PR branch에서 dispatch합니다. `workflow_dispatch` workflow는 파일이 default branch에 merge된 뒤부터 수동 실행할 수 있습니다.
+
+Dispatch run은 PR checks에 자동으로 붙지 않으므로 위 provenance 기록이 gate 통과 증거입니다. 모든 UI test나 전체 test plan을 매 PR마다 강제하지 않습니다.
 
 ## Verification과 Definition of Done
 

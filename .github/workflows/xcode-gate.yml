@@ -1,0 +1,145 @@
+name: Xcode Gate
+
+"on":
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Verification level
+        required: true
+        default: unit
+        type: choice
+        options:
+          - unit
+          - full
+      pr_number:
+        description: >-
+          PR number to verify. 지정하면 해당 PR의 synthetic merge commit
+          (refs/pull/<N>/merge)을 검사하고, 비우면 dispatch한 ref의 HEAD를 검사한다.
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: xcode-gate-${{ inputs.pr_number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  DESTINATION: platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5
+
+jobs:
+  xcode-gate:
+    name: Xcode Gate
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      # refs/pull/<N>/merge는 mergeability 조회 없이는 stale할 수 있으므로
+      # GET /pulls로 재계산을 강제한 뒤 merge_commit_sha를 확보한다.
+      - name: Resolve PR merge commit
+        id: merge-ref
+        if: inputs.pr_number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          mergeable="null"
+          for _ in $(seq 1 10); do
+            mergeable=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
+              --jq '.mergeable')
+            if [ "$mergeable" != "null" ]; then
+              break
+            fi
+            sleep 3
+          done
+          if [ "$mergeable" != "true" ]; then
+            echo "::error::PR #${PR_NUMBER} is not mergeable (mergeable: ${mergeable})"
+            exit 1
+          fi
+          merge_sha=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
+            --jq '.merge_commit_sha')
+          echo "merge commit: ${merge_sha}"
+          echo "sha=${merge_sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || github.ref }}
+          persist-credentials: false
+
+      - name: Verify checked-out merge commit
+        if: inputs.pr_number != ''
+        env:
+          EXPECTED_SHA: ${{ steps.merge-ref.outputs.sha }}
+        run: |
+          actual=$(git rev-parse HEAD)
+          if [ "$actual" != "$EXPECTED_SHA" ]; then
+            echo "::error::HEAD ${actual} does not match merge_commit_sha ${EXPECTED_SHA}"
+            exit 1
+          fi
+
+      - name: Record toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun swiftc --version
+
+      # Linux Quick Gate와 별개로 Darwin Foundation에서 engine을 검증한다.
+      # test plan에는 SchedulingEngineTests가 없으므로 이 step이 유일한 Darwin 경로다.
+      - name: Test SchedulingEngine
+        working-directory: Packages/SchedulingEngine
+        run: swift test
+
+      - name: Build and run unit tests
+        if: inputs.level == 'unit'
+        run: |
+          xcodebuild -quiet \
+            -project Moyeoba.xcodeproj \
+            -scheme Moyeoba \
+            -testPlan Moyeoba \
+            -configuration Debug \
+            -destination "$DESTINATION" \
+            -destination-timeout 120 \
+            -derivedDataPath "$RUNNER_TEMP/MoyeobaDerivedData" \
+            -only-testing:MoyeobaTests \
+            test
+
+      - name: Run full release gate
+        if: inputs.level == 'full'
+        run: |
+          result_bundle="$RUNNER_TEMP/MoyeobaFull.xcresult"
+          set +e
+          xcodebuild -quiet \
+            -project Moyeoba.xcodeproj \
+            -scheme Moyeoba \
+            -testPlan Moyeoba \
+            -configuration Debug \
+            -destination "$DESTINATION" \
+            -destination-timeout 120 \
+            -derivedDataPath "$RUNNER_TEMP/MoyeobaDerivedData" \
+            -resultBundlePath "$result_bundle" \
+            clean test
+          test_exit=$?
+          set -e
+          if (( test_exit != 0 )); then
+            if ! xcrun xcresulttool get test-results tests \
+              --path "$result_bundle"; then
+              echo "::warning::Failed to extract test diagnostics from $result_bundle"
+            fi
+          fi
+          exit "$test_exit"
+
+      # test tree 출력에는 screenshot attachment가 포함되지 않으므로
+      # 실패 화면을 확인하려면 result bundle 자체가 필요하다.
+      - name: Upload full result bundle
+        if: failure() && inputs.level == 'full'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: MoyeobaFull-xcresult
+          path: ${{ runner.temp }}/MoyeobaFull.xcresult
+          retention-days: 7
+          if-no-files-found: warn
