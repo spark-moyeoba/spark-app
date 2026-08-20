@@ -15,7 +15,7 @@
 
 이 계획은 구체적인 Swift 파일 수나 type 배치를 고정하지 않습니다. 필요한 abstraction은 실제 사용처가 생기는 묶음에서 도입합니다.
 
-> 개정 이력: 2026-08-20 초안 작성(코드베이스 전수 감사, 세 순서 대안 비교, 계약·완결성 검증 2회, 팀 리뷰 2회 반영). 같은 날 CI 2-workflow 개편과 `637f3e1` full run 결과 반영. 2026-08-21 임시 CI 운영 규율 추가 후, 승인 보류 리뷰(blocking 11건)를 반영해 재개정 — D의 Event 전체 command 포함, 동시 join의 P0.3 C 계약 유지, confirm의 서버 hard-constraint 검증 필수화, profile privacy 분리와 V3 시점 조정, A 인증 상태표, B live catalog·refresh 계약, mutation 공통 계약(idempotency·응답 역전), C busy read-set 계약, membership 이탈 P1 제외, 검증 3층, 완료 문장 축소. UI/UX Polish는 P0.4로 분리하고 임시 CI 규율은 CI_OUTAGE_LEDGER로 이관.
+> 개정 이력: 2026-08-20 초안 작성(코드베이스 전수 감사, 세 순서 대안 비교, 계약·완결성 검증 2회, 팀 리뷰 2회 반영). 같은 날 CI 2-workflow 개편과 `637f3e1` full run 결과 반영. 2026-08-21 임시 CI 운영 규율 추가 후, 승인 보류 리뷰(blocking 11건)를 반영해 재개정 — D의 Event 전체 command 포함, 동시 join의 P0.3 C 계약 유지, confirm의 서버 hard-constraint 검증 필수화, profile privacy 분리와 V3 시점 조정, A 인증 상태표, B live catalog·refresh 계약, mutation 공통 계약(idempotency·응답 역전), C busy read-set 계약, membership 이탈 P1 제외, 검증 3층, 완료 문장 축소. UI/UX Polish는 P0.4로 분리하고 임시 CI 규율은 CI_OUTAGE_LEDGER로 이관. 같은 날 2차 리뷰를 반영해 SIWA token·session·provisioning 보안 계약(Gate 0-2), wire actingUserID 금지, invite code TTL·권한 계약, D1/D2 별도 branch와 gating 경계, remote busy의 snapshot cache 저장 경계와 publish 실패 상태, UI 실패 원인 문구 완화(첫 건 확정·둘째 추정), 수동 검증 한정 문장 통일을 추가. 문서 merge 순서는 ledger → P0.4 → P1.
 
 ## P1 완료 판정 (한 문장)
 
@@ -25,7 +25,7 @@
 
 ## 시작 전 선행 단계 (P1 밖)
 
-1. **P0.3 잔여 sign-off** ([P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md) "남은 최종 gate"): `637f3e1` 대상 full run의 UI test 2건 실패는 test 준비 상태 판정 결함으로 확정되어 [PR #16](https://github.com/spark-moyeoba/spark-app/pull/16)이 수정합니다. Actions 사용량 소진 기간의 동일 사양 local full clean gate 기록은 **sign-off 완료가 아니라 잠정 계속(provisional continuation) 판정**이며, 원격 Xcode Gate `full` 재실행 전까지 P0.3 완료를 선언하지 않습니다. 실제 VoiceOver 수동 확인은 Actions 소진과 무관한 별도 보류 항목입니다. 이 기간의 운영 규율과 검증 provenance는 [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md)가 소유합니다.
+1. **P0.3 잔여 sign-off** ([P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md) "남은 최종 gate"): `637f3e1` 대상 full run의 UI test 2건 실패 중 **첫 건은 test 준비 상태 판정 결함으로 확정**되었고 **둘째 건은 동일 계열로 추정**됩니다(재발 시 확정할 진단 보강 포함). 두 자리 모두 [PR #16](https://github.com/spark-moyeoba/spark-app/pull/16)이 수정합니다. Actions 사용량 소진 기간의 동일 사양 local full clean gate 기록은 **sign-off 완료가 아니라 잠정 계속(provisional continuation) 판정**이며, 원격 Xcode Gate `full` 재실행 전까지 P0.3 완료를 선언하지 않습니다. 실제 VoiceOver 수동 확인은 Actions 소진과 무관한 별도 보류 항목입니다. 이 기간의 운영 규율과 검증 provenance는 [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md)가 소유합니다.
 2. **P0.4 — UI/UX Polish + 사용자 검증**: 범위·순서·완료 기준은 [P0_4_IMPLEMENTATION_PLAN.md](P0_4_IMPLEMENTATION_PLAN.md)가 소유합니다. P0.4의 실제 사용자 검증 결과가 이 문서의 A~F 범위를 재확정하는 입력입니다.
 
 ## 계획 전제와 원칙
@@ -43,12 +43,12 @@
 A 자체가 서버를 요구하므로 다음이 결정되기 전에는 A를 시작하지 않습니다.
 
 1. **Backend stack**: 관리형 BaaS vs CloudKit vs 자체 서버. 기준: 3인 팀 운영 부담, Sign in with Apple 통합, per-operation command(동시 참여 중재·confirm transaction) 표현력, 서버측 권한 검증 가능성, 아래 8의 검증 3층을 실행할 수 있는가, **클라이언트 SDK 도입 여부**(도입 시 "외부 dependency 없음" 결정의 supersede 기록 필요).
-2. **Auth/session 방식**: SIWA 단독 vs 병행. **Apple Developer Program 등록, signing team, SIWA capability, Bundle ID 최종 확정**이 선행 조건.
+2. **Auth/session 방식**: SIWA 단독 vs 병행. **Apple Developer Program 등록, signing team, SIWA capability, Bundle ID 최종 확정**이 선행 조건. 인증 설계는 최소 다음을 계약으로 포함합니다 — Apple identity token의 서명 검증과 JWK rotation 대응, `iss/aud/exp/nonce/sub` 검증, nonce replay 방지, app session의 access/refresh 만료·rotation·revocation, Apple `sub` 기반 **idempotent provisioning**(재시도·중복 가입 방지), 최초 authorization의 name/email이 없거나 응답이 유실됐을 때의 재시도 정책, Keychain 접근성 등급과 저장·삭제 실패 처리, 그리고 각 항목의 negative/retry backend test.
 3. **Authority supersede**: 위 "계획 전제" 절의 server/device authority 구분을 [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)에 supersede로 기록. **개인 Schedule 원문의 authority**(장치 전용 vs 서버 보관)를 함께 결정하고, 장치 전용이면 logout·corruption·다중 기기 정책을 명시.
 4. **API·profile 계약**:
    - **Profile privacy 분리**: private authenticated account profile(본인 email 등)과 public member summary(표시 이름·role 수준)를 분리하고, **group/member API 응답에 email과 Apple subject를 금지**합니다. 현행 `UserProfile`은 email이 필수이고 V2가 모든 사용자의 email을 저장하므로, member summary 기반 cache shape는 **V3 도입 사유**입니다(Gate 0/A에서).
    - 로컬 `users` 구성: **`{currentUser} ∪ 소속 그룹 전체 member 합집합`**. currentUser를 항상 포함해야 그룹 0개 로그인 직후에도 catalog invariant(currentUser ∈ users)가 성립합니다.
-   - **Mutation 공통 계약**: 모든 mutation에 idempotency key와 server projection revision(또는 ETag)을 두고, 오래된 응답의 cache 적용을 거부하며, `remoteCommitted/cacheStale`(서버 성공 후 로컬 반영 실패)을 일반 command 실패와 구분하고, cache 실패 후에는 authoritative refetch로 수렴하며, confirm 재시도는 같은 Event를 반환합니다.
+   - **Mutation 공통 계약**: 모든 mutation에 idempotency key와 server projection revision(또는 ETag)을 두고, 오래된 응답의 cache 적용을 거부하며, `remoteCommitted/cacheStale`(서버 성공 후 로컬 반영 실패)을 일반 command 실패와 구분하고, cache 실패 후에는 authoritative refetch로 수렴하며, confirm 재시도는 같은 Event를 반환합니다. **wire에는 `actingUserID`를 두지 않습니다** — actor는 서버가 session에서만 유도하며, 현행 repository의 actingUserID 인자는 network 경계에서 소멸합니다.
    - **Consistency envelope**: cache에 포함하는 그룹은 "그룹 + 전체 membership + member summary"를 하나의 일관성 단위로 받습니다. `AppDomainSnapshot`의 closed-world invariant는 완화하지 않습니다.
 5. **P0 demo snapshot 폐기 정책**: 실제 인증 최초 진입 시 기존 demo snapshot은 승계하지 않고 폐기하며, provision된 현재 사용자로 빈 authenticated cache를 생성합니다. demo root는 ID가 얽힌 closed graph라 부분 치환이 불가능하고 배포 전 prototype 데이터의 migration은 가치가 없습니다. **적용 범위는 production 최초 로그인 경로에 한정**하며, UI test harness와 unit test의 demo fixture는 유지합니다.
 6. **`isVerified` 의미론**: P1에서 `isVerified`는 "서버 인증(provisioning) 완료"를 뜻하고 학교 소속 인증은 범위 밖입니다. 현행 "학교 이메일 인증됨" 표시 문구(ProfileTab)도 A에서 함께 수정합니다.
@@ -71,7 +71,8 @@ A 자체가 서버를 요구하므로 다음이 결정되기 전에는 A를 시�
 | A | `feat/authentication` | SIWA + 서버 token 검증 + user provisioning + 인증 상태표 기반 bootstrap | Gate 0 |
 | B | `feat/group-backend` | 그룹 생성·code 가입·membership(server authoritative), live catalog·refresh 계약 | A |
 | C | `feat/multi-user-availability` | 기본 시간표, busy publish/fetch, busy read-set(revision), engine 실데이터 입력 | B |
-| D | `feat/server-events-scheduling` | D1: Event 조회·전체 mutation 서버 전환 / D2: participation·waitlist·session·confirm | C |
+| D1 | `feat/server-events` | Event 조회·전체 mutation(create/updateDetails/reschedule/cancel) 서버 전환 | C |
+| D2 | `feat/server-scheduling` | participation·waitlist·session·confirm 서버 전환과 stale guard | D1 |
 | E | `feat/invite-code-ux` | 초대 code 공유·입력 UX | B |
 | F | `test/p1-release-gate` | 실계정 2개 E2E, 검증 3층 누락 audit, P0.2 실기기 gate, (도입 시) V3 고정 | A~E |
 
@@ -103,12 +104,13 @@ Acceptance: 상태표의 각 상태 전이가 unit test로 고정됨. 실기기�
 
 포함:
 
-- 서버 authoritative 그룹 생성(서버 발급 groupID), 초대 code 발급, code 입력 **가입**, membership·role 조회. Gate 0-4의 mutation 공통 계약(idempotency·revision·응답 역전 거부) 적용.
+- 서버 authoritative 그룹 생성(서버 발급 groupID), 초대 code 발급, code 입력 **가입**, membership·role 조회. Gate 0-4의 mutation 공통 계약(idempotency·revision·응답 역전 거부, wire `actingUserID` 금지) 적용.
+- **Invite code·권한 계약**: code는 TTL(만료)·rotation·revoke·rate limit을 갖고 서버 log에 원문을 남기지 않습니다(redaction). role은 서버가 부여하며 클라이언트가 지정하지 않습니다. 모든 group read/write는 session에서 유도한 actor의 membership 검증으로 cross-group 접근을 차단하고, 각 규칙의 negative test를 (b)층에 배치합니다. E의 만료 code UX는 이 TTL 계약을 소비합니다.
 - **Live catalog**: 현행 `AppEnvironment.catalog`는 생성 시점의 불변 복사본이라 cache 교체가 화면에 반영되지 않습니다. B에서 (a) AppEnvironment와 repository가 동일한 committed catalog source를 읽도록 재구성, (b) cache commit 시 관찰 가능한 catalog revision 발행, (c) detail 화면은 캡처한 `Group` 값이 아니라 `groupID`로 최신 값을 재해석, (d) server refresh 시점 계약: bootstrap, foreground 진입, 화면 재진입, command 성공 직후, 명시적 retry. Push가 없는 P1에서 두 기기가 수렴하는 시점은 이 refresh 계약이 정의합니다.
 - Cache 반영은 "server command 성공 → domain mapping → `LocalAppStore.transaction` 1회 갱신". `remoteCommitted/cacheStale` 시 authoritative refetch로 수렴.
 - Repository actor isolation **재검토 수행·기록**: `await`는 actor를 양보하므로 network I/O 자체는 문제가 아니며, CPU-heavy decode/mapping이 실측에서 문제가 될 때만 경계를 분리합니다. 선제 protocol annotation 제거는 하지 않습니다.
 - 서버측 membership 기반 쓰기 권한 검증 시작.
-- **B~D 전환기 gating**: 실제(서버) 그룹에 대해서는 D가 끝나기 전까지 인증 사용자에게 local Event/SchedulingSession 쓰기를 노출하지 않습니다. Event 표면은 D에서 서버 권위로 열립니다.
+- **B~D 전환기 gating**: 실제(서버) 그룹에 대해 **D1 완료 전까지 Event 쓰기, D2 완료 전까지 participation·waitlist·SchedulingSession 쓰기**를 인증 사용자에게 노출하지 않습니다. D1 기간에는 서버 그룹의 세션 생성이 여전히 gated이므로 D1의 Event 취소가 연동 종결할 coordinating 세션이 존재하지 않고, cancel↔세션 종결 cascade는 D2에서 서버 transaction으로 완결됩니다.
 
 제외:
 
@@ -120,7 +122,9 @@ Acceptance: 계정 2개로 생성 → code 가입 → 양쪽에서 같은 그룹
 
 포함:
 
-- 내 기본 시간표(기존 Schedule CRUD)에서 파생한 **busy interval publish**와 그룹 구성원의 busy fetch. 타 구성원은 기존 `participantBusyIntervals` 표현으로 수용하며 `invalidScheduleOwner` invariant는 유지합니다(개인 일정 원문은 본인만, 공유는 busy interval만 — P0.2 privacy 계약 유지). 본인 busy record의 sync round-trip은 ingest 필터로 처리.
+- 내 기본 시간표(기존 Schedule CRUD)에서 파생한 **busy interval publish**와 그룹 구성원의 busy fetch. `invalidScheduleOwner` invariant는 유지합니다(개인 일정 원문은 본인만, 공유는 busy interval만 — P0.2 privacy 계약 유지). 본인 busy record의 sync round-trip은 ingest 필터로 처리.
+- **Remote busy의 저장 경계 확정**: fetch한 타 구성원 busy interval은 기존 `participantBusyIntervals` record로 **snapshot cache에 저장**합니다(offline 표시용 — authority 전환 원칙상 snapshot은 cache이므로 정합, V2 shape 재사용). 이때 **revision·coverage는 저장하지 않습니다**(transient read-set — 아래). P1.x 제외 목록의 "durable busy cache"는 이것이 아니라 Apple Calendar busy의 durable 보존과 revision/read-set의 durable 보존을 뜻합니다.
+- **Publish 실패 상태**: local Schedule 저장이 성공했지만 busy publish가 실패하면 조용히 넘어가지 않고 "미발행 변경 있음" 상태와 명시적 재시도를 제공합니다.
 - **Availability read API 계약**: 참가자별로 `participantID + coverage(조회 구간) + explicit-empty와 missing의 구분 + revision + intervals`를 반환합니다. "빈 시간표"와 "아직 publish 안 함"을 구분하지 못하면 추천이 침묵 속에서 왜곡됩니다.
 - **Busy revision은 추천과 결합된 transient read-set입니다**: 추천 계산 시 사용한 참가자별 revision map을 세션 화면 상태로만 보유하고 durable snapshot에 저장하지 않습니다(현행 `ParticipantBusyIntervals`에는 revision 필드가 없고, durable 보존이 필요해지면 그 시점이 V3 사유). **세션 재개 시에는 반드시 busy를 refetch하고 추천을 재계산합니다.** current user의 revision은 publish acknowledgement에서 받습니다.
 - SchedulingEngine 입력을 fixture가 아닌 실데이터로 전환하고 세 policy를 실데이터로 재검증.
@@ -130,17 +134,18 @@ Acceptance: 계정 2개로 생성 → code 가입 → 양쪽에서 같은 그룹
 
 Acceptance: 계정 2개가 각자 시간표 입력 → 한쪽 추천에 상대 busy 반영 E2E. explicit-empty vs missing 구분이 (a)층 fixture test로 고정. busy 외 원문이 wire에 실리지 않음을 계약 test로 고정. engine package 테스트 무변경 통과.
 
-### D — Server-authoritative Events & Scheduling (`feat/server-events-scheduling`)
+### D — Server-authoritative Events & Scheduling
 
-두 단계로 나눠 순차 진행합니다(각각 merge 가능한 수직 단위).
+D1·D2는 **별도 branch·별도 acceptance의 순차 PR**입니다(`feat/server-events` → `feat/server-scheduling`). D1이 열어도 되는 표면과 D2까지 gated로 남는 표면을 아래에 명시합니다.
 
-**D1 — Event read model과 전체 mutation의 서버 전환**
+**D1 — Event read model과 전체 mutation의 서버 전환** (`feat/server-events`)
 
 - Event **조회**와 **모든 mutation** — `create`(활동 직접 생성), `updateDetails`, `reschedule`, `cancel` — 을 server command로 전환합니다. participation만 옮기고 생성·수정을 local에 남기는 부분 전환은 하지 않습니다.
 - Event 취소가 해당 Event의 coordinating 재조율 세션 취소와 **한 transaction**이라는 현행 계약을 서버 transaction으로 보존합니다.
-- B의 gating을 해제: 서버 그룹의 Event 표면이 여기서 열립니다.
+- B gating 중 **Event 부분만** 해제: 조회와 create/updateDetails/reschedule/cancel CTA가 열립니다. **participation(join/leave)·waitlist·session 생성·재개 CTA는 D2까지 gated 유지** — 따라서 D1의 cancel은 연동 종결할 서버 그룹 세션이 존재하지 않는 상태에서 동작하고, cancel↔세션 종결 cascade는 D2에서 서버 transaction으로 완결합니다.
+- D1 acceptance: 서버 그룹에서 Event CRUD가 서버 경유로 완주하고, participation·session CTA가 여전히 노출되지 않음을 확인. 직접 생성 Event의 participants=[creator] 규칙 유지.
 
-**D2 — Participation·waitlist·session·confirm**
+**D2 — Participation·waitlist·session·confirm** (`feat/server-scheduling`)
 
 - `join`/`leave`, waitlist(신청·승인·offer·만료·승급), session 생성·재개·취소, confirm을 server command로 전환. 현행 `snapshot()`의 read-that-writes(조회 시 offer 만료·승급)와 device clock 규칙(offer 만료 등)을 서버로 이관.
 - **동시 join 계약 — P0.3 C participation 계약을 그대로 유지합니다**: 정원 1석에 두 사용자가 동시에 join하면 서버가 한 명만 `joined`로 중재하고, 다른 한 명은 **상태 무변경의 typed `capacityFull` 결과**를 받습니다(participant record 부재). 이후 그 사용자가 **명시적으로 `joinWaitlist`를 실행해야** `.waitlisted`가 됩니다. 자동 waitlist 전환은 도입하지 않습니다(도입하려면 P0.3 C의 명시적 supersede가 선행 조건).
@@ -165,7 +170,7 @@ Acceptance: 계정 A가 code 공유 → 계정 B가 입력 → 가입 완료 E2E
 
 ### F — P1 Release Gate (`test/p1-release-gate`)
 
-- **실계정 2개·실기기 2대 수동 E2E 체크리스트** 실행·기록: P1 완료 판정 한 문장의 전체 경로. SIWA 시스템 sheet는 XCUITest 자동화가 불가하므로 이 E2E는 수동 script이며, 자동화는 (a)층 fixture test까지로 한정합니다.
+- **실계정 2개·실기기 2대 수동 E2E 체크리스트** 실행·기록: P1 완료 판정 한 문장의 전체 경로. **수동으로 한정되는 것은 SIWA 시스템 sheet를 포함하는 실계정 E2E뿐입니다** — (a)(b)(c) 각 층의 자동 테스트는 A~E 각 묶음이 배치하고, F는 누락 audit과 최종 실행 기록을 소유합니다.
 - **검증 3층 누락 audit**: A~E 각 묶음이 배치한 (a) client fixture, (b) backend provider·authz negative·DB transaction, (c) 배포 환경 병렬 race·stale-confirm smoke 테스트의 누락을 최종 점검합니다.
 - **기록에는 app commit뿐 아니라 backend commit/deployment 식별자, schema migration version, 실행 환경과 cleanup 결과를 포함합니다.**
 - P0.2 이월 실기기 gate 실행·기록: Calendar 권한 4-state, System Calendar editor, Data Protection, snapshot backup 포함 여부 문서화.
@@ -181,7 +186,7 @@ Acceptance: 계정 A가 code 공유 → 계정 B가 입력 → 가입 완료 E2E
 - **Managed Apple Calendar export** — durable linkage가 필요하므로 heuristic으로 우회하지 않고 P1.x에서 정공 처리. P1 동안 현행 one-way export 유지.
 - **MeetingSeries/반복 모임** — C·D의 실사용 조율 데이터로 승격 여부 재판단.
 - **시간표 image/OCR import** — 수동 입력+sync로 검증 충분.
-- 실시간 sync/WebSocket, 서버측 추천 순위 계산, durable busy cache/read-set, offline mutation queue, 다른 구성원의 조율 화면 참여(availability 제출 UI·투표).
+- 실시간 sync/WebSocket, 서버측 추천 순위 계산, busy revision/read-set의 durable 보존, Apple Calendar busy의 durable cache, offline mutation queue, 다른 구성원의 조율 화면 참여(availability 제출 UI·투표).
 - RSVP·초대 응답 status의 participation 재결합 금지(기존 결정 유지). P0.1의 "Substitute/대타는 P1" 약속은 open participation 모델에서 **obsolete로 판정**하며, 필요해지면 별도 개념으로 재설계합니다.
 
 ## 이 계획이 supersede하는 기존 결정 (합의·기록 대상)
