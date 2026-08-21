@@ -1,6 +1,6 @@
-# Moyeoba P0.4 구현 계획 — UI/UX Polish (제안)
+# Moyeoba P0.4 구현 계획 — UI/UX Polish
 
-> **상태: 세 core member 합의 전 제안 초안입니다.** 기존 문서들이 "UI/UX Polish"라는 이름으로 P0.3과 P1 사이에 배치한 단계([PRODUCT_DIRECTION.md](PRODUCT_DIRECTION.md) §11, [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) §2)를 **P0.4로 공식 명명**하는 제안을 포함합니다. milestone 명명은 세 core member 합의 대상이며, 합의 시 A 착수 PR에서 README roadmap·DESIGN_DECISIONS §2·CONTRIBUTING·PRODUCT_DIRECTION §11의 해당 명칭에 P0.4를 병기해 문서 정합을 맞춥니다.
+기존 문서들이 "UI/UX Polish"라는 이름으로 P0.3과 P1 사이에 배치한 단계([PRODUCT_DIRECTION.md](PRODUCT_DIRECTION.md) §11, [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) §2)를 **P0.4로 공식 명명**합니다. A 착수 PR에서 README roadmap·DESIGN_DECISIONS §2·CONTRIBUTING·PRODUCT_DIRECTION §11의 해당 명칭에 P0.4를 병기해 문서 정합을 맞춥니다.
 
 P0.4는 새 기능을 추가하지 않고 **P0.3이 정렬한 product model 위에서 화면을 제품 방향에 맞게 재구성**하는 단계입니다. 핵심 원칙(PRODUCT_DIRECTION §11): 화면 수를 줄이고, 사용자가 domain 개념을 학습할 필요가 없게 하며, 주 행동을 화면당 하나로 두고, 설명보다 행동 중심의 UI를 지향합니다.
 
@@ -10,7 +10,7 @@ P0.4는 새 기능을 추가하지 않고 **P0.3이 정렬한 product model 위�
 - 후속 P1 계획(P0.4 결과가 입력): 별도 branch에서 제안 검토 중 — merge 후 `P1_IMPLEMENTATION_PLAN.md` (merge 순서상 이 문서보다 뒤이므로 여기서 링크하지 않음)
 - CI 사용량 소진 기간 임시 운영: [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md) (이 문서보다 먼저 merge하는 것을 전제로 링크; 복구 시 ledger 삭제 commit이 이 링크를 함께 제거)
 
-> 개정 이력: 2026-08-21 초안 작성 — P1 계획 초안의 "시작 전 선행 단계" 절에서 분리하고 P0.4 명명을 제안.
+> 개정 이력: 2026-08-21 초안 작성 — P1 계획 초안의 "시작 전 선행 단계" 절에서 분리하고 P0.4 명명을 제안. 같은 날 세 core member 합의로 P0.4 명명과 A~E 범위·실행 순서를 확정.
 
 ## 시작 전제
 
