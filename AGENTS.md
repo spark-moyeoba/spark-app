@@ -2,7 +2,7 @@
 
 이 파일은 구현·review 중 항상 적용하는 project-wide runtime contract의 single source of truth입니다. Branch·PR·협업·검증 절차는 [WORKFLOW.md](docs/WORKFLOW.md), 제품·architecture 결정과 이력은 [DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md), 현재 묶음의 범위와 순서는 해당 implementation plan이 소유합니다.
 
-Contract cache verified through: P0.3 E merge (`80eb3b5`); active bundle: P0.4 A (`refactor/split-event-browsing-tabs`)
+Contract cache verified through: P0.4 A local integration squash (`749580c`); active bundle: P0.4 B (`feat/p0-4-home`)
 
 ## Context loading
 
