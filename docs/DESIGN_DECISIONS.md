@@ -6,6 +6,7 @@
 - P0.1 통합 PR과 작업 체크리스트: [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md)
 - P0.2 통합 PR과 완료 기준: [P0_2_IMPLEMENTATION_PLAN.md](P0_2_IMPLEMENTATION_PLAN.md)
 - P0.3 제품 모델 정렬과 완료 기준: [P0_3_IMPLEMENTATION_PLAN.md](P0_3_IMPLEMENTATION_PLAN.md)
+- P0.4 UI/UX Polish 범위와 완료 기준: [P0_4_IMPLEMENTATION_PLAN.md](P0_4_IMPLEMENTATION_PLAN.md)
 - 빠른 참여 규범: [../CONTRIBUTING.md](../CONTRIBUTING.md)
 
 ## 1. 이름과 제품 관계
@@ -97,7 +98,7 @@ P0.2의 첫 wire schema는 V1로 고정합니다. 실제 V2가 필요한 persist
 - 시간이 정해진 `활동 만들기`: SchedulingEngine 없이 활동을 확정하고 그룹 구성원이 `참여하기`/`참여 취소`로 명단을 관리합니다.
 - 시간이 미정인 `일정 만들기`: `AttendancePolicy`에 따라 추천을 계산하고 durable `SchedulingSession`으로 재개한 뒤 활동으로 확정합니다.
 
-P0.3은 A의 그룹 역할·V2 도입, B의 policy 전환, C의 활동과 열린 participation, D의 재개 가능한 일정 조율, E의 회귀·문서·wire 계약 고정으로 완결합니다. 홈 3-섹션 재편과 화면 수 축소는 후속 UI/UX Polish가 소유합니다.
+P0.3은 A의 그룹 역할·V2 도입, B의 policy 전환, C의 활동과 열린 participation, D의 재개 가능한 일정 조율, E의 회귀·문서·wire 계약 고정으로 완결합니다. 홈 3-섹션 재편과 화면 수 축소는 후속 P0.4 UI/UX Polish가 소유합니다.
 
 ### P0.3 A — 그룹 역할과 V2 schema
 
@@ -163,9 +164,13 @@ P0.3 E는 A~D의 통합 회귀와 문서 정합을 확인하고 배포 전 진�
 - 이 gate 이후 durable shape 변경은 `schemaVersion: 2` 정의를 덮어쓰지 않습니다. V3 DTO와 지원 범위에 맞는 명시적 migration 또는 typed unsupported 경로를 설계합니다.
 - P0.3 완료 판정은 package·app unit·UI 전체 회귀, 최신 main의 수동 `workflow_dispatch`, 두 제품 flow의 happy path/경계와 접근성·appearance 확인, README·CONTRIBUTING·제품 방향 문서 일치를 실제 실행 기록으로 남긴 뒤 이루어집니다.
 
+### P0.4 — UI/UX Polish와 사용자 검증
+
+P0.4는 새 domain 기능을 추가하지 않고 P0.3의 두 제품 flow를 행동 중심 화면 구조로 재구성합니다. A의 화면 책임 분리, B의 홈 3-섹션 재편, C의 활동·일정 흐름 정리, D의 UI·접근성 최종 audit, E의 실제 사용자 검증 순서로 진행하며 durable V2 shape와 repository·SchedulingEngine 계약은 변경하지 않습니다. 구체 범위와 완료 판정은 [P0.4 구현 계획](P0_4_IMPLEMENTATION_PLAN.md)이 소유합니다.
+
 ### P1
 
-정확한 범위는 후속 UI/UX·사용자 검증 후 결정하며, 아래 항목은 후보입니다.
+정확한 범위는 P0.4 UI/UX·사용자 검증 후 결정하며, 아래 항목은 후보입니다.
 
 - 실제 인증과 그룹 생성·가입
 - Backend synchronization과 network repository
