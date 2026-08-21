@@ -16,6 +16,7 @@ P0.4는 새 기능을 추가하지 않고 **P0.3이 정렬한 product model 위�
 
 - P0.3은 **잠정 계속(provisional continuation)** 상태에서 P0.4를 시작할 수 있습니다: 원격 full gate의 UI 실패 중 **첫 건은 test 준비 상태 판정 결함으로 확정**되었고 **둘째 건은 동일 계열로 추정**됩니다(재발 시 확정할 진단 보강 포함 — 기록은 release gate 문서 소유). 두 자리 모두 [PR #16](https://github.com/spark-moyeoba/spark-app/pull/16)이 수정하며, 원격 재검증과 VoiceOver 수동 확인은 보류 항목으로 이월되어 있습니다. P0.3 완료 선언은 원격 full 재실행과 VoiceOver 기록 후에 합니다.
 - Actions 사용량 소진 기간에는 [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md)의 merge-less queue와 local 대체 검증 규율을 따릅니다. **Queue 순서상 P0.4 작업은 PR #16 뒤에 위치합니다** (#16이 UI test 파일을 선점).
+- **P0.4의 V2 snapshot과 검증 중 생성·수정한 값은 demo/fixture 데이터입니다.** P1의 실제 Apple 계정으로 자동 승계되지 않으며, P0.4는 데이터 보존이나 migration을 약속하지 않습니다. 사용자 검증은 이 경계를 사전에 고지한 disposable fixture로 수행합니다.
 
 ## 범위와 묶음
 
@@ -85,19 +86,20 @@ Acceptance: 전체 UI suite와 의미 matrix가 green이고, 재구성 화면의
 Polish 빌드로 **실제 사용자 검증**을 실행하고 기록합니다. 프로토콜을 착수 전에 고정합니다:
 
 - **참가자**: 대상 사용자군(동아리·학회 구성원) **최소 3명**, 그중 core team 외부 최소 1명. 충족하지 못하면 E와 P0.4를 완료하지 않고 사유·재모집 계획만 기록
-- **환경·동의 기록**: build SHA, 기기·OS, 일시, 관찰·익명 기록에 대한 참가자 동의 여부
-- **과업 정의**: 최소 2개 — (1) creator 역할에서 활동을 직접 생성하고, participant 역할 fixture에서 해당 활동 확인 → 참여 → 참여 취소, (2) 시간 미정 일정 생성 → availability 수정 → 추천 → 다른 시간/전체 후보 확인 → 확정. 적어도 한 참가자는 no-candidate draft 재진입 또는 기존 session resume 보조 과업도 수행. 역할별 시작·종료 상태와 시나리오 문장을 사전에 고정
-- **성공 기준**: 진행자 도움 없이 과업 완료 여부, 화면 이동 횟수, 이해 장애 지점(막힌 위치·발화)
+- **환경·동의 기록**: build SHA, 기기·OS, 일시, 관찰·익명 기록에 대한 참가자 동의 여부와 **검증 데이터가 P1 실제 계정으로 자동 승계되지 않는다는 사전 고지**
+- **과업 정의**: 최소 2개 — (1) creator 역할에서 활동을 직접 생성하고, participant 역할 fixture에서 해당 활동 확인 → 참여 → 참여 취소, (2) 시간 미정 일정 생성 → availability 수정 → 추천 → 다른 시간/전체 후보 확인 → 확정. 적어도 한 참가자는 no-candidate draft 재진입 또는 기존 session resume 보조 과업도 수행합니다. 또한 적어도 한 참가자는 **사전 정의한 가상 주간 시간표 카드 전체를 기존 Schedule CRUD로 처음부터 재입력**해 P1 재입력 부담 판단 자료를 만듭니다. 역할별 시작·종료 상태와 시나리오 문장을 사전에 고정하고, 실제 개인정보·실제 개인 시간표 대신 사전 정의한 가상 활동·시간표 fixture를 사용합니다.
+- **성공 기준**: 진행자 도움 없이 과업 완료 여부, 화면 이동 횟수, 이해 장애 지점(막힌 위치·발화). 가상 주간 시간표 재입력은 완료 시간·오입력/수정 횟수·도움 필요 여부를 별도로 기록
 - **판정 규칙**: blocking 관찰(과업 실패·오해로 인한 잘못된 행동)이 나오면 해당 화면을 수정하고 같은 과업으로 재검증. 비-blocking 관찰은 P1 범위 재확정의 입력으로 기록
-- **익명화**: 참가자 실명·연락처를 기록에 남기지 않음(개인정보 원칙 — [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) §14)
+- **익명화·정리**: 참가자 실명·연락처를 기록에 남기지 않고(개인정보 원칙 — [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) §14), 검증 종료 후 기기의 fixture/V2 입력값 reset·cleanup 결과를 기록
 
-이 결과가 **P1 계획의 범위를 재확정하는 공식 입력**입니다. Handoff는 P1 A~F별 `관찰 근거 / 유지·변경·연기 / 미검증 / Gate 0 질문 / owner` 결정표로 작성합니다. 관찰하지 않은 auth·backend·transaction 영역은 “검증됨”이 아니라 “미검증”으로 남기고, blocking 관찰 수정·재검증 결과와 함께 후속 P1 계획에 반영한 뒤 세 core member 합의 링크를 기록합니다.
+이 결과가 **P1 계획의 범위를 재확정하는 공식 입력**입니다. Handoff는 P1 A~F별 `관찰 근거 / 유지·변경·연기 / 미검증 / Gate 0 질문 / owner` 결정표로 작성합니다. 여기에 **Schedule 재입력 부담과 명시적인 1회 Schedule import 필요성**을 관찰 근거와 함께 별도 기록합니다. 이는 보존 약속이 아니라 P1 Gate 0에서 기본 폐기 정책을 유지할지, 사용자가 인증 후 직접 동의하는 Schedule-only import를 검토할지 판단하기 위한 입력입니다. 관찰하지 않은 auth·backend·transaction 영역은 “검증됨”이 아니라 “미검증”으로 남기고, blocking 관찰 수정·재검증 결과와 함께 후속 P1 계획에 반영한 뒤 세 core member 합의 링크를 기록합니다.
 
-Acceptance: 최소 인원·두 핵심 과업·보조 edge 과업·익명화 조건 충족, 모든 blocking 관찰 재검증 완료, P1 A~F 결정표와 갱신된 P1 계획·세 core member 합의 기록 존재
+Acceptance: 최소 인원·두 핵심 과업·보조 edge 과업·가상 주간 시간표 재입력 관찰·익명화 조건 충족, no-carryover 사전 고지와 fixture cleanup 결과 기록, 재입력 완료 시간·오입력·도움 필요 여부 기록, 모든 blocking 관찰 재검증 완료, Schedule 재입력 부담·optional import 필요성의 근거를 포함한 P1 A~F 결정표와 갱신된 P1 계획·세 core member 합의 기록 존재
 
 ## 명시적 제외
 
 - durable schema 변경 일절 — V2 유지, V2 golden byte 불변이 각 PR의 merge 조건
+- P0.4 V2 demo/fixture 데이터를 P1 실제 계정으로 승계하는 migration 또는 silent owner remapping
 - 새 기능·새 domain 개념 (P1 소유: 인증, backend, multi-user availability 등)
 - P1 항목의 선행 구현(placeholder 금지) — 진입점 자리만 설계에 반영하고 코드로 만들지 않음
 - SchedulingEngine·persistence·repository 변경
@@ -107,7 +109,7 @@ Acceptance: 최소 인원·두 핵심 과업·보조 edge 과업·익명화 조�
 1. 두 제품 flow(활동 직접 생성·참여, 일정 조율·확정)가 재구성된 화면에서 회귀 없이 완주
 2. 홈 3-섹션과 축소된 화면 구조가 PRODUCT_DIRECTION §11의 원칙(행동 중심, 화면당 주 행동 1개)을 충족
 3. 전체 회귀(engine·unit·UI)와 재구성 화면의 실제 VoiceOver·Dynamic Type·appearance·Product UX 확인. Outage 중 local 결과는 `local-preverified`일 뿐이며 **P0.4 완료 선언은 복구 후 모든 code PR의 Quick/unit과 최종 actual-main Xcode Gate `full` 통과 뒤**에만 가능
-4. 최소 3명의 사용자 검증과 blocking 재검증이 완료되고, P1 A~F 결정표·갱신된 P1 계획·세 core member 합의 기록으로 전달됨
+4. 최소 3명의 사용자 검증과 blocking 재검증이 완료되고, default discard와 optional explicit Schedule import 중 무엇을 Gate 0에서 검토할지에 대한 관찰 근거를 포함한 P1 A~F 결정표·갱신된 P1 계획·세 core member 합의 기록으로 전달됨
 5. 문서 정합: P0.4 명명 병기(README·DESIGN_DECISIONS·CONTRIBUTING·PRODUCT_DIRECTION), 화면 구조 변경의 DESIGN_DECISIONS 기록, README 현재 흐름·tab/Architecture·screenshot 갱신
 
 ## 검증 기준
