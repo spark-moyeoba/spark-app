@@ -1832,7 +1832,7 @@ private struct EventCandidateEvaluationRow: View {
               ? "checkmark.circle" : "xmark.circle"
           )
           .font(.caption)
-          .lineLimit(2)
+          .fixedSize(horizontal: false, vertical: true)
           .foregroundStyle(
             evaluation.isSelectable ? Color.secondary : Color.orange
           )
@@ -1937,6 +1937,7 @@ private struct EventCandidateChoiceRow: View {
           ForEach(reasonTexts.prefix(2), id: \.self) { reason in
             Label(reason, systemImage: "sparkles")
               .font(.footnote)
+              .fixedSize(horizontal: false, vertical: true)
               .foregroundStyle(.secondary)
           }
         }
