@@ -91,7 +91,7 @@ enum EventPresentation {
     currentUserID: UUID
   ) -> String {
     if event.creatorID == currentUserID {
-      return "내가 만든 모임"
+      return "내가 만든 활동"
     }
     return "주최자 \(creatorName(for: event, catalog: catalog))"
   }
@@ -124,7 +124,7 @@ enum EventPresentation {
       facts.insert("대기 상태 \(waitlistState)", at: 3)
     }
     if event.lifecycle == .cancelled {
-      facts.insert("취소된 모임", at: 0)
+      facts.insert("취소된 활동", at: 0)
     }
     return facts.joined(separator: ", ")
   }
