@@ -8,6 +8,7 @@
 - Actions 사용량 소진 기간의 local 결과는 `local-preverified`이며 원격 Quick/Xcode Gate를 대체하지 않습니다.
 - P0.2 release gate의 Calendar 실기기·Data Protection·backup 항목(L51–56)은 P1 F가 소유합니다. P0.4는 최대 Dynamic Type, light/dark와 Product UX 항목(L58–69)을 승계합니다.
 - 실제 VoiceOver 수동 검증(L57)은 2026-08-25 사용자 결정으로 생략합니다. 이 결정은 자동 accessibility audit의 label·value·hint·trait assertion을 완화하지 않으며, D 완료를 막지 않습니다.
+- External P0.4 E는 2026-08-25 사용자 결정으로 생략했습니다. 최소 3명 검증 acceptance는 충족되지 않았고 external 성공 결과는 없으며, 이 예외를 수용해 P1 Gate 0로 이동합니다.
 
 ## P0.3 제품 흐름 의미 매핑
 
@@ -85,4 +86,4 @@ Product UX 판정은 다음 현재 흐름으로 수행합니다.
 - [x] Actions 복구 후 P0.4 A–D code PR의 Quick/Xcode unit 통과
 - [ ] E 사용자 검증 뒤 최종 actual `main` Xcode Gate `full` 통과
 
-P0.4 D는 원격 gate와 actual-main 매핑까지 완료했습니다. E 사용자 검증과 최종 actual-main Xcode Gate `full` 전에는 P0.4 전체를 완료 또는 release-ready로 판정하지 않습니다.
+P0.4 D는 원격 gate와 actual-main 매핑까지 완료했습니다. Internal pre-validation 수정은 recovery gate 대기 상태이며, External E는 통과가 아니라 명시적 생략으로 종결했습니다. 최종 actual-main Xcode Gate `full` 전에는 P0.4를 release-ready로 판정하지 않습니다. P1 Gate 0 착수는 external 미검증 위험을 수용한 provisional continuation입니다.

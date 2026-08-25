@@ -4,9 +4,11 @@
 
 ## 상태
 
-- External participant validation: 시작 전
+- External participant validation: **2026-08-25 사용자 결정으로 생략**. 참가자 모집·과업 실행·fixture cleanup은 수행하지 않았으며 external 성공 결과는 0건입니다.
 - Internal pre-validation: observation 분류와 E 전 UI-only 수정 범위 확정
-- Internal 실행 build SHA·기기·OS: 제공되지 않아 미기록. External validation은 참가자별 exact build SHA·기기·OS를 필수로 남깁니다.
+- Internal observation 실행 build SHA·기기·OS: 제공되지 않아 미기록. 반영 code의 자동 검증 환경은 아래에 별도로 기록합니다.
+
+이 생략은 원래 E acceptance의 최소 3명 검증을 통과했다는 뜻이 아닙니다. P0.4의 외부 사용자 검증 근거 없이 P1 Gate 0로 이동하는 제품 위험 수용이며, internal observation을 external 발화·과업 성공률·참가자 수로 승계하지 않습니다.
 
 ## Internal pre-validation observation
 
@@ -39,7 +41,7 @@
 
 이 검증은 internal observation 반영분의 회귀 방지 증적입니다. External participant validation의 최소 3명, 과업 성공률, 행동 관찰과 정성 피드백을 대체하지 않습니다.
 
-## External validation에서 확인할 가설
+## P1로 넘기는 미검증 가설
 
 - 참가자가 도움 없이 홈의 그룹 capsule을 눌러 그룹 상세에 진입하는가.
 - `내 가능 시간 수정`이 이 일정만의 예외라는 점을 이해하고 automatic/직접 가능/직접 불가능을 구분하는가.
@@ -48,4 +50,4 @@
 - 가상 주간 시간표 전체 재입력의 완료 시간·오입력/수정 횟수·도움 필요 여부가 어느 정도인가.
 - 정기 활동, 지도, 알림 또는 Android/Web 접근 요구가 과업 중 자발적으로 반복되는가.
 
-External 결과는 참가자별 익명 ID, 동의, no-carryover 사전 고지, exact build SHA, 기기·OS, 과업 결과와 fixture cleanup을 별도 section에 기록합니다. Internal observation을 external 발화나 참가자 수로 승계하지 않습니다.
+위 항목은 검증 결과가 아니라 미검증 backlog입니다. 특히 가상 주간 시간표 재입력 부담을 측정하지 않았으므로 P1의 legacy V2 정책은 근거 없는 migration을 추가하지 않고 **전체 기본 폐기**를 유지합니다. 명시적 Schedule-only import는 이번 P1 범위에서 채택하지 않으며, 이후 실제 근거가 생길 때 새 결정으로 재검토합니다.
