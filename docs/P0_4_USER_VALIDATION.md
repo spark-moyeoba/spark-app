@@ -25,6 +25,20 @@
 
 현재 participation model은 `attending`/`waitlisted` record만 저장하고 미참여는 record 부재입니다. 따라서 전체 구성원에게 빨강/초록 불참 상태를 표시하거나 `항상 참여/항상 불참`을 추가하지 않습니다. 현재 role도 `organizer/member`뿐이므로 화면에는 `운영진/구성원`만 사용합니다.
 
+## Internal pre-validation 반영 검증
+
+- Code SHA: `38bca6a` (`fix: address P0.4 pre-validation usability findings`)
+- 환경: macOS 26.5, Xcode 26.6, iPhone 17 Pro / iOS 26.5 simulator
+- 정적 검증: `git diff --check 6b538cb...38bca6a`, 변경 Swift 4개 `swift-format lint --strict` 통과
+- package·build·unit: SchedulingEngine 32/32, app clean build, `MoyeobaTests` 191/191 통과
+- 관련 UI flow: 홈 그룹 진입, 활동 생성·참여, 일정 가능 시간 편집 3/3 통과
+- 접근성 자동 검증: 상태별 Light/Dark 1/1, 최대 Dynamic Type 1/1 통과. 최초 최대 Dynamic Type 실행에서 상위 accessibility identifier가 그룹 link identifier를 덮어쓰는 문제를 발견해 제거했고 최종 code tree에서 재실행해 통과했습니다.
+- 시각 확인: 일반 크기의 홈 그룹 진입 단서·활동 상세 참가자 hierarchy, 최대 Dynamic Type의 홈 Light/Dark, 가능 시간 상태 화면 Light/Dark screenshot을 확인했습니다.
+- 결과 bundle: `/private/tmp/P04E-Unit-38bca6a-20260825.xcresult`, `/private/tmp/P04E-Prevalidation-Targeted-20260825.xcresult`, `/private/tmp/P04E-Prevalidation-A11y-20260825.xcresult`, `/private/tmp/P04E-Prevalidation-XXXL-Final2-20260825.xcresult`, `/private/tmp/P04E-Prevalidation-Visual-20260825.xcresult`
+- 실제 VoiceOver 수동 검증은 2026-08-25 사용자 결정으로 생략했습니다. 자동 accessibility audit 결과만 위에 기록하며 수동 확인을 실행한 것으로 간주하지 않습니다.
+
+이 검증은 internal observation 반영분의 회귀 방지 증적입니다. External participant validation의 최소 3명, 과업 성공률, 행동 관찰과 정성 피드백을 대체하지 않습니다.
+
 ## External validation에서 확인할 가설
 
 - 참가자가 도움 없이 홈의 그룹 capsule을 눌러 그룹 상세에 진입하는가.
