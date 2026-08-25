@@ -32,13 +32,16 @@ final class AppShellTests: XCTestCase {
       scheduleRepository: scheduleRepository,
       clock: .fixed(MoyeobaTime.testReferenceDate)
     )
-    let eventsModel = EventsTabModel(
-      eventRepository: eventRepository,
-      clock: .fixed(MoyeobaTime.testReferenceDate)
-    )
-
     await homeModel.reload()
-    XCTAssertEqual(homeModel.phase, .loaded([standardEvent]))
+    XCTAssertEqual(
+      homeModel.phase,
+      .loaded(
+        HomeTabSnapshot(
+          upcomingEvents: [standardEvent],
+          coordinatingSessions: []
+        )
+      )
+    )
 
     scheduleRepository.snapshotValue = ScheduleSnapshot(
       currentUserID: DemoCatalog.standard.currentUser.id,
@@ -50,11 +53,17 @@ final class AppShellTests: XCTestCase {
 
     eventRepository.snapshotValue = EventSnapshot(events: [capacityEvent])
     await homeModel.reload()
-    XCTAssertEqual(homeModel.phase, .loaded([capacityEvent]))
+    XCTAssertEqual(
+      homeModel.phase,
+      .loaded(
+        HomeTabSnapshot(
+          upcomingEvents: [capacityEvent],
+          coordinatingSessions: []
+        )
+      )
+    )
 
-    await eventsModel.reload()
-    XCTAssertEqual(eventsModel.phase, .loaded([capacityEvent]))
-    XCTAssertEqual(eventRepository.snapshotCallCount, 3)
+    XCTAssertEqual(eventRepository.snapshotCallCount, 2)
     XCTAssertEqual(scheduleRepository.snapshotCallCount, 1)
   }
 }

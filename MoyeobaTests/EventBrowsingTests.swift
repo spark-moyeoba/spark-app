@@ -5,219 +5,44 @@ import XCTest
 
 final class EventBrowsingTests: XCTestCase {
   @MainActor
-  func testHomeBuildsMondayFirstWeekAndFiltersAtSeoulMidnight()
+  func testHomeLoadsUpcomingActivitiesAndCoordinatingSessions()
     async throws
   {
-    let currentUserID = DemoCatalog.standard.currentUser.id
-    let beforeSelectedDate = try event(
-      id: uuid(700),
-      creatorID: currentUserID,
-      start: date(year: 2026, month: 3, day: 1, hour: 23, minute: 59),
-      end: date(year: 2026, month: 3, day: 2, hour: 0, minute: 30)
-    )
-    let atSelectedDateStart = try event(
-      id: uuid(701),
-      creatorID: currentUserID,
-      start: date(year: 2026, month: 3, day: 2, hour: 0),
-      end: date(year: 2026, month: 3, day: 2, hour: 1)
-    )
-    let beforeSelectedDateEnd = try event(
-      id: uuid(702),
-      creatorID: currentUserID,
-      start: date(year: 2026, month: 3, day: 2, hour: 23, minute: 58),
-      end: date(year: 2026, month: 3, day: 3, hour: 0, minute: 30)
-    )
-    let atNextDateStart = try event(
-      id: uuid(703),
-      creatorID: currentUserID,
-      start: date(year: 2026, month: 3, day: 3, hour: 0),
-      end: date(year: 2026, month: 3, day: 3, hour: 1)
-    )
-    let repository = BrowsingEventRepositorySpy(
-      responses: [
-        .success(
-          EventSnapshot(
-            events: [
-              atNextDateStart,
-              beforeSelectedDateEnd,
-              beforeSelectedDate,
-              atSelectedDateStart,
-            ]
-          )
-        )
-      ]
+    let scenario = DemoScenarios.accessibilityCoordinatingSession
+    let environment = try AppEnvironment.demo(
+      scenario: scenario,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
     let model = HomeTabModel(
-      eventRepository: repository,
-      clock: .fixed(MoyeobaTime.testReferenceDate)
+      eventRepository: environment.eventRepository,
+      schedulingSessionRepository:
+        environment.schedulingSessionRepository,
+      clock: environment.clock
     )
 
     await model.reload()
 
-    XCTAssertEqual(
-      MoyeobaDateText.dateIdentifier(model.selectedDate),
-      "2026-03-02"
-    )
-    XCTAssertEqual(
-      model.weekDates.map(MoyeobaDateText.dateIdentifier),
-      [
-        "2026-03-02",
-        "2026-03-03",
-        "2026-03-04",
-        "2026-03-05",
-        "2026-03-06",
-        "2026-03-07",
-        "2026-03-08",
-      ]
-    )
-    XCTAssertEqual(
-      model.eventsForSelectedDate.map(\.id),
-      [atSelectedDateStart.id, beforeSelectedDateEnd.id]
-    )
-
-    model.selectDate(atNextDateStart.start)
-
-    XCTAssertEqual(model.eventsForSelectedDate.map(\.id), [atNextDateStart.id])
-    XCTAssertEqual(repository.snapshotCallCount, 1)
-  }
-
-  @MainActor
-  func testWeekAndMonthFollowSelectionAcrossMonthBoundary() {
-    let repository = BrowsingEventRepositorySpy(responses: [])
-    let model = HomeTabModel(
-      eventRepository: repository,
-      clock: .fixed(date(year: 2026, month: 4, day: 1, hour: 9))
-    )
-
-    XCTAssertEqual(
-      model.weekDates.map(MoyeobaDateText.dateIdentifier),
-      [
-        "2026-03-30",
-        "2026-03-31",
-        "2026-04-01",
-        "2026-04-02",
-        "2026-04-03",
-        "2026-04-04",
-        "2026-04-05",
-      ]
-    )
-    XCTAssertEqual(MoyeobaDateText.monthYear(model.selectedDate), "2026년 4월")
-
-    model.selectDate(date(year: 2026, month: 3, day: 31, hour: 18))
-    XCTAssertEqual(MoyeobaDateText.monthYear(model.selectedDate), "2026년 3월")
-
-    model.selectDate(date(year: 2026, month: 4, day: 1, hour: 18))
-    XCTAssertEqual(MoyeobaDateText.monthYear(model.selectedDate), "2026년 4월")
-
-    model.moveWeek(by: 1)
-    XCTAssertEqual(
-      model.weekDates.map(MoyeobaDateText.dateIdentifier),
-      [
-        "2026-04-06",
-        "2026-04-07",
-        "2026-04-08",
-        "2026-04-09",
-        "2026-04-10",
-        "2026-04-11",
-        "2026-04-12",
-      ]
-    )
-    XCTAssertEqual(
-      MoyeobaDateText.dateIdentifier(model.selectedDate),
-      "2026-04-08"
-    )
-
-    model.moveWeek(by: -1)
-    XCTAssertEqual(
-      MoyeobaDateText.dateIdentifier(model.selectedDate),
-      "2026-04-01"
-    )
-    XCTAssertEqual(repository.snapshotCallCount, 0)
-  }
-
-  @MainActor
-  func testRefreshTodayAdvancesTodayAndPreservesExplicitSelection() {
-    let manualClock = ManualBrowsingTestClock(
-      date(year: 2026, month: 3, day: 2, hour: 9)
-    )
-    let repository = BrowsingEventRepositorySpy(responses: [])
-    let model = HomeTabModel(
-      eventRepository: repository,
-      clock: manualClock.clock
-    )
-    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-02")
-
-    model.refreshToday()
-    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-02")
-    XCTAssertEqual(
-      MoyeobaDateText.dateIdentifier(model.selectedDate),
-      "2026-03-02"
-    )
-
-    manualClock.set(date(year: 2026, month: 3, day: 3, hour: 0, minute: 5))
-    model.refreshToday()
-    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-03")
-    XCTAssertEqual(
-      MoyeobaDateText.dateIdentifier(model.selectedDate),
-      "2026-03-03"
-    )
-
-    model.selectDate(date(year: 2026, month: 3, day: 6, hour: 0))
-    manualClock.set(date(year: 2026, month: 3, day: 4, hour: 0, minute: 5))
-    model.refreshToday()
-    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-04")
-    XCTAssertEqual(
-      MoyeobaDateText.dateIdentifier(model.selectedDate),
-      "2026-03-06"
-    )
-  }
-
-  @MainActor
-  func testMidnightLoopRefiresAcrossConsecutiveSeoulMidnights() async throws {
-    let manualClock = ManualBrowsingTestClock(
-      date(year: 2026, month: 3, day: 2, hour: 23, minute: 59)
-    )
-    let repository = BrowsingEventRepositorySpy(
-      responses: [
-        .success(EventSnapshot(events: [])),
-        .success(EventSnapshot(events: [])),
-      ]
-    )
-    let model = HomeTabModel(
-      eventRepository: repository,
-      clock: manualClock.clock
-    )
-    let loop = Task { @MainActor in
-      await model.runMidnightRefreshLoop()
+    guard case .loaded(let snapshot) = model.phase else {
+      return XCTFail("Expected a loaded home snapshot")
     }
-
-    await manualClock.waitUntilSleeping()
-    manualClock.set(date(year: 2026, month: 3, day: 3, hour: 0))
-    await manualClock.waitUntilSleeping()
-
-    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-03")
     XCTAssertEqual(
-      MoyeobaDateText.dateIdentifier(model.selectedDate),
-      "2026-03-03"
+      snapshot.coordinatingSessions.map(\.id),
+      scenario.schedulingSessions.map(\.id)
     )
-    XCTAssertEqual(repository.snapshotCallCount, 1)
-
-    manualClock.set(date(year: 2026, month: 3, day: 4, hour: 0))
-    await manualClock.waitUntilSleeping()
-
-    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-04")
-    XCTAssertEqual(repository.snapshotCallCount, 2)
-
-    loop.cancel()
-    manualClock.set(date(year: 2026, month: 3, day: 5, hour: 0))
-    await loop.value
-
-    XCTAssertEqual(MoyeobaDateText.dateIdentifier(model.today), "2026-03-04")
-    XCTAssertEqual(repository.snapshotCallCount, 2)
+    XCTAssertTrue(
+      snapshot.upcomingEvents.allSatisfy {
+        $0.lifecycle == .active
+          && $0.start >= MoyeobaTime.testReferenceDate
+      }
+    )
+    XCTAssertEqual(
+      Set(snapshot.coordinatingSessions.map(\.session.groupID)),
+      Set(scenario.schedulingSessions.map(\.groupID))
+    )
   }
 
   @MainActor
-  func testUpcomingEventsExcludeStartedEventsAndUseStableOrder()
+  func testHomeUpcomingActivitiesExcludeStartedAndCancelledEventsAndUseStableOrder()
     async throws
   {
     let currentUserID = DemoCatalog.standard.currentUser.id
@@ -257,6 +82,18 @@ final class EventBrowsingTests: XCTestCase {
       start: date(year: 2026, month: 3, day: 3, hour: 12),
       end: date(year: 2026, month: 3, day: 3, hour: 13)
     )
+    let cancelled = try Event(
+      id: uuid(716),
+      groupID: future.groupID,
+      creatorID: future.creatorID,
+      lifecycle: .cancelled,
+      title: "취소된 활동",
+      start: future.start.addingTimeInterval(60),
+      end: future.end.addingTimeInterval(60),
+      capacity: future.capacity,
+      participants: future.participants,
+      waitlist: future.waitlist
+    )
     let repository = BrowsingEventRepositorySpy(
       responses: [
         .success(
@@ -264,6 +101,7 @@ final class EventBrowsingTests: XCTestCase {
             events: [
               future,
               sameTimesHigherID,
+              cancelled,
               laterEndingAtNow,
               ongoing,
               earlierEndingAtNow,
@@ -273,15 +111,18 @@ final class EventBrowsingTests: XCTestCase {
         )
       ]
     )
-    let model = EventsTabModel(
+    let model = HomeTabModel(
       eventRepository: repository,
       clock: .fixed(MoyeobaTime.testReferenceDate)
     )
 
     await model.reload()
 
+    guard case .loaded(let snapshot) = model.phase else {
+      return XCTFail("Expected a loaded home snapshot")
+    }
     XCTAssertEqual(
-      model.upcomingEvents.map(\.id),
+      snapshot.upcomingEvents.map(\.id),
       [
         earlierEndingAtNow.id,
         laterEndingAtNow.id,
@@ -289,10 +130,11 @@ final class EventBrowsingTests: XCTestCase {
         future.id,
       ]
     )
+    XCTAssertTrue(snapshot.coordinatingSessions.isEmpty)
   }
 
   @MainActor
-  func testReloadFailureRecoversWithoutChangingSelectedDate() async throws {
+  func testHomeReloadFailureRecovers() async throws {
     let event = try XCTUnwrap(DemoScenarios.standard.events.first)
     let repository = BrowsingEventRepositorySpy(
       responses: [
@@ -304,17 +146,20 @@ final class EventBrowsingTests: XCTestCase {
       eventRepository: repository,
       clock: .fixed(MoyeobaTime.testReferenceDate)
     )
-    model.selectDate(event.start)
-    let selectedDate = model.selectedDate
 
     await model.reload()
     XCTAssertEqual(model.phase, .failed)
-    XCTAssertEqual(model.selectedDate, selectedDate)
 
     await model.reload()
-    XCTAssertEqual(model.phase, .loaded([event]))
-    XCTAssertEqual(model.selectedDate, selectedDate)
-    XCTAssertEqual(model.eventsForSelectedDate, [event])
+    XCTAssertEqual(
+      model.phase,
+      .loaded(
+        HomeTabSnapshot(
+          upcomingEvents: [event],
+          coordinatingSessions: []
+        )
+      )
+    )
     XCTAssertEqual(repository.snapshotCallCount, 2)
   }
 
@@ -402,14 +247,30 @@ final class EventBrowsingTests: XCTestCase {
       with: .success(EventSnapshot(events: [latest]))
     )
     await latestReload.value
-    XCTAssertEqual(model.phase, .loaded([latest]))
+    XCTAssertEqual(
+      model.phase,
+      .loaded(
+        HomeTabSnapshot(
+          upcomingEvents: [latest],
+          coordinatingSessions: []
+        )
+      )
+    )
 
     repository.resumePending(
       at: 0,
       with: .success(EventSnapshot(events: [stale]))
     )
     await staleReload.value
-    XCTAssertEqual(model.phase, .loaded([latest]))
+    XCTAssertEqual(
+      model.phase,
+      .loaded(
+        HomeTabSnapshot(
+          upcomingEvents: [latest],
+          coordinatingSessions: []
+        )
+      )
+    )
   }
 
   @MainActor
@@ -442,36 +303,35 @@ final class EventBrowsingTests: XCTestCase {
     latestReload.cancel()
     repository.resumePending(at: 1, with: .failure(CancellationError()))
     await latestReload.value
-    XCTAssertEqual(model.phase, .loaded([initial]))
+    XCTAssertEqual(
+      model.phase,
+      .loaded(
+        HomeTabSnapshot(
+          upcomingEvents: [initial],
+          coordinatingSessions: []
+        )
+      )
+    )
 
     repository.resumePending(
       at: 0,
       with: .success(EventSnapshot(events: [stale]))
     )
     await staleReload.value
-    XCTAssertEqual(model.phase, .loaded([initial]))
+    XCTAssertEqual(
+      model.phase,
+      .loaded(
+        HomeTabSnapshot(
+          upcomingEvents: [initial],
+          coordinatingSessions: []
+        )
+      )
+    )
   }
 
   @MainActor
-  func testEventsAndDetailRecoverFromLoadFailures() async throws {
+  func testDetailRecoversFromLoadFailure() async throws {
     let event = try XCTUnwrap(DemoScenarios.standard.events.first)
-    let eventsRepository = BrowsingEventRepositorySpy(
-      responses: [
-        .failure(EventBrowsingTestError.loadFailed),
-        .success(EventSnapshot(events: [event])),
-      ]
-    )
-    let eventsModel = EventsTabModel(
-      eventRepository: eventsRepository,
-      clock: .fixed(MoyeobaTime.testReferenceDate)
-    )
-
-    await eventsModel.reload()
-    XCTAssertEqual(eventsModel.phase, .failed)
-    await eventsModel.reload()
-    XCTAssertEqual(eventsModel.phase, .loaded([event]))
-    XCTAssertEqual(eventsModel.upcomingEvents, [event])
-
     let detailRepository = BrowsingEventRepositorySpy(
       responses: [
         .failure(EventBrowsingTestError.loadFailed),
@@ -1104,7 +964,7 @@ final class EventBrowsingTests: XCTestCase {
   }
 
   @MainActor
-  func testHomeAndEventsReloadTheSameRepositoryAfterCreation() async throws {
+  func testHomeReloadsTheSharedRepositoryAfterCreation() async throws {
     let eventID = uuid(740)
     let environment = try AppEnvironment.demo(
       scenario: DemoScenarios.empty,
@@ -1115,15 +975,16 @@ final class EventBrowsingTests: XCTestCase {
       eventRepository: environment.eventRepository,
       clock: environment.clock
     )
-    let eventsModel = EventsTabModel(
-      eventRepository: environment.eventRepository,
-      clock: environment.clock
-    )
-
     await homeModel.reload()
-    await eventsModel.reload()
-    XCTAssertEqual(homeModel.phase, .loaded([]))
-    XCTAssertTrue(eventsModel.upcomingEvents.isEmpty)
+    XCTAssertEqual(
+      homeModel.phase,
+      .loaded(
+        HomeTabSnapshot(
+          upcomingEvents: [],
+          coordinatingSessions: []
+        )
+      )
+    )
 
     let catalog = environment.catalog
     let eventStart = date(year: 2026, month: 3, day: 3, hour: 18)
@@ -1141,11 +1002,10 @@ final class EventBrowsingTests: XCTestCase {
     )
 
     await homeModel.reload()
-    await eventsModel.reload()
-    homeModel.selectDate(eventStart)
-
-    XCTAssertEqual(homeModel.eventsForSelectedDate.map(\.id), [eventID])
-    XCTAssertEqual(eventsModel.upcomingEvents.map(\.id), [eventID])
+    guard case .loaded(let snapshot) = homeModel.phase else {
+      return XCTFail("Expected a loaded home snapshot")
+    }
+    XCTAssertEqual(snapshot.upcomingEvents.map(\.id), [eventID])
   }
 
   private func event(
@@ -1599,73 +1459,5 @@ private final class ControlledBrowsingEventRepository: EventRepository {
     actingUserID: UUID
   ) async throws -> WaitlistOfferResponseResult {
     throw EventBrowsingTestError.unsupportedMutation
-  }
-}
-
-private final class ManualBrowsingTestClock: @unchecked Sendable {
-  private let lock = NSLock()
-  private var value: Date
-  private var sleepers:
-    [(
-      deadline: Date,
-      continuation: CheckedContinuation<Void, Never>
-    )] = []
-  private var sleepWaiters: [CheckedContinuation<Void, Never>] = []
-
-  init(_ value: Date) {
-    self.value = value
-  }
-
-  var clock: AppClock {
-    AppClock.custom(
-      now: { [self] in current() },
-      sleepUntil: { [self] deadline in
-        await sleep(until: deadline)
-      }
-    )
-  }
-
-  func set(_ value: Date) {
-    let continuations: [CheckedContinuation<Void, Never>] = lock.withLock {
-      self.value = value
-      let ready = sleepers.filter { $0.deadline <= value }
-      sleepers.removeAll { $0.deadline <= value }
-      return ready.map(\.continuation)
-    }
-    for continuation in continuations {
-      continuation.resume()
-    }
-  }
-
-  func waitUntilSleeping() async {
-    let alreadySleeping = lock.withLock { !sleepers.isEmpty }
-    guard !alreadySleeping else { return }
-    await withCheckedContinuation { continuation in
-      lock.withLock {
-        sleepWaiters.append(continuation)
-      }
-    }
-  }
-
-  private func sleep(until deadline: Date) async {
-    await withCheckedContinuation { continuation in
-      let waiters: [CheckedContinuation<Void, Never>] = lock.withLock {
-        guard value < deadline else {
-          continuation.resume()
-          return []
-        }
-        sleepers.append((deadline, continuation))
-        let waiters = sleepWaiters
-        sleepWaiters.removeAll()
-        return waiters
-      }
-      for waiter in waiters {
-        waiter.resume()
-      }
-    }
-  }
-
-  private func current() -> Date {
-    lock.withLock { value }
   }
 }

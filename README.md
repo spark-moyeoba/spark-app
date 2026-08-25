@@ -4,10 +4,10 @@ Moyeoba는 그룹 활동의 참여자를 관리하고, 필요할 때 구성원�
 
 ## 현재 구현된 흐름
 
-- 홈에서 날짜별 모임을 확인하고 상세 화면으로 이동
-- 일정 탭에서 내 일정 등록·수정·삭제
-- 모임 탭에서 예정 모임 조회, 시간 확정 `활동 만들기`와 추천 기반 `일정 만들기`
-- 그룹 상세에서 확정 활동, 재개 가능한 `[일정 조율 중]`, 구성원과 역할 확인
+- 홈에서 내 그룹, 예정된 활동, 그룹별 `[일정 조율 중]`을 한 번에 확인하고 상세·재개 화면으로 이동
+- 시간표 탭에서 내 일정 등록·수정·삭제
+- 그룹 상세의 만들기 메뉴에서 시간 확정 `활동 만들기`와 추천 기반 `일정 만들기`
+- 그룹 상세에서 해당 그룹의 확정 활동, 재개·취소 가능한 `[일정 조율 중]`, 구성원과 역할 확인
 - 참가자, 날짜별 검색 범위, 검색 종료 상한, 소요 시간과 선호 조건을 이용한 전체 가능 시간 계산
 - 당일의 미래 slot을 포함한 Top 3 추천, 전체 timeline, availability 예외와 reschedule
 - 활동 정보·장소 수정과 취소, 그룹 구성원의 참여하기·참여 취소, 참여자 이름 명단 확인
@@ -16,11 +16,13 @@ Moyeoba는 그룹 활동의 참여자를 관리하고, 필요할 때 구성원�
 - 선택적인 Apple Calendar busy 반영, 확정 모임의 one-way Calendar export와 최소 정보 공유
 - 검증된 가상 사용자 정보를 표시하는 내 정보 탭
 
+![P0.4 홈의 내 그룹, 예정된 활동, 일정 조율 중 3개 섹션](docs/images/p0-4-home.png)
+
 ## Architecture
 
 | 영역 | 책임 |
 |---|---|
-| SwiftUI feature | 네 개의 tab, feature-local navigation, 필요한 흐름에만 사용하는 `@Observable` model |
+| SwiftUI feature | 홈·시간표·내 정보 세 개의 tab, feature-local navigation, 필요한 흐름에만 사용하는 `@Observable` model |
 | App domain | 사용자, 역할 있는 그룹, 개인 일정, 활동 participation·대기 명단과 일정 조율 세션의 값 및 invariant |
 | Repository | `async throws` protocol, InMemory fixture와 같은 local store를 공유하는 persistent Schedule/Event/SchedulingSession facade |
 | Persistence | explicit V2 DTO, 전체 domain invariant 검증과 atomic single-snapshot replace |
