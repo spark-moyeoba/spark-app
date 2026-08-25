@@ -486,7 +486,9 @@ private struct EventCreationFormView: View {
 
   private var availabilityOverrideSummary: String {
     let count = model.draft.schedulingScope.availabilityOverrides.count
-    return count == 0 ? "내 일정 기준으로 자동 계산" : "직접 바꾼 시간 \(count)칸"
+    return count == 0
+      ? "내 일정 기준으로 자동 계산 · 이 일정에만 적용"
+      : "이 일정에서 직접 바꾼 시간 \(count)칸"
   }
 
   private var rangeOverrideSummary: String {
@@ -1075,9 +1077,9 @@ private struct EventCreationAvailabilityOverridesView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
         VStack(alignment: .leading, spacing: 6) {
-          Text("내가 가능한 시간을 빠르게 표시하세요")
+          Text("이 일정에서 가능한 시간을 표시하세요")
             .font(.title3.bold())
-          Text("시간을 탭하면 자동 → 가능 → 불가능 순서로 바뀌고 바로 반영돼요.")
+          Text("이 일정에만 적용돼요. 시간을 탭하면 자동 → 가능 → 불가능 순서로 바뀝니다.")
             .font(.subheadline)
             .foregroundStyle(.secondary)
         }
@@ -1178,7 +1180,7 @@ private struct EventCreationAvailabilityOverridesView: View {
             .font(.footnote)
             .foregroundStyle(status.timelineTint)
         }
-        Text("자동은 내 일정과 선택한 Calendar를 따르고, 직접 표시한 상태만 덮어써요.")
+        Text("자동은 내 일정과 선택한 Calendar를 따르고, 직접 표시한 상태는 이 일정에서만 덮어써요.")
           .font(.footnote)
           .foregroundStyle(.secondary)
       }

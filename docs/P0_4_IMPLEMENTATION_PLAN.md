@@ -85,6 +85,8 @@ Acceptance: 전체 UI suite와 의미 matrix가 green이고, 재구성 화면의
 
 Polish 빌드로 **실제 사용자 검증**을 실행하고 기록합니다. 프로토콜을 착수 전에 고정합니다:
 
+Internal pre-validation observation과 E의 external participant 결과는 [P0.4 E 사용자 검증 기록](P0_4_USER_VALIDATION.md)에서 분리해 관리합니다. Internal observation은 검증 가설과 E 전 blocking UI 수정의 근거일 뿐 최소 참가자 수나 external 성공 결과에 포함하지 않습니다.
+
 - **참가자**: 대상 사용자군(동아리·학회 구성원) **최소 3명**, 그중 core team 외부 최소 1명. 충족하지 못하면 E와 P0.4를 완료하지 않고 사유·재모집 계획만 기록
 - **환경·동의 기록**: build SHA, 기기·OS, 일시, 관찰·익명 기록에 대한 참가자 동의 여부와 **검증 데이터가 P1 실제 계정으로 자동 승계되지 않는다는 사전 고지**
 - **과업 정의**: 최소 2개 — (1) creator 역할에서 활동을 직접 생성하고, participant 역할 fixture에서 해당 활동 확인 → 참여 → 참여 취소, (2) 시간 미정 일정 생성 → availability 수정 → 추천 → 다른 시간/전체 후보 확인 → 확정. 적어도 한 참가자는 no-candidate draft 재진입 또는 기존 session resume 보조 과업도 수행합니다. 또한 적어도 한 참가자는 **사전 정의한 가상 주간 시간표 카드 전체를 기존 Schedule CRUD로 처음부터 재입력**해 P1 재입력 부담 판단 자료를 만듭니다. 역할별 시작·종료 상태와 시나리오 문장을 사전에 고정하고, 실제 개인정보·실제 개인 시간표 대신 사전 정의한 가상 활동·시간표 fixture를 사용합니다.

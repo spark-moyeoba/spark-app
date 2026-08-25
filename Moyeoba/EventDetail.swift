@@ -769,6 +769,30 @@ private struct EventDetailContent: View {
               .accessibilityIdentifier("event.detail.location")
           }
 
+          HStack(spacing: 8) {
+            Label(
+              "주최 \(EventPresentation.creatorName(for: event, catalog: catalog))",
+              systemImage: "crown"
+            )
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("주최자")
+            .accessibilityValue(
+              Text(EventPresentation.creatorName(for: event, catalog: catalog))
+            )
+            .accessibilityIdentifier("event.detail.creator")
+
+            if event.creatorID == currentUserID {
+              Text("내가 만든 활동")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.accentColor.opacity(0.1), in: Capsule())
+                .accessibilityIdentifier("event.detail.owned")
+            }
+          }
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
+
           if event.lifecycle == .cancelled {
             Divider()
             Label("취소된 활동", systemImage: "calendar.badge.exclamationmark")
@@ -851,13 +875,7 @@ private struct EventDetailContent: View {
                 .foregroundStyle(.secondary)
             } else {
               ForEach(attendingParticipantIDs, id: \.self) { participantID in
-                Label(
-                  participantName(for: participantID),
-                  systemImage: "person.crop.circle.fill"
-                )
-                .accessibilityIdentifier(
-                  "event.detail.participant.\(participantID.uuidString.lowercased())"
-                )
+                participantRow(participantID)
               }
             }
           }
@@ -898,36 +916,6 @@ private struct EventDetailContent: View {
         {
           waitlistManagementSection
         }
-
-        VStack(alignment: .leading, spacing: 12) {
-          Text("주최자")
-            .font(.headline)
-            .accessibilityAddTraits(.isHeader)
-
-          LabeledContent("주최자") {
-            Text(EventPresentation.creatorName(for: event, catalog: catalog))
-          }
-          .accessibilityElement(children: .combine)
-          .accessibilityLabel("주최자")
-          .accessibilityValue(
-            Text(EventPresentation.creatorName(for: event, catalog: catalog))
-          )
-          .accessibilityIdentifier("event.detail.creator")
-
-          if event.creatorID == currentUserID {
-            Label("내가 만든 활동", systemImage: "crown")
-              .foregroundStyle(.secondary)
-              .accessibilityElement(children: .combine)
-              .accessibilityLabel("내가 만든 활동")
-              .accessibilityIdentifier("event.detail.owned")
-          }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-          Color(uiColor: .secondarySystemGroupedBackground),
-          in: RoundedRectangle(cornerRadius: 16)
-        )
 
       }
       .padding(.horizontal, 16)
@@ -1022,14 +1010,76 @@ private struct EventDetailContent: View {
     catalog.user(withID: participantID)?.displayName ?? "알 수 없는 참가자"
   }
 
+  private func participantRoleText(for participantID: UUID) -> String {
+    let role = catalog.groups.first(where: { $0.id == event.groupID })?
+      .role(of: participantID)
+    switch role {
+    case .organizer:
+      return "운영진"
+    case .member:
+      return "구성원"
+    case nil:
+      return "역할 미확인"
+    }
+  }
+
+  private func participantRow(_ participantID: UUID) -> some View {
+    let name = participantName(for: participantID)
+    let role = participantRoleText(for: participantID)
+    let isCurrentUser = participantID == currentUserID
+    let accessibilityParts = [name, isCurrentUser ? "나" : nil, role, "참여"]
+      .compactMap { $0 }
+
+    return HStack(spacing: 12) {
+      Image(systemName: "person.crop.circle.fill")
+        .font(.title2)
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
+
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 6) {
+          Text(name)
+            .font(.subheadline.weight(.semibold))
+          if isCurrentUser {
+            Text("나")
+              .font(.caption.weight(.semibold))
+              .foregroundStyle(Color.accentColor)
+          }
+        }
+        Text(role)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+
+      Spacer(minLength: 8)
+
+      Label("참여", systemImage: "checkmark.circle.fill")
+        .labelStyle(.iconOnly)
+        .foregroundStyle(.green)
+    }
+    .padding(.vertical, 4)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(accessibilityParts.joined(separator: ", "))
+    .accessibilityIdentifier(
+      "event.detail.participant.\(participantID.uuidString.lowercased())"
+    )
+  }
+
   private var attendingParticipantIDs: [UUID] {
     event.participants
       .filter { $0.status == .attending }
       .map(\.userID)
       .sorted {
-        participantName(for: $0).localizedStandardCompare(
+        if ($0 == currentUserID) != ($1 == currentUserID) {
+          return $0 == currentUserID
+        }
+        let nameComparison = participantName(for: $0).localizedStandardCompare(
           participantName(for: $1)
-        ) == .orderedAscending
+        )
+        if nameComparison != .orderedSame {
+          return nameComparison == .orderedAscending
+        }
+        return $0.uuidString < $1.uuidString
       }
   }
 
@@ -1047,9 +1097,6 @@ private struct EventDetailContent: View {
       } else if let entry = event.waitlistEntry(for: currentUserID) {
         waitlistActions(for: entry)
       } else if event.participant(withID: currentUserID)?.status == .attending {
-        Label("이 활동에 참여하고 있어요.", systemImage: "checkmark.circle.fill")
-          .foregroundStyle(.secondary)
-
         Button("참여 취소", role: .destructive) {
           Task { @MainActor [model] in await model.leave() }
         }

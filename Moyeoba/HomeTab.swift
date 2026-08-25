@@ -478,6 +478,7 @@ struct HomeTabRoot: View {
 
 private struct HomeGroupStrip: View {
   let groups: [Group]
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -485,29 +486,68 @@ private struct HomeGroupStrip: View {
         .font(.title3.bold())
         .accessibilityAddTraits(.isHeader)
 
-      ScrollView(.horizontal) {
-        HStack(spacing: 10) {
+      if dynamicTypeSize.isAccessibilitySize {
+        VStack(spacing: 10) {
           ForEach(groups) { group in
-            NavigationLink(value: EventBrowsingRoute.group(group.id)) {
-              Label(group.name, systemImage: "person.3")
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                  Color(uiColor: .secondarySystemGroupedBackground),
-                  in: Capsule()
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("그룹의 활동, 조율 중 일정과 구성원을 엽니다.")
-            .accessibilityIdentifier(
-              "home.group.\(group.id.uuidString.lowercased())"
-            )
+            groupLink(group, expandsHorizontally: true)
           }
         }
+      } else {
+        ScrollView(.horizontal) {
+          HStack(spacing: 10) {
+            ForEach(groups) { group in
+              groupLink(group, expandsHorizontally: false)
+            }
+          }
+        }
+        .scrollIndicators(.hidden)
       }
-      .scrollIndicators(.hidden)
     }
-    .accessibilityIdentifier("home.groups")
+  }
+
+  private func groupLink(
+    _ group: Group,
+    expandsHorizontally: Bool
+  ) -> some View {
+    NavigationLink(value: EventBrowsingRoute.group(group.id)) {
+      HStack(spacing: 8) {
+        if expandsHorizontally {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(group.name)
+              .font(.headline)
+            Text("활동·일정·구성원 보기")
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+          }
+          .fixedSize(horizontal: false, vertical: true)
+        } else {
+          Label(group.name, systemImage: "person.3")
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 8)
+        Image(systemName: "chevron.right")
+          .font(.caption.bold())
+          .foregroundStyle(.tertiary)
+          .accessibilityHidden(true)
+      }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 10)
+      .frame(
+        maxWidth: expandsHorizontally ? .infinity : nil,
+        alignment: .leading
+      )
+      .background(
+        Color(uiColor: .secondarySystemGroupedBackground),
+        in: RoundedRectangle(cornerRadius: 16)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 16))
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("\(group.name) 그룹")
+    .accessibilityHint("그룹의 활동, 조율 중 일정과 구성원을 엽니다.")
+    .accessibilityIdentifier(
+      "home.group.\(group.id.uuidString.lowercased())"
+    )
   }
 }
 
