@@ -118,9 +118,21 @@ element.label=모임, 남은 세션 취소 button=0
 
 보강 후 local 재검증: `swift-format lint --strict` 통과, CI YAML parse 통과, 최종 통합 UI suite 20/20 통과(0 skipped, 839.3초).
 
+## PR synthetic full의 actual-main 승계 계약
+
+P0.3에 한해 PR #16의 synthetic merge tree에서 통과한 Xcode Gate `full`은 아래 조건을 **모두** 충족하면 실제 merge 후 `main` tree의 중복 `full`로 승계할 수 있습니다. 이는 동일한 source tree에 같은 자동 gate를 두 번 실행하지 않기 위한 P0.3 전용 예외이며, [WORKFLOW.md](WORKFLOW.md)의 일반 milestone·release candidate `full` 규율을 대체하지 않습니다.
+
+1. 이 승계 계약이 `main`에 포함된 뒤 PR #16을 해당 최신 `main`에 rebase하고, PR Quick Gate를 통과합니다.
+2. `pr_number=16`, `level=full`로 Xcode Gate를 실행해 성공하고 run URL·base SHA·head SHA·GitHub synthetic merge SHA를 [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md)에 기록합니다.
+3. Merge 직전에 PR의 base·head·synthetic merge SHA가 검증 시점과 같은지 다시 확인합니다. 하나라도 바뀐 경우 기존 run을 승계하지 않습니다.
+4. PR #16을 merge한 즉시 실제 `main` SHA를 고정하고, 그 commit의 first parent가 기록한 base SHA와 같은지 확인합니다. 사이에 다른 `main` commit이 들어갔으면 승계하지 않습니다.
+5. `git diff --exit-code <synthetic-merge-sha> <actual-main-sha> --`를 실행해 전체 tree diff가 비었음을 확인하고 exact command·양쪽 SHA·exit 0 결과를 ledger에 기록합니다.
+
+조건 중 하나라도 빠지거나 tree diff가 있으면 승계를 금지하고 actual `main` SHA에서 Xcode Gate `full`을 실행합니다. 승계가 성립해도 실제 VoiceOver 확인과 P0.2에서 이월된 실기기 항목은 자동으로 통과하지 않습니다.
+
 ## 남은 최종 gate
 
-- [ ] 최신 `main`에서 Xcode Gate(`level: full`)를 실행해 package/build/unit/UI 전체 통과 기록 남기기 (CI 개편 전 workflow 기준 `80eb3b5`에서 1회 실행했으나 UI step 실패, 전체 통과 기록 없음)
+- [ ] PR #16의 최신 synthetic merge에서 Xcode Gate(`level: full`) 전체 통과 기록을 남기고, merge 후 위 승계 계약의 exact tree 동일성을 기록하거나 actual `main`에서 `full`을 재실행하기 (CI 개편 전 workflow 기준 `80eb3b5`에서 1회 실행했으나 UI step 실패, 전체 통과 기록 없음)
 - [ ] 실제 VoiceOver를 켜고 그룹 상세, 활동 만들기, 일정 만들기의 focus 순서·label·hint·primary action 탐색 확인
 
 두 항목이 완료되기 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다. P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)의 별도 미완료 항목으로 유지합니다.
