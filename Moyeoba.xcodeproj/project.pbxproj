@@ -22,7 +22,7 @@
 		000000000000000000000133 /* AppEnvironmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000123 /* AppEnvironmentTests.swift */; };
 		000000000000000000000134 /* AsyncTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000124 /* AsyncTestSupport.swift */; };
 		000000000000000000000160 /* AppShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000150 /* AppShell.swift */; };
-		000000000000000000000161 /* EventBrowsingTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000151 /* EventBrowsingTabs.swift */; };
+		000000000000000000000161 /* EventBrowsingSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000151 /* EventBrowsingSupport.swift */; };
 		000000000000000000000162 /* ScheduleTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000152 /* ScheduleTab.swift */; };
 		000000000000000000000163 /* ProfileTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000153 /* ProfileTab.swift */; };
 		000000000000000000000164 /* AppShellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000154 /* AppShellTests.swift */; };
@@ -46,6 +46,9 @@
 		000000000000000000000211 /* SchedulingSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000210 /* SchedulingSession.swift */; };
 		000000000000000000000213 /* GroupDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000212 /* GroupDetail.swift */; };
 		000000000000000000000215 /* SchedulingSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000214 /* SchedulingSessionTests.swift */; };
+		000000000000000000000216 /* HomeTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000219 /* HomeTab.swift */; };
+		000000000000000000000217 /* EventsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000220 /* EventsTab.swift */; };
+		000000000000000000000218 /* EventSchedulingFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000221 /* EventSchedulingFlow.swift */; };
 		000000000000000000000023 /* SchedulingEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000090 /* SchedulingEngine */; };
 /* End PBXBuildFile section */
 
@@ -86,7 +89,7 @@
 		000000000000000000000123 /* AppEnvironmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironmentTests.swift; sourceTree = "<group>"; };
 		000000000000000000000124 /* AsyncTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncTestSupport.swift; sourceTree = "<group>"; };
 		000000000000000000000150 /* AppShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShell.swift; sourceTree = "<group>"; };
-		000000000000000000000151 /* EventBrowsingTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventBrowsingTabs.swift; sourceTree = "<group>"; };
+		000000000000000000000151 /* EventBrowsingSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventBrowsingSupport.swift; sourceTree = "<group>"; };
 		000000000000000000000152 /* ScheduleTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTab.swift; sourceTree = "<group>"; };
 		000000000000000000000153 /* ProfileTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTab.swift; sourceTree = "<group>"; };
 		000000000000000000000154 /* AppShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShellTests.swift; sourceTree = "<group>"; };
@@ -110,6 +113,9 @@
 		000000000000000000000210 /* SchedulingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulingSession.swift; sourceTree = "<group>"; };
 		000000000000000000000212 /* GroupDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupDetail.swift; sourceTree = "<group>"; };
 		000000000000000000000214 /* SchedulingSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulingSessionTests.swift; sourceTree = "<group>"; };
+		000000000000000000000219 /* HomeTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTab.swift; sourceTree = "<group>"; };
+		000000000000000000000220 /* EventsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventsTab.swift; sourceTree = "<group>"; };
+		000000000000000000000221 /* EventSchedulingFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventSchedulingFlow.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -170,7 +176,10 @@
 				000000000000000000000120 /* EventRepository.swift */,
 				000000000000000000000121 /* AppEnvironment.swift */,
 				000000000000000000000150 /* AppShell.swift */,
-				000000000000000000000151 /* EventBrowsingTabs.swift */,
+				000000000000000000000151 /* EventBrowsingSupport.swift */,
+				000000000000000000000219 /* HomeTab.swift */,
+				000000000000000000000220 /* EventsTab.swift */,
+				000000000000000000000221 /* EventSchedulingFlow.swift */,
 				000000000000000000000157 /* EventDetail.swift */,
 				000000000000000000000159 /* EventCreation.swift */,
 				000000000000000000000206 /* ActivityCreation.swift */,
@@ -354,7 +363,10 @@
 				000000000000000000000130 /* EventRepository.swift in Sources */,
 				000000000000000000000131 /* AppEnvironment.swift in Sources */,
 				000000000000000000000160 /* AppShell.swift in Sources */,
-				000000000000000000000161 /* EventBrowsingTabs.swift in Sources */,
+				000000000000000000000161 /* EventBrowsingSupport.swift in Sources */,
+				000000000000000000000216 /* HomeTab.swift in Sources */,
+				000000000000000000000217 /* EventsTab.swift in Sources */,
+				000000000000000000000218 /* EventSchedulingFlow.swift in Sources */,
 				000000000000000000000167 /* EventDetail.swift in Sources */,
 				000000000000000000000169 /* EventCreation.swift in Sources */,
 				000000000000000000000207 /* ActivityCreation.swift in Sources */,

@@ -1,6 +1,6 @@
 # Moyeoba
 
-Moyeoba는 그룹 활동의 참여자를 관리하고, 필요할 때 구성원의 시간표를 비교해 최적의 모임 시간을 찾아주는 앱입니다. 현재 구현 범위는 실제 로그인을 마친 사용자를 가정한 **P0.3 local-first prototype**입니다.
+Moyeoba는 그룹 활동의 참여자를 관리하고, 필요할 때 구성원의 시간표를 비교해 최적의 모임 시간을 찾아주는 앱입니다. 현재 구현 범위는 실제 로그인을 마친 사용자를 가정한 **P0.4 UI/UX Polish 단계의 local-first prototype**입니다.
 
 ## 현재 구현된 흐름
 
@@ -71,10 +71,11 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 - **P0.1:** InMemory 기반 일정 CRUD, 모임 생성·추천, 조회, RSVP·대기와 리마인드 UX 검증
 - **P0.2:** 당일 포함 추천 우선 scheduling과 검색 종료 상한, Event 수정·취소, single versioned JSON persistence와 recovery, 확장 waitlist, Apple Calendar busy 반영·one-way export와 품질 보강
 - **P0.3:** 그룹 역할·추천 policy, 활동 직접 생성과 열린 participation, 재개 가능한 일정 조율로 제품 모델 정렬
+- **P0.4:** 화면 책임 분리, 홈 3-섹션 재편, 활동·일정 흐름 정리와 실제 사용자 검증
 - **P1:** 실제 인증과 그룹 생성·가입, backend 동기화, 사용자별 기본 시간표, Calendar 연동 고도화, 반복 모임, 알림·초대 링크와 OCR import
 - **P2:** 낯선 사용자 공강 matching, 고급 추천·개인화와 운영 분석
 
-현재 실행 순서와 완료 판정은 [P0.3 구현 계획](docs/P0_3_IMPLEMENTATION_PLAN.md)을 참고합니다.
+현재 실행 순서와 완료 판정은 [P0.4 구현 계획](docs/P0_4_IMPLEMENTATION_PLAN.md)을 참고합니다.
 
 ## Known limitations
 
@@ -87,4 +88,4 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 
 ## Contributing
 
-작은 commit으로 구현 과정을 남기되, 사용자에게 확인 가능한 수직 흐름 단위로 통합 PR을 만듭니다. 자세한 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md), [작업 workflow](docs/WORKFLOW.md), 완료된 [P0.1](docs/P0_1_IMPLEMENTATION_PLAN.md)·[P0.2 계획](docs/P0_2_IMPLEMENTATION_PLAN.md)과 현재 [P0.3 계획](docs/P0_3_IMPLEMENTATION_PLAN.md)을 따릅니다.
+작은 commit으로 구현 과정을 남기되, 사용자에게 확인 가능한 수직 흐름 단위로 통합 PR을 만듭니다. 자세한 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md), [작업 workflow](docs/WORKFLOW.md), 완료된 [P0.1](docs/P0_1_IMPLEMENTATION_PLAN.md)·[P0.2](docs/P0_2_IMPLEMENTATION_PLAN.md)·[P0.3 계획](docs/P0_3_IMPLEMENTATION_PLAN.md)과 현재 [P0.4 계획](docs/P0_4_IMPLEMENTATION_PLAN.md)을 따릅니다.
