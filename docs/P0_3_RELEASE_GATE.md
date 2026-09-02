@@ -118,6 +118,86 @@ element.label=모임, 남은 세션 취소 button=0
 
 보강 후 local 재검증: `swift-format lint --strict` 통과, CI YAML parse 통과, 최종 통합 UI suite 20/20 통과(0 skipped, 839.3초).
 
+### 진단 보강 이후 재실행 — 첫 실패 원인 1차 추정 (2026-08-20)
+
+CI를 quick gate와 수동 Xcode Gate로 분리한 뒤(`637f3e1`), `main`에서 Xcode Gate를 `level=full`로 실행했습니다: [workflow run #32375764319](https://github.com/spark-moyeoba/spark-app/actions/runs/32375764319). `full`은 `-testPlan Moyeoba ... clean test`로 unit과 UI를 함께 실행합니다.
+
+결과는 실패이며 UI 2건이 실패했습니다.
+
+| 실패 test | 위치 |
+|---|---|
+| `testEventCreationNoCandidatesPreservesDraftAndCancels` | `MoyeobaUITests.swift:976` |
+| `testP03CoreScreensPassAccessibilityAuditAtLargestDynamicType` | `MoyeobaUITests.swift:319` |
+
+보강한 진단이 동작해 첫 실패의 상태 요약이 원격 log에 남았습니다.
+
+```text
+조율 세션 row이(가) 사라지지 않음. alert 없음, element.exists=true,
+element.isHittable=false, element.label=[일정 조율 중] 후보 없는 UI 모임,
+남은 세션 취소 button=1
+```
+
+업로드된 result bundle의 실패 시점 screenshot은 그룹 상세가 아니라 **일정 만들기 sheet**를 보여줍니다. 즉 `세션 취소` 탭이 취소 button이 아니라 그 위의 세션 row에 들어가 form이 다시 열렸고, 세션은 취소되지 않았습니다. `alert 없음`·`isHittable=false`·`남은 취소 button=1`이 모두 이 설명과 일치합니다.
+
+당시 확보한 screenshot과 상태 요약만으로는 첫 실패가 test의 준비 상태 판정 때문이라고 추정했습니다. 같은 test의 첫 form 취소는 sheet가 사라졌는지 확인한 뒤 진행합니다.
+
+```swift
+tap(app.buttons["event.creation.cancel"], in: app)
+assertDoesNotExist(app.navigationBars["일정 만들기"], timeout: 10)
+```
+
+두 번째 form 취소는 이 확인 없이 row의 존재만 봅니다.
+
+```swift
+tap(app.buttons["event.creation.cancel"], in: app)
+XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 10))
+tap(app.buttons["세션 취소"], in: app)
+```
+
+row는 sheet 뒤에서도 `exists == true`이므로 이 대기는 준비 완료 신호가 되지 못합니다. 당시에는 sheet가 아직 닫히는 중에 다음 탭이 진행되고, 좌표가 세션 row로 흘러간다고 해석했습니다. 이 해석은 이후 실제 dismissal 대기를 포함한 PR #16의 2026-09-02 원격 run에서 반증되었습니다. 아래 "CI 복구 후 PR #16 재실행"이 후속 증거와 수정 방향을 소유합니다.
+
+두 번째 실패(`assertLabel("그룹", for: schedulingPicker)`)도 같은 계열입니다. 활동 만들기 sheet를 닫자마자 대기 없이 일정 만들기를 여는 자리이며, 첫 form 취소와 달리 sheet 해제 확인이 없습니다. 다만 이 test에는 상태 진단이 없어 원인을 확정하지는 못했습니다.
+
+수정은 두 자리 모두 sheet 해제를 명시적으로 기다리도록 맞추고, `assertLabel`·`assertValue`가 실패할 때 실제 label·value를 message에 남기도록 했습니다. 후자는 두 번째 실패가 재발할 경우 추정을 확정으로 바꾸기 위한 것입니다. Local에서 두 test 모두 통과했지만, 이 결함은 지금까지 local에서 재현된 적이 없으므로 local 통과는 수정의 증거가 아닙니다. 실제 확인은 원격 gate에서만 가능합니다.
+
+### Local stress A/B — 불확정 (2026-08-21)
+
+GitHub Actions quota 소진으로 원격 gate를 실행할 수 없어, runner 지연을 CPU 부하로 대신해 수정 전후를 비교하려 했습니다. 이 실험은 **수정 전 코드에서 같은 실패가 재현되어야만** 검증력이 생깁니다.
+
+- 수정 전: `637f3e1`을 별도 worktree·derivedData로 준비
+- 부하: `yes` 7개(논리 코어 8 − 1), 메모리·디스크 부하 없음
+- 실행: `testEventCreationNoCandidatesPreservesDraftAndCancels` 10회, `-run-tests-until-failure`
+
+결과는 **10/10 통과**이며 재현되지 않았습니다. Iteration당 60.5–65.0초로, 부하 없을 때의 약 54초 대비 약 15% 느려지는 데 그쳤습니다.
+
+따라서 수정 후 실행은 하지 않았습니다. 수정 전이 재현되지 않은 조건에서는 수정 후 통과가 새로운 증거가 되지 못하고, 증거처럼 보이는 기록만 남기 때문입니다. 이 실험은 불확정으로 종료합니다.
+
+CPU 부하는 runner 지연의 거친 대리 변수일 뿐입니다. 원격 runner는 CPU 속도 외에 가상화된 simulator, 느린 I/O와 animation 처리에서도 달라, 15% 지연으로는 sheet 해제 경합 구간에 도달하지 못한 것으로 보입니다. 수정의 실제 검증은 여전히 Actions 복구 후 Xcode Gate에서만 가능합니다.
+
+이 결과는 당시 수정 방향을 반증하지 않았지만, 원인 자체를 확정하지도 못했습니다. 이후 실제 dismissal 대기를 포함한 원격 run에서도 같은 화면이 다시 열려, sheet transition만으로는 설명할 수 없다는 것이 확인되었습니다.
+
+### CI 복구 후 PR #16 재실행 — List cell action 경계 보강 (2026-09-02)
+
+Actions 사용량 초기화 후 PR #16을 최신 `main`에 rebase하고 자동 Quick Gate를 통과한 뒤, `pr_number=16`, `level=full`로 [workflow run #33574660003](https://github.com/spark-moyeoba/spark-app/actions/runs/33574660003)을 실행했습니다.
+
+- base SHA: `bda6258d96d731af880bd6967b8df82f7a9bb120`
+- head SHA: `d27e2d8bd1c7cee923526592afbd4d9d736d5ef2`
+- synthetic merge SHA: `519135c7fd7392c7dad87d4ff1b13a68f62dbc0d`
+- SchedulingEngine: 32/32 통과
+- 전체 test plan: 213개 중 212개 통과, `testEventCreationNoCandidatesPreservesDraftAndCancels` 1개 실패
+- 실패 artifact: `MoyeobaFull-xcresult`(artifact ID `9826714455`)
+
+이 run은 PR #16의 sheet dismissal 대기가 실제로 수행된 뒤에도 동일한 sheet가 다시 열린 것을 activity tree와 합성 이벤트 기록으로 보여 줍니다.
+
+1. 두 번째 `event.creation.cancel` 탭은 `1788308896.711`, `일정 만들기` navigation bar의 `exists == false` 확인은 `1788308899.249`에 완료되었습니다.
+2. 고유 identifier의 취소 button `group.detail.session.cancel.33d2eb83-187f-475e-b624-3e2ebe8a2ccc`은 존재하고 hittable한 상태로 확인된 뒤 `1788308902.973`에 탭되었습니다.
+3. 합성 이벤트 좌표는 `(56.33, 337.17)`로, 당시 취소 button frame `{{32.0, 329.3}, {48.7, 15.7}}`의 중앙입니다. 재개 row frame `{{32.0, 281.3}, {338.0, 40.0}}`과도 겹치지 않습니다.
+4. 그런데 실패 screenshot에는 `일정 만들기` sheet가 다시 나타났고, 취소 실패 alert 없이 원래 session row와 취소 button이 그대로 남았습니다.
+
+따라서 sheet dismissal 대기 부족만을 원인으로 본 1차 추정은 기각합니다. 남은 action 전달 경계는 하나의 SwiftUI `List` cell 안에 있는 두 `Button`의 혼합 style입니다. 재개 button은 `.plain`으로 독립 hit region을 갖지만, destructive 취소 button은 List의 기본 automatic style을 사용하고 있었습니다. 같은 List 안의 승인·거절 독립 action이 이미 사용하는 방식과 맞춰 취소 button에도 `.buttonStyle(.borderless)`를 적용해, cell의 재개 primary action과 취소 action의 hit-testing을 분리합니다. 기존 UI test는 dismissal 확인과 정확한 취소 button 탭 뒤 session row가 사라지는 end-to-end 계약을 계속 담당합니다.
+
+이 변경의 실제 판정은 새 head의 synthetic merge에서 Xcode Gate `full`을 다시 통과해야 확정합니다. 위 실패 run은 원인 교정 근거이며 통과 기록으로 승계하지 않습니다.
+
 ## PR synthetic full의 actual-main 승계 계약
 
 P0.3에 한해 PR #16의 synthetic merge tree에서 통과한 Xcode Gate `full`은 아래 조건을 **모두** 충족하면 실제 merge 후 `main` tree의 중복 `full`로 승계할 수 있습니다. 이는 동일한 source tree에 같은 자동 gate를 두 번 실행하지 않기 위한 P0.3 전용 예외이며, [WORKFLOW.md](WORKFLOW.md)의 일반 milestone·release candidate `full` 규율을 대체하지 않습니다.
@@ -135,4 +215,4 @@ P0.3에 한해 PR #16의 synthetic merge tree에서 통과한 Xcode Gate `full`�
 - [ ] PR #16의 최신 synthetic merge에서 Xcode Gate(`level: full`) 전체 통과 기록을 남기고, merge 후 위 승계 계약의 exact tree 동일성을 기록하거나 actual `main`에서 `full`을 재실행하기 (CI 개편 전 workflow 기준 `80eb3b5`에서 1회 실행했으나 UI step 실패, 전체 통과 기록 없음)
 - [ ] 실제 VoiceOver를 켜고 그룹 상세, 활동 만들기, 일정 만들기의 focus 순서·label·hint·primary action 탐색 확인
 
-두 항목이 완료되기 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다. P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)의 별도 미완료 항목으로 유지합니다.
+위 항목이 모두 완료되기 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다. P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)의 별도 미완료 항목으로 유지합니다.

@@ -409,6 +409,7 @@ struct GroupDetailRoot: View {
             cancellationFailure = !cancelled
           }
         }
+        .buttonStyle(.borderless)
         .font(.footnote)
         .accessibilityIdentifier(
           "group.detail.session.cancel.\(session.id.uuidString.lowercased())"
