@@ -116,36 +116,54 @@ private struct AppRecoveryView: View {
   let requestReset: () -> Void
 
   var body: some View {
-    ContentUnavailableView {
-      Label(presentation.title, systemImage: "externaldrive.badge.exclamationmark")
-    } description: {
-      VStack(spacing: 8) {
-        Text(presentation.message)
-        Text(presentation.kind)
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .accessibilityIdentifier("recovery.kind")
+    GeometryReader { geometry in
+      ScrollView {
+        VStack(spacing: 16) {
+          Image(systemName: "externaldrive.badge.exclamationmark")
+            .font(.system(size: 52))
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
 
-        if recovery.resetFailure != nil {
-          Text("초기화하지 못했습니다. 원본 데이터는 그대로 유지됩니다.")
-            .foregroundStyle(.red)
-            .accessibilityIdentifier("reset.failure")
+          Text(presentation.title)
+            .font(.title2.bold())
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+
+          VStack(spacing: 8) {
+            Text(presentation.message)
+              .multilineTextAlignment(.center)
+              .fixedSize(horizontal: false, vertical: true)
+            Text(presentation.kind)
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .accessibilityIdentifier("recovery.kind")
+
+            if recovery.resetFailure != nil {
+              Text("초기화하지 못했습니다. 원본 데이터는 그대로 유지됩니다.")
+                .foregroundStyle(.red)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("reset.failure")
+            }
+          }
+          .accessibilityElement(children: .contain)
+
+          Button("다시 시도", action: retry)
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("recovery.retry")
+
+          if recovery.allowsDestructiveReset {
+            Button("앱 데이터 초기화", role: .destructive, action: requestReset)
+              .buttonStyle(.bordered)
+              .accessibilityIdentifier("recovery.reset")
+          }
         }
-      }
-      .accessibilityElement(children: .contain)
-    } actions: {
-      Button("다시 시도", action: retry)
-        .buttonStyle(.borderedProminent)
-        .accessibilityIdentifier("recovery.retry")
-
-      if recovery.allowsDestructiveReset {
-        Button("앱 데이터 초기화", role: .destructive, action: requestReset)
-          .buttonStyle(.bordered)
-          .accessibilityIdentifier("recovery.reset")
+        .padding(24)
+        .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("recovery.screen")
       }
     }
-    .padding()
-    .accessibilityIdentifier("recovery.screen")
   }
 
   private var presentation: (title: String, message: String, kind: String) {

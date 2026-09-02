@@ -76,10 +76,10 @@ B·C가 각자의 테스트 갱신을 완료한 뒤, D는 재작성이 아니라
 - 전체 UI suite에 대한 **최종 impact audit**: 남은 stale identifier·중복·죽은 시나리오 정리
 - P0.3 release-gate 제품 흐름 matrix의 각 의미 assertion을 B·C의 새 route에 매핑. B·C의 승인된 제품 결정 없이 기존 edge 시나리오를 삭제하거나 assertion을 완화하지 않음
 - B·C 갱신 과정에서 중복된 테스트 helper의 공통화(같은 의미로 여러 suite가 공유할 때만)
-- 접근성 audit 대상 화면 목록 갱신과 실제 VoiceOver·Dynamic Type·light/dark 확인
-- **P0.2 release gate 승계 범위 고정**: P0.4는 `P0_2_RELEASE_GATE.md` L57–69의 실제 VoiceOver, 최대 Dynamic Type, light/dark, Product UX gate를 재구성된 P0.4 build에서 실행·기록합니다. L51–56의 Calendar 실기기·Data Protection·backup 항목은 P1 F가 소유하며 P0.4 완료 조건에 포함하지 않습니다. P0.3 baseline VoiceOver 기록과 P0.4 재구성 화면 기록은 서로 다른 build 검증으로 구분합니다.
+- 접근성 audit 대상 화면 목록 갱신과 Dynamic Type·light/dark 확인
+- **P0.2 release gate 승계 범위 고정**: P0.4는 `P0_2_RELEASE_GATE.md` L58–69의 최대 Dynamic Type, light/dark, Product UX gate를 재구성된 P0.4 build에서 실행·기록합니다. L51–56의 Calendar 실기기·Data Protection·backup 항목은 P1 F가 소유하며 P0.4 완료 조건에 포함하지 않습니다. L57의 실제 VoiceOver 수동 검증은 2026-08-25 사용자 결정으로 P0.4 D에서 생략하며, 자동 accessibility audit의 label·value·hint·trait 검증은 유지합니다.
 
-Acceptance: 전체 UI suite와 의미 matrix가 green이고, 재구성 화면의 실제 VoiceOver focus 순서·label·hint·primary action, 최대 Dynamic Type, light/dark 및 Product UX 결과가 build SHA·기기/OS와 함께 기록됨
+Acceptance: 전체 UI suite와 의미 matrix가 green이고, 재구성 화면의 자동 accessibility label·value·hint·trait, 최대 Dynamic Type, light/dark 및 Product UX 결과가 build SHA·기기/OS와 함께 기록됨. 실제 VoiceOver 미실행은 위 사용자 결정과 함께 release gate에 명시함
 
 ### E — 사용자 검증
 
@@ -108,7 +108,7 @@ Acceptance: 최소 인원·두 핵심 과업·보조 edge 과업·가상 주간 
 
 1. 두 제품 flow(활동 직접 생성·참여, 일정 조율·확정)가 재구성된 화면에서 회귀 없이 완주
 2. 홈 3-섹션과 축소된 화면 구조가 PRODUCT_DIRECTION §11의 원칙(행동 중심, 화면당 주 행동 1개)을 충족
-3. 전체 회귀(engine·unit·UI)와 재구성 화면의 실제 VoiceOver·Dynamic Type·appearance·Product UX 확인. Outage 중 local 결과는 `local-preverified`일 뿐이며 **P0.4 완료 선언은 복구 후 모든 code PR의 Quick/unit과 최종 actual-main Xcode Gate `full` 통과 뒤**에만 가능
+3. 전체 회귀(engine·unit·UI)와 재구성 화면의 Dynamic Type·appearance·Product UX 확인. 실제 VoiceOver는 D의 사용자 승인 생략으로 기록. Outage 중 local 결과는 `local-preverified`일 뿐이며 **P0.4 완료 선언은 복구 후 모든 code PR의 Quick/unit과 최종 actual-main Xcode Gate `full` 통과 뒤**에만 가능
 4. 최소 3명의 사용자 검증과 blocking 재검증이 완료되고, default discard와 optional explicit Schedule import 중 무엇을 Gate 0에서 검토할지에 대한 관찰 근거를 포함한 P1 A~F 결정표·갱신된 P1 계획·세 core member 합의 기록으로 전달됨
 5. 문서 정합: P0.4 명명 병기(README·DESIGN_DECISIONS·CONTRIBUTING·PRODUCT_DIRECTION), 화면 구조 변경의 DESIGN_DECISIONS 기록, README 현재 흐름·tab/Architecture·screenshot 갱신
 

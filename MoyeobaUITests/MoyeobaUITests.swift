@@ -191,7 +191,7 @@ final class MoyeobaUITests: XCTestCase {
   }
 
   @MainActor
-  func testP03CoreScreensPassAccessibilityAuditAtLargestDynamicType()
+  func testP04ReconfiguredScreensPassAccessibilityAuditAtLargestDynamicType()
     throws
   {
     let contentSizeCategory =
@@ -211,6 +211,16 @@ final class MoyeobaUITests: XCTestCase {
         appearance: appearance,
         contentSizeCategory: contentSizeCategory
       )
+      XCTAssertTrue(
+        app.descendants(matching: .any)["home.content"]
+          .waitForExistence(timeout: 5)
+      )
+      try app.performAccessibilityAudit(for: renderedAuditTypes)
+      keepScreenshot(
+        named: "P0.4 home - accessibility XXXL - \(appearance)",
+        from: app
+      )
+
       openDemoGroupDetail(in: app)
 
       XCTAssertTrue(
@@ -256,11 +266,23 @@ final class MoyeobaUITests: XCTestCase {
       try app.performAccessibilityAudit(
         for: [.sufficientElementDescription, .trait]
       )
-      let attachment = XCTAttachment(screenshot: app.screenshot())
-      attachment.name =
-        "P0.3 group detail - accessibility XXXL - \(appearance)"
-      attachment.lifetime = .keepAlways
-      add(attachment)
+      keepScreenshot(
+        named: "P0.4 group detail - accessibility XXXL - \(appearance)",
+        from: app
+      )
+
+      app.navigationBars["캠퍼스 프로젝트"].buttons["홈"].tap()
+      openDemoEventDetail(in: app)
+      let participationAction = app.buttons[
+        "event.detail.participation.leave"
+      ]
+      scrollToHittable(participationAction, in: app)
+      XCTAssertTrue(app.buttons["event.detail.more"].exists)
+      try app.performAccessibilityAudit(for: renderedAuditTypes)
+      keepScreenshot(
+        named: "P0.4 activity detail - accessibility XXXL - \(appearance)",
+        from: app
+      )
       app.terminate()
     }
 
@@ -276,25 +298,22 @@ final class MoyeobaUITests: XCTestCase {
         creationApp.descendants(matching: .any)["activity.creation.form"]
           .waitForExistence(timeout: 5)
       )
-      let activityPicker = creationApp.descendants(matching: .any)[
+      let activityGroupContext = creationApp.descendants(matching: .any)[
         "activity.creation.group"
       ]
-      XCTAssertTrue(activityPicker.waitForExistence(timeout: 5))
-      assertLabel("그룹", for: activityPicker)
-      assertValue("캠퍼스 프로젝트", for: activityPicker)
+      XCTAssertTrue(activityGroupContext.waitForExistence(timeout: 5))
+      assertLabel("그룹", for: activityGroupContext)
+      assertValue("캠퍼스 프로젝트", for: activityGroupContext)
       if appearance == "Light" {
         let activityHeader = creationApp.staticTexts["활동 정보"]
         XCTAssertTrue(activityHeader.waitForExistence(timeout: 5))
         xxxlActivityHeaderHeight = activityHeader.frame.height
       }
       try creationApp.performAccessibilityAudit(for: renderedAuditTypes)
-      let activityAttachment = XCTAttachment(
-        screenshot: creationApp.screenshot()
+      keepScreenshot(
+        named: "P0.4 activity creation - accessibility XXXL - \(appearance)",
+        from: creationApp
       )
-      activityAttachment.name =
-        "P0.3 activity creation - accessibility XXXL - \(appearance)"
-      activityAttachment.lifetime = .keepAlways
-      add(activityAttachment)
 
       tap(creationApp.buttons["activity.creation.cancel"], in: creationApp)
       assertDoesNotExist(
@@ -306,25 +325,22 @@ final class MoyeobaUITests: XCTestCase {
         creationApp.descendants(matching: .any)["event.creation.form"]
           .waitForExistence(timeout: 5)
       )
-      let schedulingPicker = creationApp.descendants(matching: .any)[
+      let schedulingGroupContext = creationApp.descendants(matching: .any)[
         "event.creation.group"
       ]
-      XCTAssertTrue(schedulingPicker.waitForExistence(timeout: 5))
-      assertLabel("그룹", for: schedulingPicker)
-      assertValue("캠퍼스 프로젝트", for: schedulingPicker)
+      XCTAssertTrue(schedulingGroupContext.waitForExistence(timeout: 5))
+      assertLabel("그룹", for: schedulingGroupContext)
+      assertValue("캠퍼스 프로젝트", for: schedulingGroupContext)
       if appearance == "Light" {
         let schedulingHeader = creationApp.staticTexts["일정 기본 정보"]
         XCTAssertTrue(schedulingHeader.waitForExistence(timeout: 5))
         xxxlSchedulingHeaderHeight = schedulingHeader.frame.height
       }
       try creationApp.performAccessibilityAudit(for: renderedAuditTypes)
-      let schedulingAttachment = XCTAttachment(
-        screenshot: creationApp.screenshot()
+      keepScreenshot(
+        named: "P0.4 scheduling creation - accessibility XXXL - \(appearance)",
+        from: creationApp
       )
-      schedulingAttachment.name =
-        "P0.3 scheduling creation - accessibility XXXL - \(appearance)"
-      schedulingAttachment.lifetime = .keepAlways
-      add(schedulingAttachment)
       creationApp.terminate()
     }
 
@@ -378,6 +394,178 @@ final class MoyeobaUITests: XCTestCase {
       try XCTUnwrap(xxxlSchedulingHeaderHeight),
       defaultSchedulingHeader.frame.height + 4
     )
+  }
+
+  @MainActor
+  func testP04StateScreensRenderInLightAndDarkAppearances() throws {
+    let renderedAuditTypes: XCUIAccessibilityAuditType = [
+      .sufficientElementDescription,
+      .textClipped,
+      .trait,
+    ]
+
+    for appearance in ["Light", "Dark"] {
+      let availabilityApp = launch(
+        scenario: "empty",
+        appearance: appearance
+      )
+      openDemoGroupDetail(in: availabilityApp)
+      openSchedulingCreation(in: availabilityApp)
+      tap(availabilityApp.buttons["오늘 포함 3일"], in: availabilityApp)
+      tap(
+        availabilityApp.buttons[
+          "event.creation.availability-overrides"
+        ],
+        in: availabilityApp
+      )
+      XCTAssertTrue(
+        availabilityApp.navigationBars["내 가능 시간 수정"]
+          .waitForExistence(timeout: 5)
+      )
+      let availabilityCells = elements(
+        in: availabilityApp,
+        identifierPrefix: "event.creation.availability."
+      )
+      let automaticCell = availabilityCells.element(boundBy: 0)
+      let availableCell = availabilityCells.element(boundBy: 1)
+      let unavailableCell = availabilityCells.element(boundBy: 2)
+      assertValue("일정 자동 반영", for: automaticCell)
+      tap(availableCell, in: availabilityApp)
+      assertValue("직접 가능", for: availableCell)
+      tap(unavailableCell, in: availabilityApp)
+      tap(unavailableCell, in: availabilityApp)
+      assertValue("직접 불가능", for: unavailableCell)
+      try availabilityApp.performAccessibilityAudit(for: renderedAuditTypes)
+      keepScreenshot(
+        named: "P0.4 availability three states - \(appearance)",
+        from: availabilityApp
+      )
+      availabilityApp.terminate()
+
+      let recommendationApp = launch(
+        scenario: "empty",
+        appearance: appearance
+      )
+      openDemoGroupDetail(in: recommendationApp)
+      openSchedulingCreation(in: recommendationApp)
+      let titleField = recommendationApp.textFields[
+        "event.creation.title"
+      ]
+      XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+      titleField.tap()
+      titleField.typeText("시각 검증 활동")
+      titleField.typeText("\n")
+      tap(
+        recommendationApp.buttons["event.creation.find"],
+        in: recommendationApp
+      )
+      XCTAssertTrue(
+        recommendationApp.descendants(matching: .any)[
+          "event.creation.recommendations"
+        ].waitForExistence(timeout: 15)
+      )
+      tap(
+        recommendationApp.buttons["event.creation.other-times.toggle"],
+        in: recommendationApp
+      )
+      let otherCandidate = elements(
+        in: recommendationApp,
+        identifierPrefix: "event.creation.other-times.candidate."
+      ).firstMatch
+      tap(otherCandidate, in: recommendationApp)
+      XCTAssertTrue(otherCandidate.isSelected)
+      XCTAssertTrue(
+        recommendationApp.buttons["event.creation.confirm"].isEnabled
+      )
+      try recommendationApp.performAccessibilityAudit(
+        for: renderedAuditTypes
+      )
+      keepScreenshot(
+        named: "P0.4 recommendation and other times - \(appearance)",
+        from: recommendationApp
+      )
+      recommendationApp.terminate()
+
+      let rescheduleApp = launch(
+        scenario: "standard",
+        appearance: appearance
+      )
+      openDemoEventDetail(in: rescheduleApp)
+      openEventMoreMenu(in: rescheduleApp)
+      tap(
+        rescheduleApp.buttons["event.detail.reschedule"],
+        in: rescheduleApp
+      )
+      tap(
+        rescheduleApp.buttons["event.reschedule.find"],
+        in: rescheduleApp
+      )
+      XCTAssertTrue(
+        rescheduleApp.descendants(matching: .any)[
+          "event.reschedule.recommendations"
+        ].waitForExistence(timeout: 10)
+      )
+      let rescheduleCandidate = elements(
+        in: rescheduleApp,
+        identifierPrefix: "event.reschedule.candidate."
+      ).firstMatch
+      tap(rescheduleCandidate, in: rescheduleApp)
+      XCTAssertTrue(rescheduleCandidate.isSelected)
+      let resetNotice = rescheduleApp.descendants(matching: .any)[
+        "event.reschedule.reset-notice"
+      ]
+      XCTAssertTrue(resetNotice.waitForExistence(timeout: 5))
+      XCTAssertTrue(
+        rescheduleApp.buttons["event.reschedule.confirm"].isEnabled
+      )
+      try rescheduleApp.performAccessibilityAudit(for: renderedAuditTypes)
+      keepScreenshot(
+        named: "P0.4 reschedule recommendation - \(appearance)",
+        from: rescheduleApp
+      )
+      rescheduleApp.terminate()
+
+      let offeredApp = launch(
+        scenario: "offered",
+        appearance: appearance
+      )
+      openDemoEventDetail(in: offeredApp)
+      let offerDeadline = offeredApp.descendants(matching: .any)[
+        "event.detail.offer.deadline"
+      ]
+      scrollToHittable(offerDeadline, in: offeredApp)
+      let acceptOffer = offeredApp.buttons["event.detail.offer.accept"]
+      scrollToHittable(acceptOffer, in: offeredApp)
+      XCTAssertTrue(
+        offeredApp.buttons["event.detail.offer.decline"].exists
+      )
+      try offeredApp.performAccessibilityAudit(for: renderedAuditTypes)
+      keepScreenshot(
+        named: "P0.4 waitlist offer - \(appearance)",
+        from: offeredApp
+      )
+      offeredApp.terminate()
+
+      let recoveryApp = launchPersistence(
+        scenario: "empty",
+        storeID: UUID().uuidString.lowercased(),
+        fixture: "corrupt",
+        appearance: appearance
+      )
+      XCTAssertTrue(
+        recoveryApp.descendants(matching: .any)["recovery.screen"]
+          .waitForExistence(timeout: 10)
+      )
+      XCTAssertTrue(
+        recoveryApp.buttons["앱 데이터 초기화"].firstMatch.isHittable
+      )
+      try recoveryApp.performAccessibilityAudit(for: renderedAuditTypes)
+      keepScreenshot(
+        named: "P0.4 recovery - \(appearance)",
+        from: recoveryApp
+      )
+      recoveryApp.terminate()
+    }
   }
 
   @MainActor
@@ -640,7 +828,7 @@ final class MoyeobaUITests: XCTestCase {
 
   @MainActor
   func testSchedulingCreationHappyPathAppearsAcrossHomeAndDetail() {
-    let title = "UI 테스트 모임"
+    let title = "UI 테스트 활동"
     let app = launch(scenario: "empty")
 
     openDemoGroupDetail(in: app)
@@ -847,7 +1035,7 @@ final class MoyeobaUITests: XCTestCase {
 
   @MainActor
   func testEventCreationNoCandidatesPreservesDraftAndCancels() {
-    let title = "후보 없는 UI 모임"
+    let title = "후보 없는 UI 활동"
     let app = launch(scenario: "no-candidates")
 
     openDemoGroupDetail(in: app)
@@ -1256,7 +1444,8 @@ final class MoyeobaUITests: XCTestCase {
   private func launchPersistence(
     scenario: String,
     storeID: String,
-    fixture: String? = nil
+    fixture: String? = nil,
+    appearance: String? = nil
   ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing-persistence"]
@@ -1264,6 +1453,9 @@ final class MoyeobaUITests: XCTestCase {
     app.launchEnvironment["MOYEOBA_STORE_ID"] = storeID
     if let fixture {
       app.launchEnvironment["MOYEOBA_STORE_FIXTURE"] = fixture
+    }
+    if let appearance {
+      app.launchEnvironment["MOYEOBA_APPEARANCE"] = appearance.lowercased()
     }
     app.launch()
 
@@ -1452,6 +1644,17 @@ final class MoyeobaUITests: XCTestCase {
       line: line
     )
     XCTAssertTrue(element.isHittable, file: file, line: line)
+  }
+
+  @MainActor
+  private func keepScreenshot(
+    named name: String,
+    from app: XCUIApplication
+  ) {
+    let attachment = XCTAttachment(screenshot: app.screenshot())
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
   }
 
   @MainActor
