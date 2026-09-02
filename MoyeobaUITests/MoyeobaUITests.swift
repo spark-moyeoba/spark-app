@@ -976,7 +976,8 @@ final class MoyeobaUITests: XCTestCase {
     tap(app.buttons["event.creation.cancel"], in: app)
 
     // row는 sheet 뒤에서도 exists == true이므로 존재 확인만으로는
-    // 다음 탭이 안전한지 알 수 없다. sheet가 실제로 닫힌 뒤에 진행한다.
+    // 다음 탭이 안전한지 알 수 없다. sheet 해제를 먼저 확인한 뒤,
+    // List cell의 재개 action과 분리된 취소 button을 탭한다.
     assertDoesNotExist(app.navigationBars["일정 만들기"], timeout: 10)
     XCTAssertTrue(coordinatingTitle.waitForExistence(timeout: 10))
     tap(app.buttons["세션 취소"], in: app)
