@@ -137,6 +137,9 @@ final class EventDetailModel {
       )
       settledPhase = loadedPhase
       phase = loadedPhase
+      if actionNotice == .capacityFull, !canJoinWaitlist {
+        actionNotice = nil
+      }
     } catch is CancellationError {
       guard generation == reloadGeneration else { return }
       phase = previousPhase
@@ -1056,14 +1059,14 @@ private struct EventDetailContent: View {
         .accessibilityIdentifier("event.detail.participation.leave")
       } else {
         Text(
-          model.canJoinWaitlist || model.actionNotice == .capacityFull
+          model.canJoinWaitlist
             ? "정원이 가득 찼어요. 대기를 신청할 수 있어요."
             : "아직 이 활동에 참여하지 않았어요."
         )
         .font(.subheadline)
         .foregroundStyle(.secondary)
 
-        if model.canJoinWaitlist || model.actionNotice == .capacityFull {
+        if model.canJoinWaitlist {
           Button {
             Task { @MainActor [model] in await model.joinWaitlist() }
           } label: {

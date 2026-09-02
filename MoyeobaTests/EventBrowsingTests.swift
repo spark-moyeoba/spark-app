@@ -410,6 +410,55 @@ final class EventBrowsingTests: XCTestCase {
   }
 
   @MainActor
+  func testDetailReloadClearsStaleCapacityFullNoticeWhenSeatOpens()
+    async throws
+  {
+    let scenario = DemoScenarios.capacityFull
+    let catalog = scenario.catalog
+    let currentUserID = catalog.currentUser.id
+    let fullEvent = try XCTUnwrap(scenario.events.first)
+    let availableEvent = try Event(
+      id: fullEvent.id,
+      groupID: fullEvent.groupID,
+      creatorID: fullEvent.creatorID,
+      lifecycle: fullEvent.lifecycle,
+      title: fullEvent.title,
+      location: fullEvent.location,
+      start: fullEvent.start,
+      end: fullEvent.end,
+      capacity: try XCTUnwrap(fullEvent.capacity) + 1,
+      participants: fullEvent.participants,
+      waitlist: fullEvent.waitlist
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [
+        .success(EventSnapshot(events: [availableEvent])),
+        .success(EventSnapshot(events: [availableEvent])),
+      ],
+      joinResults: [.success(.capacityFull(fullEvent))]
+    )
+    let model = EventDetailModel(
+      eventID: fullEvent.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
+
+    await model.reload()
+    await model.join()
+
+    XCTAssertEqual(model.actionNotice, .capacityFull)
+    XCTAssertTrue(model.canJoinWaitlist)
+
+    await model.reload()
+
+    XCTAssertEqual(model.currentEvent, availableEvent)
+    XCTAssertFalse(model.canJoinWaitlist)
+    XCTAssertNil(model.actionNotice)
+  }
+
+  @MainActor
   func testDetailRejectsDirectJoinWhileCurrentUserIsWaitlisted()
     async throws
   {
