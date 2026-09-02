@@ -4,7 +4,7 @@
 
 ## 현재 판정
 
-**Local 자동 gate는 통과했지만 P0.3 전체 완료 판정은 보류합니다.** E 변경을 merge한 최신 `main`에서 실행한 수동 `workflow_dispatch`가 UI step 한 건에서 실패했고, 아직 전체 통과 기록이 없습니다. 실제 VoiceOver를 켠 순차 탐색도 아직 실행하지 않았습니다.
+**P0.3 자동 gate는 통과했지만 전체 완료 판정은 보류합니다.** PR #16의 최신 synthetic merge에서 Xcode Gate `full`이 통과했고, squash merge된 실제 `main`과 exact tree 동일성 및 first-parent 조건을 확인해 그 기록을 승계했습니다. 실제 VoiceOver를 켠 순차 탐색은 아직 실행하지 않았습니다.
 
 ## 검증 환경
 
@@ -196,7 +196,19 @@ Actions 사용량 초기화 후 PR #16을 최신 `main`에 rebase하고 자동 Q
 
 따라서 sheet dismissal 대기 부족만을 원인으로 본 1차 추정은 기각합니다. 남은 action 전달 경계는 하나의 SwiftUI `List` cell 안에 있는 두 `Button`의 혼합 style입니다. 재개 button은 `.plain`으로 독립 hit region을 갖지만, destructive 취소 button은 List의 기본 automatic style을 사용하고 있었습니다. 같은 List 안의 승인·거절 독립 action이 이미 사용하는 방식과 맞춰 취소 button에도 `.buttonStyle(.borderless)`를 적용해, cell의 재개 primary action과 취소 action의 hit-testing을 분리합니다. 기존 UI test는 dismissal 확인과 정확한 취소 button 탭 뒤 session row가 사라지는 end-to-end 계약을 계속 담당합니다.
 
-이 변경의 실제 판정은 새 head의 synthetic merge에서 Xcode Gate `full`을 다시 통과해야 확정합니다. 위 실패 run은 원인 교정 근거이며 통과 기록으로 승계하지 않습니다.
+이 변경은 아래 새 head의 synthetic merge Xcode Gate `full` 통과와 actual-main tree-equivalence 확인으로 최종 판정했습니다. 위 실패 run은 원인 교정 근거이며 통과 기록으로 승계하지 않습니다.
+
+### PR #16 full 통과와 actual-main 승계 (2026-09-02)
+
+PR #16의 base `bda6258d96d731af880bd6967b8df82f7a9bb120`, head `9c8b50f18dbaa38d9fb07cdec9ca3e13921f66d9`, synthetic merge `fbd5cb5ec03d6131feddd4e4342098bf42861891`를 고정한 [Xcode Gate full run #33577274570](https://github.com/spark-moyeoba/spark-app/actions/runs/33577274570)이 SchedulingEngine 32/32와 clean 전체 test plan을 통과했습니다.
+
+Merge 직전 세 SHA가 불변임을 확인한 뒤 PR #16을 squash merge했습니다. 실제 `main` `38bb9241635c5939b911f40905a87879a510c654`의 first parent는 검증 base와 같은 `bda6258d96d731af880bd6967b8df82f7a9bb120`이며, 아래 exact-SHA 비교가 빈 결과와 exit 0을 반환했습니다.
+
+```sh
+git diff --exit-code fbd5cb5ec03d6131feddd4e4342098bf42861891 38bb9241635c5939b911f40905a87879a510c654 --
+```
+
+따라서 아래 승계 계약에 따라 synthetic full을 actual `main` 자동 gate 기록으로 승계했고 중복 full은 실행하지 않았습니다. 상세 provenance는 [CI outage ledger](CI_OUTAGE_LEDGER.md)에 기록합니다.
 
 ## PR synthetic full의 actual-main 승계 계약
 
@@ -212,7 +224,7 @@ P0.3에 한해 PR #16의 synthetic merge tree에서 통과한 Xcode Gate `full`�
 
 ## 남은 최종 gate
 
-- [ ] PR #16의 최신 synthetic merge에서 Xcode Gate(`level: full`) 전체 통과 기록을 남기고, merge 후 위 승계 계약의 exact tree 동일성을 기록하거나 actual `main`에서 `full`을 재실행하기 (CI 개편 전 workflow 기준 `80eb3b5`에서 1회 실행했으나 UI step 실패, 전체 통과 기록 없음)
+- [x] PR #16의 최신 synthetic merge에서 Xcode Gate(`level: full`) 전체 통과 기록을 남기고, merge 후 위 승계 계약의 exact tree 동일성을 기록하거나 actual `main`에서 `full`을 재실행하기 — run #33577274570 통과, actual `main` `38bb924` tree-equivalence 승계 완료
 - [ ] 실제 VoiceOver를 켜고 그룹 상세, 활동 만들기, 일정 만들기의 focus 순서·label·hint·primary action 탐색 확인
 
-위 항목이 모두 완료되기 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다. P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)의 별도 미완료 항목으로 유지합니다.
+남은 VoiceOver 항목이 완료되기 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다. P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)의 별도 미완료 항목으로 유지합니다.
