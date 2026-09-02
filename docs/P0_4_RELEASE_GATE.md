@@ -4,7 +4,7 @@
 
 ## 상태
 
-- P0.4 D local 검증 완료: impact audit, accessibility·visual targeted 검증과 전체 회귀를 exact code SHA `3c9ffec`에서 고정했습니다.
+- P0.4 D recovery local 검증 완료: impact audit, accessibility·visual targeted 검증과 전체 회귀를 exact code SHA `6bafe30`에서 고정했습니다.
 - Actions 사용량 소진 기간의 local 결과는 `local-preverified`이며 원격 Quick/Xcode Gate를 대체하지 않습니다.
 - P0.2 release gate의 Calendar 실기기·Data Protection·backup 항목(L51–56)은 P1 F가 소유합니다. P0.4는 최대 Dynamic Type, light/dark와 Product UX 항목(L58–69)을 승계합니다.
 - 실제 VoiceOver 수동 검증(L57)은 2026-08-25 사용자 결정으로 생략합니다. 이 결정은 자동 accessibility audit의 label·value·hint·trait assertion을 완화하지 않으며, D 완료를 막지 않습니다.
@@ -40,13 +40,13 @@ P0.3 release gate의 오래된 route·test 이름을 이 표의 현재 경로에
 
 | 검증 | build/SHA | 결과 |
 |---|---|---|
-| merge-base diff hygiene, 변경 Swift format lint | `3c9ffec` | 통과 |
-| SchedulingEngine | `3c9ffec` | 32/32 통과 |
-| app clean build | `3c9ffec` · iPhone 17 Pro Simulator · iOS 26.5 | 통과 |
-| `MoyeobaTests` | `3c9ffec` · iPhone 17 Pro Simulator · iOS 26.5 | 191/191 통과 |
-| 전체 `MoyeobaUITests` | `3c9ffec` · iPhone 17 Pro Simulator · iOS 26.5 | 23/23 통과, 1,204.901초 |
-| P0.4 최대 Dynamic Type accessibility targeted UI | `3c9ffec` · iPhone 17 Pro Simulator · iOS 26.5 | 전체 UI suite 내 1/1 통과, 237.344초 |
-| P0.4 상태별 light/dark accessibility targeted UI | `3c9ffec` · iPhone 17 Pro Simulator · iOS 26.5 | 전체 UI suite 내 1/1 통과, 247.822초 |
+| merge-base diff hygiene, 변경 Swift format lint | `6bafe30` | 통과 |
+| SchedulingEngine | `6bafe30` | 32/32 통과 |
+| app clean build | `6bafe30` · iPhone 17 Pro Simulator · iOS 26.5 | 통과 |
+| `MoyeobaTests` | `6bafe30` · iPhone 17 Pro Simulator · iOS 26.5 | 192/192 통과 |
+| 전체 `MoyeobaUITests` | `6bafe30` · iPhone 17 Pro Simulator · iOS 26.5 | 23/23 통과, 1,211.054초 |
+| P0.4 최대 Dynamic Type accessibility targeted UI | `6bafe30` · iPhone 17 Pro Simulator · iOS 26.5 | 전체 UI suite 내 1/1 통과, 232.703초 |
+| P0.4 상태별 light/dark accessibility targeted UI | `6bafe30` · iPhone 17 Pro Simulator · iOS 26.5 | 전체 UI suite 내 1/1 통과, 239.069초 |
 
 `testP04ReconfiguredScreensPassAccessibilityAuditAtLargestDynamicType`는 `UICTContentSizeCategoryAccessibilityXXXL`과 Light/Dark 각각에서 홈, 그룹 상세, 활동 상세, 활동 만들기와 일정 만들기를 검사합니다. `.sufficientElementDescription`, `.textClipped`, `.trait` audit과 핵심 CTA hittable 여부, group context label/value, 실제 Dynamic Type 높이 증가를 확인하고 screenshot을 xcresult에 보존합니다.
 
@@ -54,7 +54,7 @@ P0.3 release gate의 오래된 route·test 이름을 이 표의 현재 경로에
 
 ## visual·Product UX matrix
 
-실제 VoiceOver 순차 탐색은 사용자 결정으로 생략했습니다. 아래 결과는 exact code SHA `3c9ffec`, iPhone 17 Pro Simulator · iOS 26.5에서 수행한 자동 접근성 의미 assertion과 사람이 직접 확인한 screenshot 기반 visual hierarchy를 구분해 기록합니다.
+실제 VoiceOver 순차 탐색은 사용자 결정으로 생략했습니다. 아래 결과는 exact code SHA `6bafe30`, iPhone 17 Pro Simulator · iOS 26.5에서 수행한 자동 접근성 의미 assertion과 사람이 직접 확인한 screenshot 기반 visual hierarchy를 구분해 기록합니다.
 
 | 화면·상태 | 확인할 순서와 의미 | 결과 |
 |---|---|---|
@@ -76,7 +76,7 @@ Product UX 판정은 다음 현재 흐름으로 수행합니다.
 - 홈·그룹 상세·활동 상세에서 현재 primary action이 관리·Calendar·공유보다 먼저 인지되는가.
 - 생성, availability, 추천, 홈, 그룹 상세, 활동 상세, waitlist와 recovery를 Light/Dark·최대 Dynamic Type에서 확인했는가.
 
-2026-08-25 exact code SHA `3c9ffec`, iPhone 17 Pro Simulator · iOS 26.5의 20개 보존 screenshot을 직접 비교했습니다. Light/Dark 모두에서 정보 대비와 선택 상태가 유지됐고, availability는 색상 외에 symbol·title·detail로 세 상태를 구분했습니다. 추천·재조율은 선택 outline/checkmark와 하단 primary action이 명확하며, waitlist offer는 `참석하기`가 `제안 거절`보다 우선합니다. recovery는 원인과 원본 보존 안내 뒤 retry·destructive reset 순서를 유지하고 작은 화면·큰 글자에서 스크롤할 수 있습니다.
+2026-09-02 exact code SHA `6bafe30`, iPhone 17 Pro Simulator · iOS 26.5의 20개 보존 screenshot을 직접 비교했습니다. Light/Dark 모두에서 정보 대비와 선택 상태가 유지됐고, availability는 색상 외에 symbol·title·detail로 세 상태를 구분했습니다. 추천·재조율은 선택 outline/checkmark와 하단 primary action이 명확하며, waitlist offer는 `참석하기`가 `제안 거절`보다 우선합니다. recovery는 원인과 원본 보존 안내 뒤 retry·destructive reset 순서를 유지하고 작은 화면·큰 글자에서 스크롤할 수 있습니다.
 
 ## 남은 gate
 
