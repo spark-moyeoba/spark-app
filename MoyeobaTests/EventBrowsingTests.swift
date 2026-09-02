@@ -410,6 +410,55 @@ final class EventBrowsingTests: XCTestCase {
   }
 
   @MainActor
+  func testDetailReloadClearsStaleCapacityFullNoticeWhenSeatOpens()
+    async throws
+  {
+    let scenario = DemoScenarios.capacityFull
+    let catalog = scenario.catalog
+    let currentUserID = catalog.currentUser.id
+    let fullEvent = try XCTUnwrap(scenario.events.first)
+    let availableEvent = try Event(
+      id: fullEvent.id,
+      groupID: fullEvent.groupID,
+      creatorID: fullEvent.creatorID,
+      lifecycle: fullEvent.lifecycle,
+      title: fullEvent.title,
+      location: fullEvent.location,
+      start: fullEvent.start,
+      end: fullEvent.end,
+      capacity: try XCTUnwrap(fullEvent.capacity) + 1,
+      participants: fullEvent.participants,
+      waitlist: fullEvent.waitlist
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [
+        .success(EventSnapshot(events: [availableEvent])),
+        .success(EventSnapshot(events: [availableEvent])),
+      ],
+      joinResults: [.success(.capacityFull(fullEvent))]
+    )
+    let model = EventDetailModel(
+      eventID: fullEvent.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
+
+    await model.reload()
+    await model.join()
+
+    XCTAssertEqual(model.actionNotice, .capacityFull)
+    XCTAssertTrue(model.canJoinWaitlist)
+
+    await model.reload()
+
+    XCTAssertEqual(model.currentEvent, availableEvent)
+    XCTAssertFalse(model.canJoinWaitlist)
+    XCTAssertNil(model.actionNotice)
+  }
+
+  @MainActor
   func testDetailRejectsDirectJoinWhileCurrentUserIsWaitlisted()
     async throws
   {
@@ -424,7 +473,8 @@ final class EventBrowsingTests: XCTestCase {
       eventID: event.id,
       currentUserID: currentUserID,
       catalog: catalog,
-      eventRepository: repository
+      eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
 
     await model.reload()
@@ -546,6 +596,7 @@ final class EventBrowsingTests: XCTestCase {
       currentUserID: currentUserID,
       catalog: catalog,
       eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate),
       onEventChanged: { changeCount += 1 }
     )
 
@@ -586,7 +637,8 @@ final class EventBrowsingTests: XCTestCase {
       eventID: event.id,
       currentUserID: currentUserID,
       catalog: catalog,
-      eventRepository: repository
+      eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
     )
 
     await model.reload()
@@ -706,6 +758,7 @@ final class EventBrowsingTests: XCTestCase {
       currentUserID: currentUserID,
       catalog: catalog,
       eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate),
       onEventChanged: { changeCount += 1 }
     )
 
@@ -792,6 +845,52 @@ final class EventBrowsingTests: XCTestCase {
     XCTAssertEqual(repository.mutationCallCount, 0)
   }
 
+  @MainActor
+  func testEndedDetailIsReadOnlyAtExactEndBoundary() async throws {
+    let catalog = DemoCatalog.standard
+    let currentUserID = catalog.currentUser.id
+    let source = try XCTUnwrap(DemoScenarios.standard.events.first)
+    let ended = try Event(
+      id: source.id,
+      groupID: source.groupID,
+      creatorID: source.creatorID,
+      lifecycle: .active,
+      title: source.title,
+      location: source.location,
+      start: MoyeobaTime.testReferenceDate.addingTimeInterval(-3_600),
+      end: MoyeobaTime.testReferenceDate,
+      capacity: source.capacity,
+      participants: source.participants.filter { $0.userID != currentUserID },
+      waitlist: source.waitlist
+    )
+    let repository = BrowsingEventRepositorySpy(
+      responses: [.success(EventSnapshot(events: [ended]))]
+    )
+    let model = EventDetailModel(
+      eventID: ended.id,
+      currentUserID: currentUserID,
+      catalog: catalog,
+      eventRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
+
+    await model.reload()
+    await model.join()
+    let didUpdate = await model.updateDetails(
+      title: "변경",
+      location: nil,
+      capacity: 5
+    )
+    let didCancel = await model.cancelEvent()
+
+    XCTAssertTrue(model.hasEnded)
+    XCTAssertFalse(model.canManageEvent)
+    XCTAssertFalse(model.canJoinWaitlist)
+    XCTAssertFalse(didUpdate)
+    XCTAssertFalse(didCancel)
+    XCTAssertEqual(repository.mutationCallCount, 0)
+  }
+
   func testPresentationMapsAttendanceCreatorAndFallbacks() throws {
     let catalog = DemoCatalog.standard
     let currentUserID = catalog.currentUser.id
@@ -855,7 +954,7 @@ final class EventBrowsingTests: XCTestCase {
         catalog: catalog,
         currentUserID: currentUserID
       ),
-      "내가 만든 모임"
+      "내가 만든 활동"
     )
 
     let unrelatedEvent = try event(

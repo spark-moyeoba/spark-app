@@ -29,7 +29,7 @@ final class MoyeobaUITests: XCTestCase {
     scrollToHittable(homeEvent, in: app)
     homeEvent.tap()
     XCTAssertTrue(
-      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+      app.navigationBars["활동 상세"].waitForExistence(timeout: 5)
     )
     XCTAssertTrue(
       app.descendants(matching: .any)[
@@ -51,8 +51,8 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertEqual(creator.value as? String, "김민서")
     let owned = app.descendants(matching: .any)["event.detail.owned"]
     XCTAssertTrue(owned.waitForExistence(timeout: 5))
-    XCTAssertEqual(owned.label, "내가 만든 모임")
-    app.navigationBars["모임 상세"].buttons["홈"].tap()
+    XCTAssertEqual(owned.label, "내가 만든 활동")
+    app.navigationBars["활동 상세"].buttons["홈"].tap()
 
     let scheduleTab = app.tabBars.buttons["시간표"]
     XCTAssertTrue(scheduleTab.exists)
@@ -381,7 +381,7 @@ final class MoyeobaUITests: XCTestCase {
   }
 
   @MainActor
-  func testCapacityFullJoinThenWaitlistRoundTrip() {
+  func testCapacityFullShowsWaitlistAsPrimaryAction() {
     let app = launch(scenario: "capacity-full")
     openDemoEventDetail(in: app)
 
@@ -390,47 +390,35 @@ final class MoyeobaUITests: XCTestCase {
     ]
     assertValue("미참여", for: attendance)
 
-    let joinButton = app.buttons["event.detail.participation.join"]
-    XCTAssertTrue(joinButton.waitForExistence(timeout: 5))
-    assertDoesNotExist(app.buttons["event.detail.waitlist.join"])
-    tap(joinButton, in: app)
-
-    let capacityFullNotice = app.staticTexts[
-      "event.detail.capacity-full"
-    ]
-    XCTAssertTrue(capacityFullNotice.waitForExistence(timeout: 5))
-    XCTAssertTrue(
-      capacityFullNotice.label.contains("정원이 가득 찼어요")
-    )
-
     let joinWaitlistButton = app.buttons["event.detail.waitlist.join"]
+    XCTAssertTrue(joinWaitlistButton.waitForExistence(timeout: 5))
+    assertDoesNotExist(app.buttons["event.detail.participation.join"])
     tap(joinWaitlistButton, in: app)
 
     assertValue("대기 중", for: attendance)
     let leaveWaitlistButton = app.buttons["event.detail.waitlist.leave"]
     XCTAssertTrue(leaveWaitlistButton.waitForExistence(timeout: 5))
-    assertDoesNotExist(joinButton)
     assertDoesNotExist(joinWaitlistButton)
 
-    app.navigationBars["모임 상세"].buttons["홈"].tap()
+    app.navigationBars["활동 상세"].buttons["홈"].tap()
     let eventRow = app.descendants(matching: .any)[
       "home.event.00000000-0000-4000-8000-000000000030"
     ]
     assertValueContains("내 상태 대기 중", for: eventRow)
     eventRow.tap()
     XCTAssertTrue(
-      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+      app.navigationBars["활동 상세"].waitForExistence(timeout: 5)
     )
     assertValue("대기 중", for: attendance)
 
     tap(leaveWaitlistButton, in: app)
 
     assertValue("미참여", for: attendance)
-    XCTAssertTrue(joinButton.waitForExistence(timeout: 5))
-    assertDoesNotExist(joinWaitlistButton)
+    XCTAssertTrue(joinWaitlistButton.waitForExistence(timeout: 5))
+    assertDoesNotExist(app.buttons["event.detail.participation.join"])
     assertDoesNotExist(leaveWaitlistButton)
 
-    app.navigationBars["모임 상세"].buttons["홈"].tap()
+    app.navigationBars["활동 상세"].buttons["홈"].tap()
     assertValueContains("내 상태 미참여", for: eventRow)
   }
 
@@ -471,9 +459,10 @@ final class MoyeobaUITests: XCTestCase {
     }
     assertValue("1명", for: waitlistCount)
 
+    openEventMoreMenu(in: app)
     tap(app.buttons["event.detail.edit"], in: app)
     XCTAssertTrue(
-      app.navigationBars["모임 정보 수정"].waitForExistence(timeout: 5)
+      app.navigationBars["활동 정보 수정"].waitForExistence(timeout: 5)
     )
     let capacityStepper = app.steppers["event.edit.capacity"]
     XCTAssertTrue(capacityStepper.waitForExistence(timeout: 5))
@@ -482,7 +471,7 @@ final class MoyeobaUITests: XCTestCase {
     ).tap()
     tap(app.buttons["event.edit.save"], in: app)
 
-    assertDoesNotExist(app.navigationBars["모임 정보 수정"])
+    assertDoesNotExist(app.navigationBars["활동 정보 수정"])
     let capacity = app.descendants(matching: .any)["event.detail.capacity"]
     for _ in 0..<6 where !capacity.exists {
       app.swipeDown()
@@ -591,6 +580,10 @@ final class MoyeobaUITests: XCTestCase {
     )
     let titleField = app.textFields["activity.creation.title"]
     XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    assertValue(
+      "캠퍼스 프로젝트",
+      for: app.descendants(matching: .any)["activity.creation.group"]
+    )
     titleField.tap()
     titleField.typeText(title)
     titleField.typeText("\n")
@@ -615,7 +608,7 @@ final class MoyeobaUITests: XCTestCase {
     createdEventRow.tap()
 
     XCTAssertTrue(
-      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+      app.navigationBars["활동 상세"].waitForExistence(timeout: 5)
     )
     XCTAssertTrue(app.staticTexts[location].waitForExistence(timeout: 5))
     let attendance = app.descendants(matching: .any)[
@@ -658,6 +651,10 @@ final class MoyeobaUITests: XCTestCase {
     )
     let titleField = app.textFields["event.creation.title"]
     XCTAssertTrue(titleField.waitForExistence(timeout: 5))
+    assertValue(
+      "캠퍼스 프로젝트",
+      for: app.descendants(matching: .any)["event.creation.group"]
+    )
     titleField.tap()
     titleField.typeText(title)
     titleField.typeText("\n")
@@ -683,29 +680,20 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertTrue(facts.contains("총 4명 중 4명 참석 가능"))
     XCTAssertTrue(facts.contains("참가자 전원 가능"))
 
-    tap(app.buttons["event.creation.show-all"], in: app)
+    tap(app.buttons["event.creation.other-times.toggle"], in: app)
 
+    XCTAssertTrue(app.navigationBars["추천 시간"].exists)
     XCTAssertTrue(
-      app.navigationBars["전체 가능 시간"]
-        .waitForExistence(timeout: 5)
-    )
-    XCTAssertTrue(
-      app.descendants(matching: .any)["event.creation.all"]
-        .waitForExistence(timeout: 5)
+      app.staticTexts["날짜별 가능 시간"].waitForExistence(timeout: 5)
     )
     let firstCandidate = elements(
       in: app,
-      identifierPrefix: "event.creation.candidate."
+      identifierPrefix: "event.creation.other-times.candidate."
     ).firstMatch
     XCTAssertTrue(firstCandidate.waitForExistence(timeout: 5))
     let selectedCandidateIdentifier = firstCandidate.identifier
     tap(firstCandidate, in: app)
     XCTAssertTrue(firstCandidate.isSelected)
-    tap(app.buttons["event.creation.all.done"], in: app)
-
-    XCTAssertTrue(
-      app.navigationBars["추천 시간"].waitForExistence(timeout: 5)
-    )
     let selectedCandidate = app.descendants(matching: .any)[
       selectedCandidateIdentifier
     ]
@@ -751,7 +739,7 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
     let owned = app.descendants(matching: .any)["event.detail.owned"]
     XCTAssertTrue(owned.waitForExistence(timeout: 5))
-    XCTAssertEqual(owned.label, "내가 만든 모임")
+    XCTAssertEqual(owned.label, "내가 만든 활동")
     let attendance = app.descendants(matching: .any)[
       "event.detail.attendance"
     ]
@@ -888,6 +876,21 @@ final class MoyeobaUITests: XCTestCase {
         .waitForExistence(timeout: 10)
     )
 
+    let otherTimesToggle = app.buttons[
+      "event.creation.other-times.toggle"
+    ]
+    XCTAssertTrue(otherTimesToggle.waitForExistence(timeout: 5))
+    tap(otherTimesToggle, in: app)
+    XCTAssertTrue(
+      app.staticTexts["날짜별 가능 시간"].waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      elements(
+        in: app,
+        identifierPrefix: "event.creation.other-times.candidate."
+      ).firstMatch.waitForExistence(timeout: 5)
+    )
+
     tap(app.buttons["event.creation.modify"], in: app)
 
     XCTAssertTrue(
@@ -949,16 +952,17 @@ final class MoyeobaUITests: XCTestCase {
     let app = launch(scenario: "standard")
     openDemoEventDetail(in: app)
 
+    openEventMoreMenu(in: app)
     tap(app.buttons["event.detail.edit"], in: app)
     XCTAssertTrue(
-      app.navigationBars["모임 정보 수정"].waitForExistence(timeout: 5)
+      app.navigationBars["활동 정보 수정"].waitForExistence(timeout: 5)
     )
     let titleField = app.textFields["event.edit.title"]
     XCTAssertTrue(titleField.waitForExistence(timeout: 5))
     replaceText(in: titleField, with: "수정된 프로젝트 킥오프")
     tap(app.buttons["event.edit.save"], in: app)
 
-    assertDoesNotExist(app.navigationBars["모임 정보 수정"])
+    assertDoesNotExist(app.navigationBars["활동 정보 수정"])
     let updatedTitle = app.staticTexts["수정된 프로젝트 킥오프"]
     for _ in 0..<6 where !updatedTitle.exists {
       app.swipeDown()
@@ -967,6 +971,7 @@ final class MoyeobaUITests: XCTestCase {
       updatedTitle.waitForExistence(timeout: 5)
     )
 
+    openEventMoreMenu(in: app)
     tap(app.buttons["event.detail.reschedule"], in: app)
     XCTAssertTrue(
       app.navigationBars["시간 다시 정하기"].waitForExistence(timeout: 5)
@@ -988,9 +993,10 @@ final class MoyeobaUITests: XCTestCase {
     )
     tap(app.buttons["event.reschedule.cancel"], in: app)
     XCTAssertTrue(
-      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+      app.navigationBars["활동 상세"].waitForExistence(timeout: 5)
     )
 
+    openEventMoreMenu(in: app)
     tap(app.buttons["event.detail.reschedule"], in: app)
     XCTAssertTrue(
       app.descendants(matching: .any)["event.reschedule.form"]
@@ -1015,7 +1021,7 @@ final class MoyeobaUITests: XCTestCase {
 
     assertDoesNotExist(app.navigationBars["추천 시간"])
     XCTAssertTrue(
-      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+      app.navigationBars["활동 상세"].waitForExistence(timeout: 5)
     )
     for _ in 0..<6 where !updatedTitle.exists {
       app.swipeDown()
@@ -1024,6 +1030,7 @@ final class MoyeobaUITests: XCTestCase {
       updatedTitle.waitForExistence(timeout: 5)
     )
 
+    openEventMoreMenu(in: app)
     tap(app.buttons["event.detail.reschedule"], in: app)
     XCTAssertTrue(
       app.navigationBars["시간 다시 정하기"].waitForExistence(timeout: 5)
@@ -1048,7 +1055,7 @@ final class MoyeobaUITests: XCTestCase {
     tap(rescheduleConfirm, in: app)
 
     XCTAssertTrue(
-      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+      app.navigationBars["활동 상세"].waitForExistence(timeout: 5)
     )
     let rescheduledIntervalText = app.staticTexts[rescheduledInterval]
     for _ in 0..<6 where !rescheduledIntervalText.exists {
@@ -1058,6 +1065,7 @@ final class MoyeobaUITests: XCTestCase {
       rescheduledIntervalText.waitForExistence(timeout: 5)
     )
 
+    openEventMoreMenu(in: app)
     tap(app.buttons["event.detail.cancel"], in: app)
     let confirmCancel = app.buttons["event.detail.cancel.confirm"].firstMatch
     XCTAssertTrue(confirmCancel.waitForExistence(timeout: 5))
@@ -1070,6 +1078,7 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertFalse(app.buttons["event.detail.edit"].exists)
     XCTAssertFalse(app.buttons["event.detail.reschedule"].exists)
     XCTAssertFalse(app.buttons["event.detail.cancel"].exists)
+    XCTAssertFalse(app.buttons["event.detail.more"].exists)
     XCTAssertFalse(app.buttons["event.detail.participation.join"].exists)
     XCTAssertFalse(app.buttons["event.detail.participation.leave"].exists)
     XCTAssertFalse(app.buttons["event.detail.waitlist.join"].exists)
@@ -1362,7 +1371,7 @@ final class MoyeobaUITests: XCTestCase {
     scrollToHittable(event, in: app)
     event.tap()
     XCTAssertTrue(
-      app.navigationBars["모임 상세"].waitForExistence(timeout: 5)
+      app.navigationBars["활동 상세"].waitForExistence(timeout: 5)
     )
     XCTAssertTrue(
       app.descendants(matching: .any)[
@@ -1393,6 +1402,14 @@ final class MoyeobaUITests: XCTestCase {
   private func openSchedulingCreation(in app: XCUIApplication) {
     tap(app.buttons["group.detail.add"], in: app)
     tap(app.buttons["group.detail.add.scheduling"], in: app)
+  }
+
+  @MainActor
+  private func openEventMoreMenu(in app: XCUIApplication) {
+    tap(app.buttons["event.detail.more"], in: app)
+    XCTAssertTrue(
+      app.buttons["event.detail.share"].waitForExistence(timeout: 5)
+    )
   }
 
   @MainActor

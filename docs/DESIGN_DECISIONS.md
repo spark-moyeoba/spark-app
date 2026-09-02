@@ -178,6 +178,43 @@ P0.4는 새 domain 기능을 추가하지 않고 P0.3의 두 제품 flow를 행�
 - 소속 그룹이 0개이면 빈 섹션을 반복하지 않고 그룹이 필요함을 설명하는 안내 화면을 표시합니다. P0.4에는 그룹 생성·가입 기능을 추가하지 않으므로 동작하지 않는 CTA를 만들지 않습니다.
 - 홈의 `일정 조율 중`은 모든 그룹의 진행 중 세션을 group 이름과 함께 요약하고 직접 재개할 수 있습니다. 그룹 상세는 해당 그룹의 전체 진행 중 세션과 취소 관리를 계속 소유하며, 두 표면은 같은 durable session을 표시합니다.
 
+#### P0.4 C — 활동·일정 화면 흐름
+
+C는 repository·domain·V2 shape를 바꾸지 않고 사용자가 이미 선택한 그룹 context와 상태별 다음 행동을 화면에서 직접 드러냅니다. `모임`은 그룹과 혼동되는 사용자 문구이므로 Event를 가리키는 화면 문구는 `활동`으로 통일합니다.
+
+활동 상세의 상태별 목표는 다음과 같습니다.
+
+| 현재 route/state | 목표 route/state | 상태별 primary action | 유지/제거 근거 | 대응 test |
+|---|---|---|---|---|
+| active, 그룹 외 사용자 | 활동 상세 안내 | 없음 | 그룹 가입 기능은 P1이며 동작하지 않는 CTA를 만들지 않음 | outsider unit/UI 상태 확인 |
+| active, 미참여, 자리 있음 | 활동 상세 | `참여하기` | 직접 참여가 핵심 flow | direct activity·standard UI |
+| active, 미참여, 정원 마감 | 활동 상세 | `대기 신청` | 실패하는 `참여하기`를 먼저 누르는 중간 상태를 제거 | capacity-full UI |
+| waitlist requested/approved | 활동 상세 | `대기 취소` | 저장된 대기 의미와 순서를 유지 | waitlist unit/UI |
+| waitlist offered | 활동 상세 | `참석하기` (`제안 거절`은 secondary) | 기한 있는 좌석 수락을 우선 | offer accept/decline/expiry UI |
+| attending | 활동 상세 | `참여 취소` | 참여 record 부재가 취소라는 기존 계약 유지 | participation round-trip UI |
+| organizer, active future | 활동 상세 + overflow 관리 | 위 참여 상태의 action; 관리 menu 안에서 `정보 수정/시간 변경/활동 취소` | 참여 action과 Event 관리 action의 시각적 경쟁 제거; 기존 edit/reschedule sheet는 유지 | organizer edit/reschedule/cancel UI |
+| organizer waitlist 관리 | 활동 상세의 대기 명단 | requested는 `승인`, `거절`은 secondary; approved/offered는 `거절` | participant별 운영 상태를 같은 상세에서 처리 | organizer waitlist UI |
+| ended/cancelled | 읽기 전용 활동 상세 | 없음 | 도달 가능한 이력이므로 route는 유지하되 mutation 차단 | cancelled unit/UI |
+
+일정 조율의 상태별 목표는 다음과 같습니다.
+
+| 현재 route/state | 목표 route/state | 상태별 primary action | 유지/제거 근거 | 대응 test |
+|---|---|---|---|---|
+| 그룹 상세 → 새 일정 form의 group picker | 그룹 상세 → 선택 그룹이 고정된 form | `가능한 시간 찾기` | B에서 생성 진입을 그룹 상세로 단일화했으므로 다시 그룹을 고르는 중복 제거 | scheduling happy path UI |
+| 기본 조건 | 같은 form | `가능한 시간 찾기` | 제목·참가자·추천 기준·길이·기한은 추천에 필요한 최소 입력 | form/unit/UI |
+| advanced 조건 | form의 `세부 조건` 보조 화면 | form 복귀 후 `가능한 시간 찾기` | 정원·선호·Calendar는 선택 입력이며 기본 flow를 막지 않음 | advanced·Calendar UI |
+| availability editor | form의 `내 가능 시간 수정` 보조 화면 | cell 상태 순환 후 form 복귀 | When2meet-style grid는 자동 시간표를 보조하는 위치로 유지 | availability timeline UI |
+| Calendar 권한 없음 | 세부 조건의 상태 안내 | 수동 일정으로 기본 flow 계속 | 권한은 선택 사항이며 설정 열기는 secondary | Calendar authorization unit |
+| Calendar fetch 실패 전용 화면 | recovery 화면 | `수동 일정만으로 계속` (`다시 시도`는 secondary) | 결과가 없는 상태에서 명시적 fallback 선택 필요 | Calendar fallback UI |
+| 추천 → `전체 가능 시간` 별도 화면 | 추천 화면의 펼칠 수 있는 `다른 시간` 영역 | 선택 후 `이 시간으로 일정 확정` | 후보 비교 때문에 화면을 하나 더 여는 중복 route 제거; 선택·fact assertion 유지 | scheduling happy path UI |
+| no-candidate → 전체 후보 별도 화면 | no-candidate 화면의 inline 비교 영역 | `조건 수정` | 선택 불가 평가를 설명 자료로 유지하고 draft/session 보존 | no-candidate UI/unit |
+| reschedule | 활동 상세 관리 menu → 같은 form/recommendation | `현재 일정 유지` 또는 `이 시간으로 변경` | 기존 Event ID·참여자·absolute deadline 계약 유지 | reschedule UI/unit |
+| resume, 유효 deadline | 홈/그룹 상세 → 같은 form | `가능한 시간 찾기` | durable 입력만 복원하고 추천 결과는 재계산 | resume unit/UI |
+| resume, deadline 만료 | 같은 form의 기한 수정 상태 | 새 기한 설정 후 `가능한 시간 찾기` | 재개가 deadline을 자동 연장하지 않는 계약 유지 | expired deadline unit |
+| reschedule target unavailable | 홈에서는 비활성 안내, 그룹 상세에서는 세션 취소 | `세션 취소` | Event가 끝난 뒤 재조율 route는 도달 불가이며 typed guard 유지 | target unavailable unit/UI |
+
+제거하는 route는 `EventCreationAllCandidatesView`와 생성 form의 group picker입니다. 전자는 같은 후보·선택 상태를 추천/no-candidate 화면에 inline으로 옮기고, 후자는 그룹 상세라는 동등하고 더 명확한 유일 진입 context로 대체합니다. 활동 상세의 edit/reschedule sheet와 Calendar recovery, advanced, availability 보조 화면은 각각 고유 상태·입력을 소유하므로 유지합니다.
+
 ### P1
 
 정확한 범위는 P0.4 UI/UX·사용자 검증 후 결정하며, 아래 항목은 후보입니다.

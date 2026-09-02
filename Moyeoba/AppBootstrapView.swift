@@ -29,7 +29,7 @@ struct AppBootstrapRootView: View {
         }
       } message: {
         Text(
-          "앱에 저장된 일정, 모임, 대기 목록이 초기 데이터로 바뀌며 "
+          "앱에 저장된 시간표, 활동, 대기 목록이 초기 데이터로 바뀌며 "
             + "되돌릴 수 없습니다. Apple Calendar 일정과 공유 결과는 "
             + "변경하지 않습니다."
         )

@@ -320,7 +320,7 @@ struct GroupDetailRoot: View {
                 currentUserID: environment.catalog.currentUser.id
               )
             )
-            .accessibilityHint("모임 상세를 엽니다.")
+            .accessibilityHint("활동 상세를 엽니다.")
             .accessibilityIdentifier(
               "group.detail.event.\(event.id.uuidString.lowercased())"
             )

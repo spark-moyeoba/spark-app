@@ -89,6 +89,11 @@ final class EventDetailModel {
     mutationState != .idle
   }
 
+  var hasEnded: Bool {
+    guard let event = currentEvent else { return false }
+    return event.end <= clock.now()
+  }
+
   var canJoinWaitlist: Bool {
     guard let event = currentEvent,
       event.lifecycle == .active,
@@ -132,6 +137,9 @@ final class EventDetailModel {
       )
       settledPhase = loadedPhase
       phase = loadedPhase
+      if actionNotice == .capacityFull, !canJoinWaitlist {
+        actionNotice = nil
+      }
     } catch is CancellationError {
       guard generation == reloadGeneration else { return }
       phase = previousPhase
@@ -149,6 +157,7 @@ final class EventDetailModel {
   func join() async {
     guard mutationState == .idle,
       currentEvent?.lifecycle == .active,
+      !hasEnded,
       currentUserIsGroupMember
     else {
       return
@@ -200,6 +209,7 @@ final class EventDetailModel {
   func leave() async {
     guard mutationState == .idle,
       currentEvent?.lifecycle == .active,
+      !hasEnded,
       currentAttendanceStatus == .attending,
       currentUserIsGroupMember
     else {
@@ -278,6 +288,7 @@ final class EventDetailModel {
   func leaveWaitlist() async {
     guard mutationState == .idle,
       currentEvent?.lifecycle == .active,
+      !hasEnded,
       currentAttendanceStatus == .waitlisted
     else {
       return
@@ -324,6 +335,7 @@ final class EventDetailModel {
     guard mutationState == .idle,
       let event = currentEvent,
       event.lifecycle == .active,
+      event.end > clock.now(),
       event.creatorID == currentUserID,
       let entry = event.waitlistEntry(for: participantID)
     else {
@@ -361,6 +373,7 @@ final class EventDetailModel {
   func respondToWaitlistOffer(with response: WaitlistOfferResponse) async {
     guard mutationState == .idle,
       currentEvent?.lifecycle == .active,
+      !hasEnded,
       currentWaitlistEntry?.status.isOffered == true
     else {
       return
@@ -509,7 +522,7 @@ struct EventDetailRoot: View {
 
   var body: some View {
     content
-      .navigationTitle("모임 상세")
+      .navigationTitle("활동 상세")
       .navigationBarTitleDisplayMode(.inline)
       .task(id: isSelected) {
         guard isSelected else { return }
@@ -529,34 +542,63 @@ struct EventDetailRoot: View {
       .toolbar {
         if let event = model.currentEvent, event.lifecycle == .active {
           ToolbarItem(placement: .topBarTrailing) {
-            ShareLink(
-              item: EventSharePayload.text(for: event, catalog: catalog)
-            ) {
-              Image(systemName: "square.and.arrow.up")
-            }
-            .accessibilityLabel("모임 공유")
-            .accessibilityHint("제목, 일시와 그룹명만 공유합니다.")
-            .accessibilityIdentifier("event.detail.share")
-          }
+            Menu {
+              ShareLink(
+                item: EventSharePayload.text(for: event, catalog: catalog)
+              ) {
+                Label("활동 공유", systemImage: "square.and.arrow.up")
+              }
+              .accessibilityHint("제목, 일시와 그룹명만 공유합니다.")
+              .accessibilityIdentifier("event.detail.share")
 
-          ToolbarItem(placement: .topBarTrailing) {
-            Button {
-              calendarExportDraft = CalendarExportDraft(event: event)
+              Button {
+                calendarExportDraft = CalendarExportDraft(event: event)
+              } label: {
+                Label("Apple Calendar에 추가", systemImage: "calendar.badge.plus")
+              }
+              .accessibilityIdentifier("event.detail.calendar-export")
+
+              if model.canManageEvent {
+                Divider()
+
+                Button {
+                  presentEditor(for: event)
+                } label: {
+                  Label("정보 수정", systemImage: "pencil")
+                }
+                .accessibilityIdentifier("event.detail.edit")
+
+                Button {
+                  presentRescheduling(for: event)
+                } label: {
+                  Label("시간 변경", systemImage: "calendar.badge.clock")
+                }
+                .accessibilityIdentifier("event.detail.reschedule")
+
+                Divider()
+
+                Button(role: .destructive) {
+                  showsCancelConfirmation = true
+                } label: {
+                  Label("활동 취소", systemImage: "trash")
+                }
+                .accessibilityIdentifier("event.detail.cancel")
+              }
             } label: {
-              Image(systemName: "calendar.badge.plus")
+              Image(systemName: "ellipsis.circle")
             }
-            .accessibilityLabel("Apple Calendar에 추가")
-            .accessibilityHint("시스템 Calendar 편집기를 엽니다.")
-            .accessibilityIdentifier("event.detail.calendar-export")
+            .disabled(model.isMutating)
+            .accessibilityLabel("활동 더 보기")
+            .accessibilityIdentifier("event.detail.more")
           }
         }
       }
       .confirmationDialog(
-        "모임을 취소할까요?",
+        "활동을 취소할까요?",
         isPresented: $showsCancelConfirmation,
         titleVisibility: .visible
       ) {
-        Button("모임 취소", role: .destructive) {
+        Button("활동 취소", role: .destructive) {
           Task { @MainActor [model] in
             _ = await model.cancelEvent()
           }
@@ -594,7 +636,7 @@ struct EventDetailRoot: View {
       SnapshotLoadingView()
     case .failed:
       EventSnapshotFailureView(
-        description: "모임 상세를 다시 불러와 주세요.",
+        description: "활동 상세를 다시 불러와 주세요.",
         accessibilityIdentifier: "event.detail.error"
       ) {
         Task { @MainActor [model] in await model.reload() }
@@ -605,16 +647,13 @@ struct EventDetailRoot: View {
           event: event,
           catalog: catalog,
           currentUserID: currentUserID,
-          model: model,
-          onEdit: { presentEditor(for: event) },
-          onReschedule: { presentRescheduling(for: event) },
-          onCancel: { showsCancelConfirmation = true }
+          model: model
         )
       } else {
         ContentUnavailableView(
-          "모임을 찾을 수 없어요",
+          "활동을 찾을 수 없어요",
           systemImage: "questionmark.folder",
-          description: Text("목록으로 돌아가 최신 모임을 확인해 주세요.")
+          description: Text("목록으로 돌아가 최신 활동을 확인해 주세요.")
         )
         .accessibilityIdentifier("event.detail.missing")
       }
@@ -709,9 +748,6 @@ private struct EventDetailContent: View {
   let catalog: DemoCatalog
   let currentUserID: UUID
   let model: EventDetailModel
-  let onEdit: () -> Void
-  let onReschedule: () -> Void
-  let onCancel: () -> Void
 
   var body: some View {
     ScrollView {
@@ -735,11 +771,19 @@ private struct EventDetailContent: View {
 
           if event.lifecycle == .cancelled {
             Divider()
-            Label("취소된 모임", systemImage: "calendar.badge.exclamationmark")
+            Label("취소된 활동", systemImage: "calendar.badge.exclamationmark")
               .font(.headline)
               .foregroundStyle(.red)
               .accessibilityIdentifier("event.detail.cancelled")
-            Text("이 모임은 취소되어 참여와 일정 변경을 할 수 없어요.")
+            Text("이 활동은 취소되어 참여와 일정 변경을 할 수 없어요.")
+              .foregroundStyle(.secondary)
+          } else if model.hasEnded {
+            Divider()
+            Label("종료된 활동", systemImage: "clock.badge.checkmark")
+              .font(.headline)
+              .foregroundStyle(.secondary)
+              .accessibilityIdentifier("event.detail.ended")
+            Text("이 활동은 종료되어 참여와 일정 변경을 할 수 없어요.")
               .foregroundStyle(.secondary)
           }
         }
@@ -750,7 +794,7 @@ private struct EventDetailContent: View {
           in: RoundedRectangle(cornerRadius: 20)
         )
 
-        if event.lifecycle == .active {
+        if event.lifecycle == .active, !model.hasEnded {
           attendanceActions
         }
 
@@ -849,6 +893,7 @@ private struct EventDetailContent: View {
 
         if event.creatorID == currentUserID,
           event.lifecycle == .active,
+          !model.hasEnded,
           !event.waitlist.isEmpty
         {
           waitlistManagementSection
@@ -870,10 +915,10 @@ private struct EventDetailContent: View {
           .accessibilityIdentifier("event.detail.creator")
 
           if event.creatorID == currentUserID {
-            Label("내가 만든 모임", systemImage: "crown")
+            Label("내가 만든 활동", systemImage: "crown")
               .foregroundStyle(.secondary)
               .accessibilityElement(children: .combine)
-              .accessibilityLabel("내가 만든 모임")
+              .accessibilityLabel("내가 만든 활동")
               .accessibilityIdentifier("event.detail.owned")
           }
         }
@@ -884,9 +929,6 @@ private struct EventDetailContent: View {
           in: RoundedRectangle(cornerRadius: 16)
         )
 
-        if model.canManageEvent {
-          managementSection
-        }
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
@@ -894,62 +936,6 @@ private struct EventDetailContent: View {
     .background(Color(uiColor: .systemGroupedBackground))
     .accessibilityIdentifier(
       "event.detail.\(event.id.uuidString.lowercased())"
-    )
-  }
-
-  private var managementSection: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text("모임 관리")
-        .font(.headline)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("event.detail.management")
-
-      Text("필요할 때만 모임 정보나 시간을 변경할 수 있어요.")
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-
-      HStack(spacing: 10) {
-        Button {
-          onEdit()
-        } label: {
-          Label("정보 수정", systemImage: "pencil")
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .disabled(model.isMutating)
-        .accessibilityLabel("모임 정보 수정")
-        .accessibilityIdentifier("event.detail.edit")
-
-        Button {
-          onReschedule()
-        } label: {
-          Label("시간 변경", systemImage: "calendar.badge.clock")
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-        .disabled(model.isMutating)
-        .accessibilityLabel("시간 다시 정하기")
-        .accessibilityIdentifier("event.detail.reschedule")
-      }
-
-      Divider()
-
-      Button(role: .destructive, action: onCancel) {
-        Label("모임 취소", systemImage: "trash")
-          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .disabled(model.isMutating)
-      .accessibilityIdentifier("event.detail.cancel")
-    }
-    .padding(16)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(
-      Color(uiColor: .secondarySystemGroupedBackground),
-      in: RoundedRectangle(cornerRadius: 16)
     )
   }
 
@@ -1055,13 +1041,13 @@ private struct EventDetailContent: View {
         .accessibilityAddTraits(.isHeader)
 
       if !model.currentUserIsGroupMember {
-        Text("이 모임의 그룹 멤버만 참여할 수 있어요.")
+        Text("이 활동의 그룹 멤버만 참여할 수 있어요.")
           .foregroundStyle(.secondary)
           .accessibilityIdentifier("event.detail.participation.outsider")
       } else if let entry = event.waitlistEntry(for: currentUserID) {
         waitlistActions(for: entry)
       } else if event.participant(withID: currentUserID)?.status == .attending {
-        Label("이 모임에 참여하고 있어요.", systemImage: "checkmark.circle.fill")
+        Label("이 활동에 참여하고 있어요.", systemImage: "checkmark.circle.fill")
           .foregroundStyle(.secondary)
 
         Button("참여 취소", role: .destructive) {
@@ -1072,32 +1058,36 @@ private struct EventDetailContent: View {
         .disabled(model.isMutating)
         .accessibilityIdentifier("event.detail.participation.leave")
       } else {
-        Text("아직 이 모임에 참여하지 않았어요.")
-          .font(.subheadline)
-          .foregroundStyle(.secondary)
+        Text(
+          model.canJoinWaitlist
+            ? "정원이 가득 찼어요. 대기를 신청할 수 있어요."
+            : "아직 이 활동에 참여하지 않았어요."
+        )
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
 
-        Button {
-          Task { @MainActor [model] in await model.join() }
-        } label: {
-          Label("참여하기", systemImage: "checkmark.circle")
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .disabled(model.isMutating)
-        .accessibilityIdentifier("event.detail.participation.join")
-
-        if model.canJoinWaitlist, model.actionNotice == .capacityFull {
+        if model.canJoinWaitlist {
           Button {
             Task { @MainActor [model] in await model.joinWaitlist() }
           } label: {
             Label("대기 신청", systemImage: "hourglass")
               .frame(maxWidth: .infinity)
           }
-          .buttonStyle(.bordered)
+          .buttonStyle(.borderedProminent)
           .controlSize(.large)
           .disabled(model.isMutating)
           .accessibilityIdentifier("event.detail.waitlist.join")
+        } else {
+          Button {
+            Task { @MainActor [model] in await model.join() }
+          } label: {
+            Label("참여하기", systemImage: "checkmark.circle")
+              .frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.borderedProminent)
+          .controlSize(.large)
+          .disabled(model.isMutating)
+          .accessibilityIdentifier("event.detail.participation.join")
         }
       }
 
@@ -1259,7 +1249,7 @@ private struct EventDetailsEditorView: View {
     NavigationStack {
       Form {
         Section {
-          TextField("모임 이름", text: $title)
+          TextField("활동 이름", text: $title)
             .accessibilityIdentifier("event.edit.title")
 
           TextField("장소 (선택)", text: $location)
@@ -1287,21 +1277,21 @@ private struct EventDetailsEditorView: View {
         }
 
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-          Label("모임 이름을 입력해 주세요.", systemImage: "exclamationmark.circle")
+          Label("활동 이름을 입력해 주세요.", systemImage: "exclamationmark.circle")
             .foregroundStyle(.red)
             .accessibilityIdentifier("event.edit.validation")
         }
 
         if showsError {
           Label(
-            "모임 정보를 변경하지 못했어요. 다시 시도해 주세요.",
+            "활동 정보를 변경하지 못했어요. 다시 시도해 주세요.",
             systemImage: "exclamationmark.triangle"
           )
           .foregroundStyle(.red)
           .accessibilityIdentifier("event.edit.error")
         }
       }
-      .navigationTitle("모임 정보 수정")
+      .navigationTitle("활동 정보 수정")
       .navigationBarTitleDisplayMode(.inline)
       .accessibilityIdentifier("event.edit.form")
       .toolbar {
