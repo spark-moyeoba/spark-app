@@ -4,7 +4,6 @@ import SwiftUI
 enum AppTab: Hashable {
   case home
   case schedule
-  case events
   case profile
 }
 
@@ -48,20 +47,10 @@ struct AppShell: View {
         isSelected: selectedTab == .schedule
       )
       .tabItem {
-        Label("일정", systemImage: "calendar")
+        Label("시간표", systemImage: "calendar")
           .accessibilityIdentifier("tab.schedule")
       }
       .tag(AppTab.schedule)
-
-      EventsTabRoot(
-        environment: environment,
-        isSelected: selectedTab == .events
-      )
-      .tabItem {
-        Label("모임", systemImage: "person.3")
-          .accessibilityIdentifier("tab.events")
-      }
-      .tag(AppTab.events)
 
       ProfileTabRoot(
         catalog: environment.catalog,
@@ -97,22 +86,6 @@ enum MoyeobaDateText {
     dateAndTimeFormatter.string(from: date)
   }
 
-  static func monthYear(_ date: Date) -> String {
-    monthYearFormatter.string(from: date)
-  }
-
-  static func fullDate(_ date: Date) -> String {
-    fullDateFormatter.string(from: date)
-  }
-
-  static func shortWeekday(_ date: Date) -> String {
-    shortWeekdayFormatter.string(from: date)
-  }
-
-  static func dayNumber(_ date: Date) -> String {
-    dayNumberFormatter.string(from: date)
-  }
-
   static func dateIdentifier(_ date: Date) -> String {
     let components = MoyeobaTime.seoulCalendar().dateComponents(
       [.year, .month, .day],
@@ -135,14 +108,6 @@ enum MoyeobaDateText {
   // thread-safe이므로 공유 캐시가 안전하다.
   nonisolated(unsafe) private static let dateAndTimeFormatter =
     makeFormatter("M월 d일 (E) HH:mm")
-  nonisolated(unsafe) private static let monthYearFormatter =
-    makeFormatter("yyyy년 M월")
-  nonisolated(unsafe) private static let fullDateFormatter =
-    makeFormatter("M월 d일 EEEE")
-  nonisolated(unsafe) private static let shortWeekdayFormatter =
-    makeFormatter("E")
-  nonisolated(unsafe) private static let dayNumberFormatter =
-    makeFormatter("d")
   nonisolated(unsafe) private static let timeFormatter =
     makeFormatter("HH:mm")
 

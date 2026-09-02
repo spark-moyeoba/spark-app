@@ -150,7 +150,7 @@ final class GroupDetailModel {
 }
 
 extension GroupDetailSchedulingSessionState {
-  fileprivate var sortPriority: Int {
+  var sortPriority: Int {
     switch self {
     case .active: 0
     case .deadlineExpired: 1
@@ -164,19 +164,23 @@ struct GroupDetailRoot: View {
   private let environment: AppEnvironment
   private let group: Group?
   private let isSelected: Bool
+  private let onSnapshotChanged: @MainActor () -> Void
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var model: GroupDetailModel?
   @State private var schedulingPresentation: GroupSchedulingPresentation?
+  @State private var activityCreationPresentation: GroupActivityCreationPresentation?
   @State private var cancellationFailure = false
 
   init(
     environment: AppEnvironment,
     groupID: UUID,
-    isSelected: Bool
+    isSelected: Bool,
+    onSnapshotChanged: @escaping @MainActor () -> Void = {}
   ) {
     self.environment = environment
     group = environment.catalog.groups.first(where: { $0.id == groupID })
     self.isSelected = isSelected
+    self.onSnapshotChanged = onSnapshotChanged
     if let repository = environment.schedulingSessionRepository {
       _model = State(
         initialValue: GroupDetailModel(
@@ -190,26 +194,68 @@ struct GroupDetailRoot: View {
       _model = State(initialValue: nil)
     }
     _schedulingPresentation = State(initialValue: nil)
+    _activityCreationPresentation = State(initialValue: nil)
   }
 
   var body: some View {
     content
       .navigationTitle(group?.name ?? "그룹")
       .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .primaryAction) {
+          Menu {
+            Button {
+              presentActivityCreation()
+            } label: {
+              Label("활동 만들기", systemImage: "calendar.badge.plus")
+            }
+            .accessibilityIdentifier("group.detail.add.activity")
+
+            Button {
+              presentSchedulingCreation()
+            } label: {
+              Label("일정 만들기", systemImage: "calendar.badge.clock")
+            }
+            .accessibilityIdentifier("group.detail.add.scheduling")
+          } label: {
+            Label("만들기", systemImage: "plus")
+          }
+          .disabled(
+            group == nil
+              || schedulingPresentation != nil
+              || activityCreationPresentation != nil
+          )
+          .accessibilityIdentifier("group.detail.add")
+        }
+      }
       .task(id: isSelected) {
         guard isSelected else { return }
         await model?.reload()
       }
       .sheet(
         item: $schedulingPresentation,
-        onDismiss: { Task { await model?.reload() } }
-      ) { presentation in
-        EventCreationFlowView(
+        onDismiss: { Task { await model?.reload() } },
+        content: { presentation in
+          EventCreationFlowView(
+            model: presentation.model,
+            catalog: environment.catalog,
+            onCancel: { schedulingPresentation = nil },
+            onCreated: { _ in
+              schedulingPresentation = nil
+              onSnapshotChanged()
+            }
+          )
+        }
+      )
+      .sheet(item: $activityCreationPresentation) { presentation in
+        ActivityCreationView(
           model: presentation.model,
           catalog: environment.catalog,
-          onCancel: { schedulingPresentation = nil },
+          onCancel: { activityCreationPresentation = nil },
           onCreated: { _ in
-            schedulingPresentation = nil
+            activityCreationPresentation = nil
+            onSnapshotChanged()
+            Task { await model?.reload() }
           }
         )
       }
@@ -240,7 +286,7 @@ struct GroupDetailRoot: View {
       ContentUnavailableView(
         "그룹을 찾을 수 없어요",
         systemImage: "person.3.sequence",
-        description: Text("모임 탭에서 그룹을 다시 선택해 주세요.")
+        description: Text("홈에서 그룹을 다시 선택해 주세요.")
       )
       .accessibilityIdentifier("group.detail.missing")
     }
@@ -407,6 +453,9 @@ struct GroupDetailRoot: View {
                 actingUserID: environment.catalog.currentUser.id
               ) ?? false
             cancellationFailure = !cancelled
+            if cancelled {
+              onSnapshotChanged()
+            }
           }
         }
         .buttonStyle(.borderless)
@@ -477,6 +526,55 @@ struct GroupDetailRoot: View {
     schedulingPresentation = GroupSchedulingPresentation(model: creationModel)
   }
 
+  private func presentSchedulingCreation() {
+    guard let group,
+      schedulingPresentation == nil,
+      activityCreationPresentation == nil
+    else {
+      return
+    }
+    var draft = EventCreationModel.defaultDraft(
+      catalog: environment.catalog,
+      clock: environment.clock
+    )
+    draft.groupID = group.id
+    draft.participantIDs = group.memberIDs
+    let creationModel = EventCreationModel(
+      draft: draft,
+      catalog: environment.catalog,
+      scheduleRepository: environment.scheduleRepository,
+      eventRepository: environment.eventRepository,
+      schedulingSessionRepository:
+        environment.schedulingSessionRepository,
+      appleCalendarBusyProvider: environment.appleCalendarBusyProvider,
+      clock: environment.clock
+    )
+    schedulingPresentation = GroupSchedulingPresentation(model: creationModel)
+  }
+
+  private func presentActivityCreation() {
+    guard let group,
+      schedulingPresentation == nil,
+      activityCreationPresentation == nil
+    else {
+      return
+    }
+    var draft = ActivityCreationModel.defaultDraft(
+      catalog: environment.catalog,
+      clock: environment.clock
+    )
+    draft.groupID = group.id
+    let creationModel = ActivityCreationModel(
+      draft: draft,
+      catalog: environment.catalog,
+      eventRepository: environment.eventRepository,
+      clock: environment.clock
+    )
+    activityCreationPresentation = GroupActivityCreationPresentation(
+      model: creationModel
+    )
+  }
+
 }
 
 @MainActor
@@ -485,39 +583,8 @@ private struct GroupSchedulingPresentation: Identifiable {
   let model: EventCreationModel
 }
 
-struct GroupEntryStrip: View {
-  let groups: [Group]
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Text("내 그룹")
-        .font(.headline)
-        .accessibilityAddTraits(.isHeader)
-      ScrollView(.horizontal) {
-        HStack(spacing: 10) {
-          ForEach(groups) { group in
-            NavigationLink(value: EventBrowsingRoute.group(group.id)) {
-              Label(group.name, systemImage: "person.3")
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                  Color(uiColor: .secondarySystemGroupedBackground),
-                  in: Capsule()
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("그룹의 활동, 조율 중 일정과 구성원을 엽니다.")
-            .accessibilityIdentifier(
-              "events.group.\(group.id.uuidString.lowercased())"
-            )
-          }
-        }
-      }
-      .scrollIndicators(.hidden)
-    }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 12)
-    .background(Color(uiColor: .systemGroupedBackground))
-    .accessibilityIdentifier("events.groups")
-  }
+@MainActor
+private struct GroupActivityCreationPresentation: Identifiable {
+  let id = UUID()
+  let model: ActivityCreationModel
 }

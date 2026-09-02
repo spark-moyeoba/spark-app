@@ -115,6 +115,8 @@ struct MoyeobaApp: App {
         switch processInfo.environment["MOYEOBA_SCENARIO"] {
         case "empty":
           return DemoScenarios.empty
+        case "no-groups":
+          return DemoScenarios.noGroups
         case "capacity-full":
           return DemoScenarios.capacityFull
         case "waitlisted":

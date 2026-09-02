@@ -296,9 +296,7 @@ final class ScheduleTabModel {
 
   private static func nextHalfHour(after date: Date) -> Date {
     let slotDuration = 30.0 * 60.0
-    let nextSlot = (
-      floor(date.timeIntervalSinceReferenceDate / slotDuration) + 1
-    ) * slotDuration
+    let nextSlot = (floor(date.timeIntervalSinceReferenceDate / slotDuration) + 1) * slotDuration
     return Date(timeIntervalSinceReferenceDate: nextSlot)
   }
 
@@ -354,7 +352,7 @@ struct ScheduleTabRoot: View {
   var body: some View {
     NavigationStack {
       ScheduleTabContent(model: model)
-        .navigationTitle("일정")
+        .navigationTitle("시간표")
         .toolbar {
           ToolbarItem(placement: .primaryAction) {
             Button {

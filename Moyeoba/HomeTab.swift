@@ -3,149 +3,43 @@ import Observation
 import SwiftUI
 import UIKit
 
+struct HomeTabSnapshot: Equatable {
+  let upcomingEvents: [Event]
+  let coordinatingSessions: [GroupDetailSchedulingSession]
+}
+
 @MainActor
 @Observable
 final class HomeTabModel {
   @ObservationIgnored
   private let eventRepository: any EventRepository
   @ObservationIgnored
-  private let calendar: Calendar
+  private let schedulingSessionRepository: (any SchedulingSessionRepository)?
   @ObservationIgnored
   private let clock: AppClock
   @ObservationIgnored
   private var reloadGeneration = 0
   @ObservationIgnored
-  private var settledPhase: SnapshotPhase<[Event]> = .idle
+  private var settledPhase: SnapshotPhase<HomeTabSnapshot> = .idle
 
-  private(set) var phase: SnapshotPhase<[Event]> = .idle
-  private(set) var selectedDate: Date
-  private(set) var today: Date
+  private(set) var phase: SnapshotPhase<HomeTabSnapshot> = .idle
 
   init(
     eventRepository: any EventRepository,
+    schedulingSessionRepository:
+      (any SchedulingSessionRepository)? = nil,
     clock: AppClock = .system()
   ) {
     self.eventRepository = eventRepository
+    self.schedulingSessionRepository = schedulingSessionRepository
     self.clock = clock
-    let calendar = MoyeobaTime.seoulCalendar()
-    self.calendar = calendar
-    let startOfToday = calendar.startOfDay(for: clock.now())
-    today = startOfToday
-    selectedDate = startOfToday
-  }
-
-  private var nextSeoulMidnight: Date {
-    guard
-      let next = calendar.date(
-        byAdding: .day,
-        value: 1,
-        to: calendar.startOfDay(for: clock.now())
-      )
-    else {
-      preconditionFailure("A Seoul midnight must be constructible")
-    }
-    return next
-  }
-
-  // 앱을 켜둔 채 자정을 넘겨도 "오늘"이 어제에 머물지 않도록 한다.
-  // 사용자가 다른 날짜를 탐색 중이었다면 선택은 보존한다.
-  func refreshToday() {
-    let newToday = calendar.startOfDay(for: clock.now())
-    guard newToday != today else { return }
-    let wasViewingToday = calendar.isDate(
-      selectedDate,
-      inSameDayAs: today
-    )
-    today = newToday
-    if wasViewingToday {
-      selectedDate = newToday
-    }
-  }
-
-  // 화면이 살아 있는 동안 서울 자정마다 다시 발화한다. 호출한 Task가
-  // 취소되면 루프도 함께 끝나고, 늦게 깨어난 경우는 foreground 복귀의
-  // refreshToday()가 보완한다.
-  func runMidnightRefreshLoop() async {
-    while !Task.isCancelled {
-      do {
-        try await clock.sleep(until: nextSeoulMidnight)
-      } catch {
-        return
-      }
-      guard !Task.isCancelled else { return }
-      refreshToday()
-      await reload()
-    }
-  }
-
-  var weekDates: [Date] {
-    guard
-      let interval = calendar.dateInterval(
-        of: .weekOfYear,
-        for: selectedDate
-      )
-    else {
-      preconditionFailure("A valid Seoul date must belong to a week")
-    }
-    return (0..<7).map { dayOffset in
-      guard
-        let date = calendar.date(
-          byAdding: .day,
-          value: dayOffset,
-          to: interval.start
-        )
-      else {
-        preconditionFailure("A Seoul week date must be constructible")
-      }
-      return date
-    }
-  }
-
-  var eventsForSelectedDate: [Event] {
-    guard case .loaded(let events) = phase,
-      let nextDate = calendar.date(
-        byAdding: .day,
-        value: 1,
-        to: selectedDate
-      )
-    else {
-      return []
-    }
-
-    return events.filter {
-      selectedDate <= $0.start && $0.start < nextDate
-    }
-  }
-
-  func selectDate(_ date: Date) {
-    let normalizedDate = calendar.startOfDay(for: date)
-    guard
-      weekDates.contains(where: {
-        calendar.isDate($0, inSameDayAs: normalizedDate)
-      })
-    else {
-      return
-    }
-    selectedDate = normalizedDate
-  }
-
-  func moveWeek(by offset: Int) {
-    guard offset != 0,
-      let shiftedDate = calendar.date(
-        byAdding: .weekOfYear,
-        value: offset,
-        to: selectedDate
-      )
-    else {
-      return
-    }
-    selectedDate = calendar.startOfDay(for: shiftedDate)
   }
 
   func reload() async {
     reloadGeneration += 1
     let generation = reloadGeneration
-    let previousPhase: SnapshotPhase<[Event]>
+    let requestedAt = clock.now()
+    let previousPhase: SnapshotPhase<HomeTabSnapshot>
     if case .loading = phase {
       previousPhase = settledPhase
     } else {
@@ -154,14 +48,41 @@ final class HomeTabModel {
     phase = .loading
 
     do {
-      let snapshot = try await eventRepository.snapshot()
+      let eventSnapshot = try await eventRepository.snapshot()
+      let sessionSnapshot =
+        try await schedulingSessionRepository?.snapshot()
+        ?? SchedulingSessionSnapshot(sessions: [])
       guard generation == reloadGeneration else { return }
       guard !Task.isCancelled else {
         phase = previousPhase
         return
       }
+
+      let allEvents = EventBrowsingOrdering.sorted(eventSnapshot.events)
+      let eventsByID = Dictionary(
+        uniqueKeysWithValues: allEvents.map { ($0.id, $0) }
+      )
+      let upcomingEvents = allEvents.filter {
+        $0.lifecycle == .active && $0.start >= requestedAt
+      }
+      let coordinatingSessions = sessionSnapshot.coordinatingSessions
+        .map { session in
+          GroupDetailSchedulingSession(
+            session: session,
+            state: schedulingSessionState(
+              session,
+              eventsByID: eventsByID,
+              at: requestedAt
+            )
+          )
+        }
+        .sorted(by: sessionsAreInIncreasingOrder)
+
       let loadedPhase = SnapshotPhase.loaded(
-        EventBrowsingOrdering.sorted(snapshot.events)
+        HomeTabSnapshot(
+          upcomingEvents: upcomingEvents,
+          coordinatingSessions: coordinatingSessions
+        )
       )
       settledPhase = loadedPhase
       phase = loadedPhase
@@ -178,6 +99,39 @@ final class HomeTabModel {
       phase = .failed
     }
   }
+
+  private func schedulingSessionState(
+    _ session: SchedulingSession,
+    eventsByID: [UUID: Event],
+    at now: Date
+  ) -> GroupDetailSchedulingSessionState {
+    if let eventID = session.rescheduleOf {
+      guard let event = eventsByID[eventID],
+        event.lifecycle == .active,
+        event.start >= now
+      else {
+        return .rescheduleTargetUnavailable
+      }
+    }
+    return session.freshness(at: now) == .expired
+      ? .deadlineExpired : .active
+  }
+
+  private func sessionsAreInIncreasingOrder(
+    _ lhs: GroupDetailSchedulingSession,
+    _ rhs: GroupDetailSchedulingSession
+  ) -> Bool {
+    if lhs.state.sortPriority != rhs.state.sortPriority {
+      return lhs.state.sortPriority < rhs.state.sortPriority
+    }
+    if lhs.session.schedulingScope.latestCandidateEnd
+      != rhs.session.schedulingScope.latestCandidateEnd
+    {
+      return lhs.session.schedulingScope.latestCandidateEnd
+        < rhs.session.schedulingScope.latestCandidateEnd
+    }
+    return lhs.id.uuidString < rhs.id.uuidString
+  }
 }
 
 @MainActor
@@ -185,6 +139,7 @@ struct HomeTabRoot: View {
   private let environment: AppEnvironment
   private let isSelected: Bool
   @State private var model: HomeTabModel
+  @State private var schedulingPresentation: HomeSchedulingPresentation?
   @Environment(\.scenePhase) private var scenePhase
 
   init(environment: AppEnvironment, isSelected: Bool) {
@@ -193,9 +148,12 @@ struct HomeTabRoot: View {
     _model = State(
       initialValue: HomeTabModel(
         eventRepository: environment.eventRepository,
+        schedulingSessionRepository:
+          environment.schedulingSessionRepository,
         clock: environment.clock
       )
     )
+    _schedulingPresentation = State(initialValue: nil)
   }
 
   var body: some View {
@@ -207,15 +165,31 @@ struct HomeTabRoot: View {
         }
     }
     .task(id: isSelected) {
-      guard isSelected else { return }
+      guard isSelected, !environment.catalog.groups.isEmpty else { return }
       await model.reload()
-      await model.runMidnightRefreshLoop()
     }
     .onChange(of: scenePhase) { _, newPhase in
-      guard newPhase == .active, isSelected else { return }
-      model.refreshToday()
+      guard newPhase == .active, isSelected,
+        !environment.catalog.groups.isEmpty
+      else {
+        return
+      }
       Task { await model.reload() }
     }
+    .sheet(
+      item: $schedulingPresentation,
+      onDismiss: { Task { await model.reload() } },
+      content: { presentation in
+        EventCreationFlowView(
+          model: presentation.model,
+          catalog: environment.catalog,
+          onCancel: { schedulingPresentation = nil },
+          onCreated: { _ in
+            schedulingPresentation = nil
+          }
+        )
+      }
+    )
   }
 
   @ViewBuilder
@@ -234,67 +208,73 @@ struct HomeTabRoot: View {
       GroupDetailRoot(
         environment: environment,
         groupID: groupID,
-        isSelected: isSelected
+        isSelected: isSelected,
+        onSnapshotChanged: {
+          Task { @MainActor [model] in await model.reload() }
+        }
       )
     }
   }
 
   @ViewBuilder
   private var content: some View {
-    switch model.phase {
-    case .idle, .loading:
-      SnapshotLoadingView()
-    case .failed:
-      EventSnapshotFailureView(
-        description: "홈의 모임을 다시 불러와 주세요.",
-        accessibilityIdentifier: "home.error"
-      ) {
-        Task { @MainActor [model] in await model.reload() }
+    if environment.catalog.groups.isEmpty {
+      noGroupsContent
+    } else {
+      switch model.phase {
+      case .idle, .loading:
+        SnapshotLoadingView()
+      case .failed:
+        EventSnapshotFailureView(
+          description: "홈 정보를 다시 불러와 주세요.",
+          accessibilityIdentifier: "home.error"
+        ) {
+          Task { @MainActor [model] in await model.reload() }
+        }
+      case .loaded(let snapshot):
+        loadedContent(snapshot)
       }
-    case .loaded:
-      loadedContent
     }
   }
 
-  private var loadedContent: some View {
+  private var noGroupsContent: some View {
+    ContentUnavailableView(
+      "아직 소속된 그룹이 없어요",
+      systemImage: "person.3.sequence",
+      description: Text("그룹에 가입하면 활동과 일정 조율을 여기에서 확인할 수 있어요.")
+    )
+    .accessibilityIdentifier("home.no-groups")
+  }
+
+  private func loadedContent(_ snapshot: HomeTabSnapshot) -> some View {
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 20) {
+      LazyVStack(alignment: .leading, spacing: 24) {
         VStack(alignment: .leading, spacing: 6) {
           Text("\(environment.catalog.currentUser.displayName)님, 안녕하세요")
             .font(.title2.bold())
-          Text("날짜를 고르고 함께할 모임을 확인해 보세요.")
+          Text("그룹 활동과 진행 중인 일정 조율을 확인해 보세요.")
             .foregroundStyle(.secondary)
         }
 
-        WeekDateSelector(model: model)
-          .padding(16)
-          .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 16)
-          )
+        HomeGroupStrip(groups: environment.catalog.groups)
 
-        VStack(alignment: .leading, spacing: 12) {
-          Text(MoyeobaDateText.fullDate(model.selectedDate))
-            .font(.title3.bold())
-            .accessibilityAddTraits(.isHeader)
-
-          if model.eventsForSelectedDate.isEmpty {
-            ContentUnavailableView(
-              "선택한 날짜에 모임이 없어요",
-              systemImage: "calendar.badge.clock",
-              description: Text("다른 날짜를 선택해 확인해 보세요.")
-            )
-            .frame(maxWidth: .infinity, minHeight: 220)
-            .accessibilityIdentifier("home.empty")
+        homeSection(title: "예정된 활동") {
+          if snapshot.upcomingEvents.isEmpty {
+            emptySectionText("예정된 활동이 없어요.")
+              .accessibilityIdentifier("home.upcoming.empty")
           } else {
-            ForEach(model.eventsForSelectedDate) { event in
-              eventLink(
-                event,
-                accessibilityIdentifier: Self.eventIdentifier(
-                  prefix: "home",
-                  eventID: event.id
-                )
-              )
+            ForEach(snapshot.upcomingEvents) { event in
+              eventLink(event)
+            }
+          }
+        }
+        homeSection(title: "일정 조율 중") {
+          if snapshot.coordinatingSessions.isEmpty {
+            emptySectionText("진행 중인 일정 조율이 없어요.")
+              .accessibilityIdentifier("home.sessions.empty")
+          } else {
+            ForEach(snapshot.coordinatingSessions) { item in
+              schedulingSessionButton(item, events: snapshot.upcomingEvents)
             }
           }
         }
@@ -306,10 +286,30 @@ struct HomeTabRoot: View {
     .accessibilityIdentifier("home.content")
   }
 
-  private func eventLink(
-    _ event: Event,
-    accessibilityIdentifier: String
+  private func homeSection<Content: View>(
+    title: String,
+    @ViewBuilder content: () -> Content
   ) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text(title)
+        .font(.title3.bold())
+        .accessibilityAddTraits(.isHeader)
+      content()
+    }
+  }
+
+  private func emptySectionText(_ text: String) -> some View {
+    Text(text)
+      .foregroundStyle(.secondary)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(16)
+      .background(
+        Color(uiColor: .secondarySystemGroupedBackground),
+        in: RoundedRectangle(cornerRadius: 16)
+      )
+  }
+
+  private func eventLink(_ event: Event) -> some View {
     NavigationLink(value: EventBrowsingRoute.detail(event.id)) {
       EventSummaryRow(
         event: event,
@@ -327,91 +327,192 @@ struct HomeTabRoot: View {
         currentUserID: environment.catalog.currentUser.id
       )
     )
-    .accessibilityHint("모임 상세를 엽니다.")
-    .accessibilityIdentifier(accessibilityIdentifier)
+    .accessibilityHint("활동 상세를 엽니다.")
+    .accessibilityIdentifier(
+      "home.event.\(event.id.uuidString.lowercased())"
+    )
   }
 
-  private static func eventIdentifier(
-    prefix: String,
-    eventID: UUID
+  private func schedulingSessionButton(
+    _ item: GroupDetailSchedulingSession,
+    events: [Event]
+  ) -> some View {
+    let session = item.session
+    let isOwner = session.creatorID == environment.catalog.currentUser.id
+    let isExpired = item.state == .deadlineExpired
+    let isTargetUnavailable = item.state == .rescheduleTargetUnavailable
+    return Button {
+      present(item: item, events: events)
+    } label: {
+      HStack(alignment: .top, spacing: 12) {
+        Image(
+          systemName: isExpired || isTargetUnavailable
+            ? "clock.badge.exclamationmark" : "clock"
+        )
+        .accessibilityHidden(true)
+        .foregroundStyle(
+          isExpired || isTargetUnavailable ? Color.orange : Color.accentColor
+        )
+
+        VStack(alignment: .leading, spacing: 5) {
+          Text(session.title)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.primary)
+          Text(groupName(for: session.groupID))
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+          Text(
+            "기한 \(MoyeobaDateText.dateAndTime(session.schedulingScope.latestCandidateEnd))"
+          )
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+          if isExpired {
+            Text("기한 만료 · 기한 재설정 또는 취소 필요")
+              .font(.footnote.weight(.semibold))
+              .foregroundStyle(.orange)
+          } else if isTargetUnavailable {
+            Text("대상 활동 종료 · 그룹에서 세션 취소 필요")
+              .font(.footnote.weight(.semibold))
+              .foregroundStyle(.orange)
+          }
+        }
+
+        Spacer()
+        Image(systemName: "chevron.right")
+          .accessibilityHidden(true)
+          .foregroundStyle(.tertiary)
+      }
+      .padding(16)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        Color(uiColor: .secondarySystemGroupedBackground),
+        in: RoundedRectangle(cornerRadius: 16)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(!isOwner || isTargetUnavailable)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("[일정 조율 중] \(session.title)")
+    .accessibilityValue(accessibilityValue(for: item))
+    .accessibilityHint(
+      accessibilityHint(
+        isOwner: isOwner,
+        isTargetUnavailable: isTargetUnavailable
+      )
+    )
+    .accessibilityIdentifier(
+      "home.session.\(session.id.uuidString.lowercased())"
+    )
+  }
+
+  private func groupName(for groupID: UUID) -> String {
+    environment.catalog.groups.first(where: { $0.id == groupID })?.name
+      ?? "알 수 없는 그룹"
+  }
+
+  private func accessibilityValue(
+    for item: GroupDetailSchedulingSession
   ) -> String {
-    "\(prefix).event.\(eventID.uuidString.lowercased())"
+    let group = "그룹 \(groupName(for: item.session.groupID))"
+    let deadline =
+      "기한 \(MoyeobaDateText.dateAndTime(item.session.schedulingScope.latestCandidateEnd))"
+    switch item.state {
+    case .active:
+      return "\(group), \(deadline)"
+    case .deadlineExpired:
+      return "\(group), \(deadline), 기한 만료, 기한 재설정 또는 취소 필요"
+    case .rescheduleTargetUnavailable:
+      return "\(group), \(deadline), 대상 활동 종료, 그룹에서 세션 취소 필요"
+    }
+  }
+
+  private func accessibilityHint(
+    isOwner: Bool,
+    isTargetUnavailable: Bool
+  ) -> String {
+    if isTargetUnavailable {
+      return "대상 활동이 종료되어 그룹 화면에서 세션을 취소해야 합니다."
+    }
+    return isOwner
+      ? "일정 조율을 재개합니다."
+      : "세션 소유자만 일정 조율을 재개할 수 있습니다."
+  }
+
+  private func present(
+    item: GroupDetailSchedulingSession,
+    events: [Event]
+  ) {
+    let session = item.session
+    guard let repository = environment.schedulingSessionRepository,
+      session.creatorID == environment.catalog.currentUser.id,
+      item.state != .rescheduleTargetUnavailable
+    else {
+      return
+    }
+
+    let operation: EventSchedulingOperation
+    if let eventID = session.rescheduleOf {
+      guard let event = events.first(where: { $0.id == eventID }) else {
+        return
+      }
+      operation = .reschedule(event)
+    } else {
+      operation = .create
+    }
+
+    let creationModel = EventCreationModel(
+      draft: EventCreationModel.resumedDraft(for: session),
+      operation: operation,
+      catalog: environment.catalog,
+      scheduleRepository: environment.scheduleRepository,
+      eventRepository: environment.eventRepository,
+      schedulingSessionRepository: repository,
+      schedulingSessionID: session.id,
+      appleCalendarBusyProvider: environment.appleCalendarBusyProvider,
+      clock: environment.clock
+    )
+    schedulingPresentation = HomeSchedulingPresentation(model: creationModel)
+  }
+}
+
+private struct HomeGroupStrip: View {
+  let groups: [Group]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("내 그룹")
+        .font(.title3.bold())
+        .accessibilityAddTraits(.isHeader)
+
+      ScrollView(.horizontal) {
+        HStack(spacing: 10) {
+          ForEach(groups) { group in
+            NavigationLink(value: EventBrowsingRoute.group(group.id)) {
+              Label(group.name, systemImage: "person.3")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                  Color(uiColor: .secondarySystemGroupedBackground),
+                  in: Capsule()
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("그룹의 활동, 조율 중 일정과 구성원을 엽니다.")
+            .accessibilityIdentifier(
+              "home.group.\(group.id.uuidString.lowercased())"
+            )
+          }
+        }
+      }
+      .scrollIndicators(.hidden)
+    }
+    .accessibilityIdentifier("home.groups")
   }
 }
 
 @MainActor
-private struct WeekDateSelector: View {
-  @Bindable var model: HomeTabModel
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Button {
-          model.moveWeek(by: -1)
-        } label: {
-          Image(systemName: "chevron.left")
-            .frame(minWidth: 44, minHeight: 44)
-        }
-        .accessibilityLabel("이전 주")
-        .accessibilityIdentifier("home.week.previous")
-
-        Spacer()
-
-        Text(MoyeobaDateText.monthYear(model.selectedDate))
-          .font(.headline)
-          .accessibilityAddTraits(.isHeader)
-          .accessibilityIdentifier("home.month")
-
-        Spacer()
-
-        Button {
-          model.moveWeek(by: 1)
-        } label: {
-          Image(systemName: "chevron.right")
-            .frame(minWidth: 44, minHeight: 44)
-        }
-        .accessibilityLabel("다음 주")
-        .accessibilityIdentifier("home.week.next")
-      }
-
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 6) {
-          ForEach(model.weekDates, id: \.self) { date in
-            dateButton(date)
-          }
-        }
-      }
-    }
-    .padding(.vertical, 4)
-  }
-
-  private func dateButton(_ date: Date) -> some View {
-    let isSelected = MoyeobaTime.seoulCalendar().isDate(
-      date,
-      inSameDayAs: model.selectedDate
-    )
-
-    return Button {
-      model.selectDate(date)
-    } label: {
-      VStack(spacing: 5) {
-        Text(MoyeobaDateText.shortWeekday(date))
-          .font(.caption)
-        Text(MoyeobaDateText.dayNumber(date))
-          .font(.body.weight(.semibold))
-      }
-      .frame(minWidth: 44, minHeight: 48)
-      .foregroundStyle(isSelected ? Color.white : Color.primary)
-      .background(
-        isSelected ? Color.accentColor : Color.secondary.opacity(0.12),
-        in: RoundedRectangle(cornerRadius: 10)
-      )
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(MoyeobaDateText.fullDate(date))
-    .accessibilityAddTraits(isSelected ? .isSelected : [])
-    .accessibilityIdentifier(
-      "home.date.\(MoyeobaDateText.dateIdentifier(date))"
-    )
-  }
+private struct HomeSchedulingPresentation: Identifiable {
+  let id = UUID()
+  let model: EventCreationModel
 }

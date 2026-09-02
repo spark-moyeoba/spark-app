@@ -78,6 +78,7 @@ struct DemoScenario: Hashable, Sendable {
 enum DemoScenarios {
   static let standard = DemoDataFactory.makeStandardScenario()
   static let empty = DemoDataFactory.makeEmptyScenario()
+  static let noGroups = DemoDataFactory.makeNoGroupsScenario()
   static let capacityFull = DemoDataFactory.makeCapacityFullScenario()
   static let currentUserWaitlisted =
     DemoDataFactory.makeCurrentUserWaitlistedScenario()
@@ -310,6 +311,23 @@ private enum DemoDataFactory {
       },
       events: []
     )
+  }
+
+  static func makeNoGroupsScenario() -> DemoScenario {
+    checked {
+      let standardCatalog = makeCatalog()
+      let catalog = try DemoCatalog(
+        currentUser: standardCatalog.currentUser,
+        users: standardCatalog.users,
+        groups: []
+      )
+      return DemoScenario(
+        catalog: catalog,
+        schedules: [],
+        participantBusyIntervals: [],
+        events: []
+      )
+    }
   }
 
   static func makeCapacityFullScenario() -> DemoScenario {
