@@ -208,17 +208,17 @@ Merge 직전 세 SHA가 불변임을 확인한 뒤 PR #16을 squash merge했습�
 git diff --exit-code fbd5cb5ec03d6131feddd4e4342098bf42861891 38bb9241635c5939b911f40905a87879a510c654 --
 ```
 
-따라서 아래 승계 계약에 따라 synthetic full을 actual `main` 자동 gate 기록으로 승계했고 중복 full은 실행하지 않았습니다. 상세 provenance는 [CI outage ledger](CI_OUTAGE_LEDGER.md)에 기록합니다.
+따라서 아래 승계 계약에 따라 synthetic full을 actual `main` 자동 gate 기록으로 승계했고 중복 full은 실행하지 않았습니다. 적용한 base·head·synthetic·actual SHA와 exact diff 결과는 위 절에 직접 고정했습니다.
 
 ## PR synthetic full의 actual-main 승계 계약
 
 P0.3에 한해 PR #16의 synthetic merge tree에서 통과한 Xcode Gate `full`은 아래 조건을 **모두** 충족하면 실제 merge 후 `main` tree의 중복 `full`로 승계할 수 있습니다. 이는 동일한 source tree에 같은 자동 gate를 두 번 실행하지 않기 위한 P0.3 전용 예외이며, [WORKFLOW.md](WORKFLOW.md)의 일반 milestone·release candidate `full` 규율을 대체하지 않습니다.
 
 1. 이 승계 계약이 `main`에 포함된 뒤 PR #16을 해당 최신 `main`에 rebase하고, PR Quick Gate를 통과합니다.
-2. `pr_number=16`, `level=full`로 Xcode Gate를 실행해 성공하고 run URL·base SHA·head SHA·GitHub synthetic merge SHA를 [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md)에 기록합니다.
+2. `pr_number=16`, `level=full`로 Xcode Gate를 실행해 성공하고 run URL·base SHA·head SHA·GitHub synthetic merge SHA를 이 release-gate 기록에 고정합니다.
 3. Merge 직전에 PR의 base·head·synthetic merge SHA가 검증 시점과 같은지 다시 확인합니다. 하나라도 바뀐 경우 기존 run을 승계하지 않습니다.
 4. PR #16을 merge한 즉시 실제 `main` SHA를 고정하고, 그 commit의 first parent가 기록한 base SHA와 같은지 확인합니다. 사이에 다른 `main` commit이 들어갔으면 승계하지 않습니다.
-5. `git diff --exit-code <synthetic-merge-sha> <actual-main-sha> --`를 실행해 전체 tree diff가 비었음을 확인하고 exact command·양쪽 SHA·exit 0 결과를 ledger에 기록합니다.
+5. `git diff --exit-code <synthetic-merge-sha> <actual-main-sha> --`를 실행해 전체 tree diff가 비었음을 확인하고 exact command·양쪽 SHA·exit 0 결과를 이 release-gate 기록에 고정합니다.
 
 조건 중 하나라도 빠지거나 tree diff가 있으면 승계를 금지하고 actual `main` SHA에서 Xcode Gate `full`을 실행합니다. 승계가 성립해도 실제 VoiceOver 확인과 P0.2에서 이월된 실기기 항목은 자동으로 통과하지 않습니다.
 
