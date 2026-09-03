@@ -7,6 +7,7 @@
 - External participant validation: **2026-08-25 사용자 결정으로 생략**. 참가자 모집·과업 실행·fixture cleanup은 수행하지 않았으며 external 성공 결과는 0건입니다.
 - Internal pre-validation: observation 분류와 E 전 UI-only 수정 범위 확정
 - Internal observation 실행 build SHA·기기·OS: 제공되지 않아 미기록. 반영 code의 자동 검증 환경은 아래에 별도로 기록합니다.
+- 반영 code는 PR #29의 Quick/Xcode unit과 actual main `2e4d818` 매핑을 완료했고, CI timeout 보정 뒤 actual main `fa36a8a`의 Xcode Gate full run #33701558197가 통과했습니다. 이는 자동 회귀 증적이며 external participant 성공 결과에는 포함하지 않습니다.
 
 이 생략은 원래 E acceptance의 최소 3명 검증을 통과했다는 뜻이 아닙니다. P0.4의 외부 사용자 검증 근거 없이 P1 Gate 0로 이동하는 제품 위험 수용이며, internal observation을 external 발화·과업 성공률·참가자 수로 승계하지 않습니다.
 

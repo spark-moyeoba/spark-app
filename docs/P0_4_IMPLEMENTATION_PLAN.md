@@ -10,7 +10,7 @@ P0.4는 새 기능을 추가하지 않고 **P0.3이 정렬한 product model 위�
 - 후속 P1 계획(P0.4 결과가 입력): 별도 branch에서 제안 검토 중 — merge 후 `P1_IMPLEMENTATION_PLAN.md` (merge 순서상 이 문서보다 뒤이므로 여기서 링크하지 않음)
 - CI 사용량 소진 기간 임시 운영: [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md) (이 문서보다 먼저 merge하는 것을 전제로 링크; 복구 시 ledger 삭제 commit이 이 링크를 함께 제거)
 
-> 개정 이력: 2026-08-21 초안 작성 — P1 계획 초안의 "시작 전 선행 단계" 절에서 분리하고 P0.4 명명을 제안. 같은 날 세 core member 합의로 P0.4 명명과 A~E 범위·실행 순서를 확정. 2026-08-25 사용자 결정으로 external E를 생략하고 미검증 위험을 수용한 채 P1 Gate 0로 이동합니다. 이는 E의 원래 acceptance 통과나 외부 사용자 검증 완료를 뜻하지 않습니다.
+> 개정 이력: 2026-08-21 초안 작성 — P1 계획 초안의 "시작 전 선행 단계" 절에서 분리하고 P0.4 명명을 제안. 같은 날 세 core member 합의로 P0.4 명명과 A~E 범위·실행 순서를 확정. 2026-08-25 사용자 결정으로 external E를 생략하고 미검증 위험을 수용한 채 P1 Gate 0로 이동합니다. 이는 E의 원래 acceptance 통과나 외부 사용자 검증 완료를 뜻하지 않습니다. 2026-09-03 모든 code PR의 Quick/Xcode unit과 actual main `fa36a8a`의 Xcode Gate full을 통과해 승인된 external-validation waiver 아래 자동 gate를 완료했습니다.
 
 ## 시작 전제
 
