@@ -29,14 +29,13 @@
 
 ## Internal pre-validation 반영 검증
 
-- Code SHA: `38bca6a` (`fix: address P0.4 pre-validation usability findings`)
+- Code SHA: `616f550c922c8ec2c6415e4cf4b8f400c84009ac` (`fix: address P0.4 pre-validation usability findings`), source `38bca6a`와 patch-equivalent
 - 환경: macOS 26.5, Xcode 26.6, iPhone 17 Pro / iOS 26.5 simulator
-- 정적 검증: `git diff --check 6b538cb...38bca6a`, 변경 Swift 4개 `swift-format lint --strict` 통과
-- package·build·unit: SchedulingEngine 32/32, app clean build, `MoyeobaTests` 191/191 통과
-- 관련 UI flow: 홈 그룹 진입, 활동 생성·참여, 일정 가능 시간 편집 3/3 통과
-- 접근성 자동 검증: 상태별 Light/Dark 1/1, 최대 Dynamic Type 1/1 통과. 최초 최대 Dynamic Type 실행에서 상위 accessibility identifier가 그룹 link identifier를 덮어쓰는 문제를 발견해 제거했고 최종 code tree에서 재실행해 통과했습니다.
-- 시각 확인: 일반 크기의 홈 그룹 진입 단서·활동 상세 참가자 hierarchy, 최대 Dynamic Type의 홈 Light/Dark, 가능 시간 상태 화면 Light/Dark screenshot을 확인했습니다.
-- 결과 bundle: `/private/tmp/P04E-Unit-38bca6a-20260825.xcresult`, `/private/tmp/P04E-Prevalidation-Targeted-20260825.xcresult`, `/private/tmp/P04E-Prevalidation-A11y-20260825.xcresult`, `/private/tmp/P04E-Prevalidation-XXXL-Final2-20260825.xcresult`, `/private/tmp/P04E-Prevalidation-Visual-20260825.xcresult`
+- 정적 검증: latest main `4479de2` 기준 `git diff --check`, source/recovery `range-diff`, 변경 Swift 4개 `swift-format lint --strict` 통과
+- package·build·unit: SchedulingEngine 32/32, app clean build, `MoyeobaTests` 192/192 통과
+- 관련 UI·접근성 flow: 홈 그룹 진입, 활동 생성·참여, 일정 가능 시간 편집 3건과 상태별 Light/Dark, 최대 Dynamic Type audit 2건을 한 targeted suite에서 5/5 통과(625.046초)했습니다. 최초 source 검증에서 상위 accessibility identifier가 그룹 link identifier를 덮어쓰는 문제를 발견해 제거했고 recovery code tree에서도 통과했습니다.
+- 시각 확인: xcresult에서 추출한 screenshot 22개 중 일반 크기의 홈 그룹 진입 단서·활동 상세 참가자 hierarchy와 최대 Dynamic Type 홈·활동 상세 Light/Dark를 직접 비교했습니다. 그룹 chevron, 큰 글자 세로 배치, 현재 사용자 우선·role 표기, 가로 잘림 없는 스크롤 구조와 appearance 대비를 확인했습니다.
+- 결과 bundle: `/tmp/moyeoba-p04e-unit.20260903.xcresult`, `/tmp/moyeoba-p04e-targeted.20260903.xcresult`; 추출 attachment: `/tmp/moyeoba-p04e-targeted-attachments.20260903`
 - 실제 VoiceOver 수동 검증은 2026-08-25 사용자 결정으로 생략했습니다. 자동 accessibility audit 결과만 위에 기록하며 수동 확인을 실행한 것으로 간주하지 않습니다.
 
 이 검증은 internal observation 반영분의 회귀 방지 증적입니다. External participant validation의 최소 3명, 과업 성공률, 행동 관찰과 정성 피드백을 대체하지 않습니다.
