@@ -17,10 +17,14 @@ final class MoyeobaUITests: XCTestCase {
     )
     XCTAssertEqual(app.tabBars.buttons.count, 3)
     assertDoesNotExist(app.tabBars.buttons["모임"])
-    XCTAssertTrue(
-      app.buttons[
-        "home.group.00000000-0000-4000-8000-000000000010"
-      ].waitForExistence(timeout: 5)
+    let homeGroup = app.buttons[
+      "home.group.00000000-0000-4000-8000-000000000010"
+    ]
+    XCTAssertTrue(homeGroup.waitForExistence(timeout: 5))
+    XCTAssertEqual(homeGroup.label, "캠퍼스 프로젝트 그룹")
+    keepScreenshot(
+      named: "P0.4 E home group discoverability",
+      from: app
     )
 
     let homeEvent = app.descendants(matching: .any)[
@@ -52,6 +56,28 @@ final class MoyeobaUITests: XCTestCase {
     let owned = app.descendants(matching: .any)["event.detail.owned"]
     XCTAssertTrue(owned.waitForExistence(timeout: 5))
     XCTAssertEqual(owned.label, "내가 만든 활동")
+    let participants = elements(
+      in: app,
+      identifierPrefix: "event.detail.participant."
+    )
+    XCTAssertEqual(participants.count, 2)
+    XCTAssertEqual(
+      participants.element(boundBy: 0).identifier,
+      "event.detail.participant.00000000-0000-4000-8000-000000000001"
+    )
+    XCTAssertEqual(
+      participants.element(boundBy: 0).label,
+      "김민서, 나, 운영진, 참여"
+    )
+    XCTAssertEqual(
+      participants.element(boundBy: 1).label,
+      "이도윤, 운영진, 참여"
+    )
+    scrollToHittable(participants.element(boundBy: 1), in: app)
+    keepScreenshot(
+      named: "P0.4 E activity detail participant hierarchy",
+      from: app
+    )
     app.navigationBars["활동 상세"].buttons["홈"].tap()
 
     let scheduleTab = app.tabBars.buttons["시간표"]
@@ -811,6 +837,10 @@ final class MoyeobaUITests: XCTestCase {
       "event.detail.participant.00000000-0000-4000-8000-000000000001"
     ]
     XCTAssertTrue(currentParticipant.waitForExistence(timeout: 5))
+    XCTAssertEqual(
+      currentParticipant.label,
+      "김민서, 나, 운영진, 참여"
+    )
     assertDoesNotExist(
       app.descendants(matching: .any)["event.detail.capacity"]
     )
@@ -963,6 +993,11 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertTrue(
       app.navigationBars["내 가능 시간 수정"]
         .waitForExistence(timeout: 5)
+    )
+    XCTAssertTrue(
+      app.staticTexts[
+        "이 일정에만 적용돼요. 시간을 탭하면 자동 → 가능 → 불가능 순서로 바뀝니다."
+      ].waitForExistence(timeout: 5)
     )
     let cell = elements(
       in: app,

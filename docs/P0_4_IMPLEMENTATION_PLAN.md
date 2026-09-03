@@ -10,7 +10,7 @@ P0.4는 새 기능을 추가하지 않고 **P0.3이 정렬한 product model 위�
 - 후속 P1 계획(P0.4 결과가 입력): 별도 branch에서 제안 검토 중 — merge 후 `P1_IMPLEMENTATION_PLAN.md` (merge 순서상 이 문서보다 뒤이므로 여기서 링크하지 않음)
 - CI 사용량 소진 기간 임시 운영: [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md) (이 문서보다 먼저 merge하는 것을 전제로 링크; 복구 시 ledger 삭제 commit이 이 링크를 함께 제거)
 
-> 개정 이력: 2026-08-21 초안 작성 — P1 계획 초안의 "시작 전 선행 단계" 절에서 분리하고 P0.4 명명을 제안. 같은 날 세 core member 합의로 P0.4 명명과 A~E 범위·실행 순서를 확정.
+> 개정 이력: 2026-08-21 초안 작성 — P1 계획 초안의 "시작 전 선행 단계" 절에서 분리하고 P0.4 명명을 제안. 같은 날 세 core member 합의로 P0.4 명명과 A~E 범위·실행 순서를 확정. 2026-08-25 사용자 결정으로 external E를 생략하고 미검증 위험을 수용한 채 P1 Gate 0로 이동합니다. 이는 E의 원래 acceptance 통과나 외부 사용자 검증 완료를 뜻하지 않습니다.
 
 ## 시작 전제
 
@@ -21,7 +21,7 @@ P0.4는 새 기능을 추가하지 않고 **P0.3이 정렬한 product model 위�
 ## 범위와 묶음
 
 ```text
-A 구조 분리 → B 홈 재편 → C 흐름 정리 → D 최종 audit → E 사용자 검증
+A 구조 분리 → B 홈 재편 → C 흐름 정리 → D 최종 audit → E internal pre-validation 반영 / external validation 생략
 ```
 
 각 묶음은 별도 branch·별도 PR의 merge 가능한 단위입니다. 권장 branch는 A `refactor/split-event-browsing-tabs`, B `feat/p0-4-home`, C `feat/p0-4-flow`, D `test/p0-4-ui-gate`, E `test/p0-4-user-validation`이며, 뒤 묶음은 앞 묶음의 실제 main merge 뒤 최신 main에서 시작합니다. Actions outage 중 local queue를 사용할 때도 이 논리적 경계와 검증 provenance를 유지합니다.
@@ -83,7 +83,11 @@ Acceptance: 전체 UI suite와 의미 matrix가 green이고, 재구성 화면의
 
 ### E — 사용자 검증
 
+> **2026-08-25 상태: external participant validation 생략.** 아래 프로토콜과 acceptance는 실행되지 않았으며 충족된 것으로 간주하지 않습니다. Internal pre-validation observation과 그에 따른 UI-only 수정·자동 검증만 [사용자 검증 기록](P0_4_USER_VALIDATION.md)에 남기고, 외부 근거 없이 P1 Gate 0로 이동하는 위험을 명시적으로 수용합니다.
+
 Polish 빌드로 **실제 사용자 검증**을 실행하고 기록합니다. 프로토콜을 착수 전에 고정합니다:
+
+Internal pre-validation observation과 E의 external participant 결과는 [P0.4 E 사용자 검증 기록](P0_4_USER_VALIDATION.md)에서 분리해 관리합니다. Internal observation은 검증 가설과 E 전 blocking UI 수정의 근거일 뿐 최소 참가자 수나 external 성공 결과에 포함하지 않습니다.
 
 - **참가자**: 대상 사용자군(동아리·학회 구성원) **최소 3명**, 그중 core team 외부 최소 1명. 충족하지 못하면 E와 P0.4를 완료하지 않고 사유·재모집 계획만 기록
 - **환경·동의 기록**: build SHA, 기기·OS, 일시, 관찰·익명 기록에 대한 참가자 동의 여부와 **검증 데이터가 P1 실제 계정으로 자동 승계되지 않는다는 사전 고지**
@@ -109,9 +113,9 @@ Acceptance: 최소 인원·두 핵심 과업·보조 edge 과업·가상 주간 
 1. 두 제품 flow(활동 직접 생성·참여, 일정 조율·확정)가 재구성된 화면에서 회귀 없이 완주
 2. 홈 3-섹션과 축소된 화면 구조가 PRODUCT_DIRECTION §11의 원칙(행동 중심, 화면당 주 행동 1개)을 충족
 3. 전체 회귀(engine·unit·UI)와 재구성 화면의 Dynamic Type·appearance·Product UX 확인. 실제 VoiceOver는 D의 사용자 승인 생략으로 기록. Outage 중 local 결과는 `local-preverified`일 뿐이며 **P0.4 완료 선언은 복구 후 모든 code PR의 Quick/unit과 최종 actual-main Xcode Gate `full` 통과 뒤**에만 가능
-4. 최소 3명의 사용자 검증과 blocking 재검증이 완료되고, default discard와 optional explicit Schedule import 중 무엇을 Gate 0에서 검토할지에 대한 관찰 근거를 포함한 P1 A~F 결정표·갱신된 P1 계획·세 core member 합의 기록으로 전달됨
+4. **예외 종결** — 최소 3명의 external 사용자 검증과 blocking 재검증은 2026-08-25 사용자 결정으로 생략되어 원래 acceptance를 충족하지 않음. 미측정 가설을 검증 결과로 승계하지 않고, Schedule 재입력 부담 근거가 없으므로 P1은 legacy V2 전체 기본 폐기를 유지하며 explicit Schedule import를 채택하지 않음
 5. 문서 정합: P0.4 명명 병기(README·DESIGN_DECISIONS·CONTRIBUTING·PRODUCT_DIRECTION), 화면 구조 변경의 DESIGN_DECISIONS 기록, README 현재 흐름·tab/Architecture·screenshot 갱신
 
 ## 검증 기준
 
-로컬 기본 명령은 P0.3과 동일합니다([README.md](../README.md) 검증 절). 각 code PR은 PR Quick Gate와 Xcode Gate `unit`, 영향 UI test, 직접 실행·주요 화면 확인을 완료하고 provenance를 남깁니다. D는 전체 UI suite, E 완료 시에는 actual `main` Xcode Gate `full`을 실행합니다. 실행하지 않은 검증을 성공으로 기록하지 않습니다. Actions 소진 기간에는 [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md)의 local 대체 검증을 수행하되 `local-preverified`로만 기록하고 원격 gate를 생략하지 않습니다.
+로컬 기본 명령은 P0.3과 동일합니다([README.md](../README.md) 검증 절). 각 code PR은 PR Quick Gate와 Xcode Gate `unit`, 영향 UI test, 직접 실행·주요 화면 확인을 완료하고 provenance를 남깁니다. D는 전체 UI suite를 소유하며, external E 생략과 무관하게 P0.4 code의 최종 actual `main` Xcode Gate `full`은 Actions 복구 후 실행해야 합니다. 실행하지 않은 검증을 성공으로 기록하지 않습니다. Actions 소진 기간에는 [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md)의 local 대체 검증을 수행하되 `local-preverified`로만 기록하고 원격 gate를 생략하지 않습니다.

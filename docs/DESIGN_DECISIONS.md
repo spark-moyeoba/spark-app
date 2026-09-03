@@ -215,6 +215,14 @@ C는 repository·domain·V2 shape를 바꾸지 않고 사용자가 이미 선택
 
 제거하는 route는 `EventCreationAllCandidatesView`와 생성 form의 group picker입니다. 전자는 같은 후보·선택 상태를 추천/no-candidate 화면에 inline으로 옮기고, 후자는 그룹 상세라는 동등하고 더 명확한 유일 진입 context로 대체합니다. 활동 상세의 edit/reschedule sheet와 Calendar recovery, advanced, availability 보조 화면은 각각 고유 상태·입력을 소유하므로 유지합니다.
 
+#### P0.4 E — external 사용자 검증 생략과 P1 handoff
+
+2026-08-25 사용자 결정으로 P0.4 E의 최소 3명 external participant validation을 실행하지 않고 P1 Gate 0로 이동합니다. Internal pre-validation observation과 UI-only 수정은 외부 과업 성공률·행동 관찰·참가자 발화의 대체 근거가 아니며, E의 원래 acceptance를 통과한 것으로 기록하지 않습니다.
+
+- 일정별 availability 조작 비용, 가상 주간 시간표 재입력 부담, 정기 활동·지도·알림·Android/Web 요구의 반복성은 **미검증** 상태로 P1 backlog에 전달합니다.
+- Schedule 재입력 부담을 실제로 입증하지 않았으므로 legacy V2 demo snapshot은 P1 실제 계정에 자동·수동 승계하지 않고 기본 폐기합니다. Explicit Schedule-only import는 P1 범위에 넣지 않으며 이후 실사용 근거가 생기면 새 schema·consent 결정으로 재검토합니다.
+- P1 Gate 0 착수는 위 제품 위험을 수용한 provisional continuation입니다. P0.4 code의 outage 원격 gate와 P0.3 잔여 sign-off를 완료한 것으로 간주하지 않습니다.
+
 ### P1
 
 정확한 범위는 P0.4 UI/UX·사용자 검증 후 결정하며, 아래 항목은 후보입니다.
