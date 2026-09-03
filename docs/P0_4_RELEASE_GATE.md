@@ -1,11 +1,12 @@
-# P0.4 release gate — D 테스트·접근성 audit
+# P0.4 release gate — 최종 자동 검증
 
-이 문서는 P0.4 D가 재구성된 화면의 자동 회귀, Dynamic Type, appearance와 Product UX 확인을 기록하는 authoritative gate입니다. P0.3 결과는 당시 build의 baseline으로만 유지하며 P0.4 build의 결과로 승계하지 않습니다.
+이 문서는 P0.4 D가 재구성된 화면의 자동 회귀, Dynamic Type, appearance와 Product UX 확인 및 post-D 보완 뒤 최종 actual-main 검증을 기록하는 authoritative gate입니다. P0.3 결과는 당시 build의 baseline으로만 유지하며 P0.4 build의 결과로 승계하지 않습니다.
 
 ## 상태
 
 - P0.4 D recovery 완료: impact audit, accessibility·visual 검증과 전체 회귀를 exact code SHA `6bafe30`에서 고정했고, PR #27의 Quick/Xcode unit gate 및 actual main `8893c54` 매핑을 완료했습니다.
-- Post-D internal usability recovery는 latest main `4479de2` 위 exact code SHA `616f550`에서 engine 32/32, app clean build, unit 192/192와 targeted UI 5/5 및 screenshot 직접 확인을 완료했습니다. 원격 Quick/Xcode unit gate와 actual-main 매핑은 대기 중입니다.
+- Post-D internal usability recovery는 exact code SHA `616f550`의 local 검증과 PR #29의 Quick/Xcode unit gate를 통과했고 actual main `2e4d818`에 exact tree로 매핑됐습니다.
+- 최초 actual-main full run #33698725410은 test 실패가 아니라 기존 30분 job timeout으로 취소되어 통과로 간주하지 않았습니다. PR #30에서 제한을 45분으로 조정한 actual main `fa36a8a`의 후속 full run #33701558197가 engine 32/32와 clean 전체 test plan을 통과했습니다.
 - Actions 사용량 소진 기간의 local 결과는 `local-preverified`이며 원격 Quick/Xcode Gate를 대체하지 않습니다.
 - P0.2 release gate의 Calendar 실기기·Data Protection·backup 항목(L51–56)은 P1 F가 소유합니다. P0.4는 최대 Dynamic Type, light/dark와 Product UX 항목(L58–69)을 승계합니다.
 - 실제 VoiceOver 수동 검증(L57)은 2026-08-25 사용자 결정으로 생략합니다. 이 결정은 자동 accessibility audit의 label·value·hint·trait assertion을 완화하지 않으며, D 완료를 막지 않습니다.
@@ -49,6 +50,9 @@ P0.3 release gate의 오래된 route·test 이름을 이 표의 현재 경로에
 | 전체 `MoyeobaUITests` | `6bafe30` · iPhone 17 Pro Simulator · iOS 26.5 | 23/23 통과, 1,211.054초 |
 | P0.4 최대 Dynamic Type accessibility targeted UI | `6bafe30` · iPhone 17 Pro Simulator · iOS 26.5 | 전체 UI suite 내 1/1 통과, 232.703초 |
 | P0.4 상태별 light/dark accessibility targeted UI | `6bafe30` · iPhone 17 Pro Simulator · iOS 26.5 | 전체 UI suite 내 1/1 통과, 239.069초 |
+| Post-D internal usability local 회귀 | `616f550` · iPhone 17 Pro Simulator · iOS 26.5 | engine 32/32, app clean build, unit 192/192, targeted UI 5/5 통과(625.046초) |
+| Post-D PR Quick/Xcode unit | PR #29 · synthetic `073d600` | Quick run #33698186547, Xcode unit run #33698310040 통과; actual main `2e4d818`과 exact tree 동일 |
+| 최종 actual-main full | `fa36a8a` · Xcode Gate run #33701558197 | engine 32/32, clean 전체 test plan 통과; job 35분 51초 |
 
 `testP04ReconfiguredScreensPassAccessibilityAuditAtLargestDynamicType`는 `UICTContentSizeCategoryAccessibilityXXXL`과 Light/Dark 각각에서 홈, 그룹 상세, 활동 상세, 활동 만들기와 일정 만들기를 검사합니다. `.sufficientElementDescription`, `.textClipped`, `.trait` audit과 핵심 CTA hittable 여부, group context label/value, 실제 Dynamic Type 높이 증가를 확인하고 screenshot을 xcresult에 보존합니다.
 
@@ -85,7 +89,7 @@ Product UX 판정은 다음 현재 흐름으로 수행합니다.
 - [x] 자동 검증 표를 exact SHA 결과로 고정
 - [x] visual·Product UX 결과의 exact SHA를 고정
 - [x] Actions 복구 후 P0.4 A–D code PR의 Quick/Xcode unit 통과
-- [ ] Post-D internal usability code PR의 Quick/Xcode unit 및 actual-main 매핑
-- [ ] 마지막 P0.4 code merge 뒤 actual `main` Xcode Gate `full` 통과
+- [x] Post-D internal usability code PR의 Quick/Xcode unit 및 actual-main 매핑
+- [x] 마지막 P0.4 code merge 뒤 actual `main` Xcode Gate `full` 통과
 
-P0.4 D는 원격 gate와 actual-main 매핑까지 완료했고 internal pre-validation 수정은 local recovery 검증까지 완료했습니다. External E는 통과가 아니라 명시적 생략으로 종결했습니다. Post-D 원격 gate와 최종 actual-main Xcode Gate `full` 전에는 P0.4를 release-ready로 판정하지 않습니다. P1 Gate 0 착수는 external 미검증 위험을 수용한 provisional continuation입니다.
+P0.4의 자동 release gate는 actual main `fa36a8a`의 full 통과로 완료했습니다. External E는 통과가 아니라 명시적 생략으로 종결했고 참가자 성공 결과는 0건입니다. 따라서 이 문서의 완료 판정은 승인된 external-validation waiver 아래의 자동 gate 완료를 뜻하며, 외부 사용성 근거까지 확보한 release-ready 판정은 아닙니다. P1 Gate 0 착수는 그 미검증 제품 위험을 수용한 provisional continuation입니다.

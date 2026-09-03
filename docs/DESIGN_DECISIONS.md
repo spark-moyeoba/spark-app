@@ -221,7 +221,7 @@ C는 repository·domain·V2 shape를 바꾸지 않고 사용자가 이미 선택
 
 - 일정별 availability 조작 비용, 가상 주간 시간표 재입력 부담, 정기 활동·지도·알림·Android/Web 요구의 반복성은 **미검증** 상태로 P1 backlog에 전달합니다.
 - Schedule 재입력 부담을 실제로 입증하지 않았으므로 legacy V2 demo snapshot은 P1 실제 계정에 자동·수동 승계하지 않고 기본 폐기합니다. Explicit Schedule-only import는 P1 범위에 넣지 않으며 이후 실사용 근거가 생기면 새 schema·consent 결정으로 재검토합니다.
-- P1 Gate 0 착수는 위 제품 위험을 수용한 provisional continuation입니다. P0.4 code의 outage 원격 gate와 P0.3 잔여 sign-off를 완료한 것으로 간주하지 않습니다.
+- P1 Gate 0 착수는 위 제품 위험을 수용한 provisional continuation입니다. P0.4 code의 outage 원격 gate는 2026-09-03 actual main `fa36a8a`의 full 통과로 별도 완료했지만, 이는 external E의 성공이나 P0.3 잔여 수동 sign-off를 완료한 것으로 간주하지 않습니다.
 
 ### P1
 
