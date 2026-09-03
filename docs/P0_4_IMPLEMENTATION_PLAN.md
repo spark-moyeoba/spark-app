@@ -8,14 +8,13 @@ P0.4는 새 기능을 추가하지 않고 **P0.3이 정렬한 product model 위�
 - 공통 작업 규칙: [WORKFLOW.md](WORKFLOW.md)
 - P0.3 baseline과 잔여 sign-off: [P0_3_IMPLEMENTATION_PLAN.md](P0_3_IMPLEMENTATION_PLAN.md), [P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md)
 - 후속 P1 계획(P0.4 결과가 입력): 별도 branch에서 제안 검토 중 — merge 후 `P1_IMPLEMENTATION_PLAN.md` (merge 순서상 이 문서보다 뒤이므로 여기서 링크하지 않음)
-- CI 사용량 소진 기간 임시 운영: [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md) (이 문서보다 먼저 merge하는 것을 전제로 링크; 복구 시 ledger 삭제 commit이 이 링크를 함께 제거)
 
 > 개정 이력: 2026-08-21 초안 작성 — P1 계획 초안의 "시작 전 선행 단계" 절에서 분리하고 P0.4 명명을 제안. 같은 날 세 core member 합의로 P0.4 명명과 A~E 범위·실행 순서를 확정. 2026-08-25 사용자 결정으로 external E를 생략하고 미검증 위험을 수용한 채 P1 Gate 0로 이동합니다. 이는 E의 원래 acceptance 통과나 외부 사용자 검증 완료를 뜻하지 않습니다. 2026-09-03 모든 code PR의 Quick/Xcode unit과 actual main `fa36a8a`의 Xcode Gate full을 통과해 승인된 external-validation waiver 아래 자동 gate를 완료했습니다.
 
 ## 시작 전제
 
 - P0.3은 **잠정 계속(provisional continuation)** 상태에서 P0.4를 시작할 수 있습니다: 원격 full gate의 UI 실패 중 **첫 건은 test 준비 상태 판정 결함으로 확정**되었고 **둘째 건은 동일 계열로 추정**됩니다(재발 시 확정할 진단 보강 포함 — 기록은 release gate 문서 소유). 두 자리 모두 [PR #16](https://github.com/spark-moyeoba/spark-app/pull/16)이 수정하며, 원격 재검증과 VoiceOver 수동 확인은 보류 항목으로 이월되어 있습니다. P0.3 완료 선언은 원격 full 재실행과 VoiceOver 기록 후에 합니다.
-- Actions 사용량 소진 기간에는 [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md)의 merge-less queue와 local 대체 검증 규율을 따릅니다. **Queue 순서상 P0.4 작업은 PR #16 뒤에 위치합니다** (#16이 UI test 파일을 선점).
+- Actions 사용량 소진 기간에는 당시 합의한 merge-less queue와 local 대체 검증 규율을 적용했고, **Queue 순서상 P0.4 작업을 PR #16 뒤에 배치했습니다** (#16이 UI test 파일을 선점).
 - **P0.4의 V2 snapshot과 검증 중 생성·수정한 값은 demo/fixture 데이터입니다.** P1의 실제 Apple 계정으로 자동 승계되지 않으며, P0.4는 데이터 보존이나 migration을 약속하지 않습니다. 사용자 검증은 이 경계를 사전에 고지한 disposable fixture로 수행합니다.
 
 ## 범위와 묶음
@@ -118,4 +117,4 @@ Acceptance: 최소 인원·두 핵심 과업·보조 edge 과업·가상 주간 
 
 ## 검증 기준
 
-로컬 기본 명령은 P0.3과 동일합니다([README.md](../README.md) 검증 절). 각 code PR은 PR Quick Gate와 Xcode Gate `unit`, 영향 UI test, 직접 실행·주요 화면 확인을 완료하고 provenance를 남깁니다. D는 전체 UI suite를 소유하며, external E 생략과 무관하게 P0.4 code의 최종 actual `main` Xcode Gate `full`은 Actions 복구 후 실행해야 합니다. 실행하지 않은 검증을 성공으로 기록하지 않습니다. Actions 소진 기간에는 [CI_OUTAGE_LEDGER.md](CI_OUTAGE_LEDGER.md)의 local 대체 검증을 수행하되 `local-preverified`로만 기록하고 원격 gate를 생략하지 않습니다.
+로컬 기본 명령은 P0.3과 동일합니다([README.md](../README.md) 검증 절). 각 code PR은 PR Quick Gate와 Xcode Gate `unit`, 영향 UI test, 직접 실행·주요 화면 확인을 완료하고 provenance를 남깁니다. D는 전체 UI suite를 소유하며, external E 생략과 무관하게 P0.4 code의 최종 actual `main` Xcode Gate `full`은 Actions 복구 후 실행해야 합니다. 실행하지 않은 검증을 성공으로 기록하지 않습니다. 소진 기간의 local 대체 검증은 `local-preverified`로만 취급했고 원격 gate를 생략하지 않았습니다.
