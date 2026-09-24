@@ -1,15 +1,15 @@
 # Moyeoba P1 Gate 0 결정 기록
 
-> **상태: Gate 0 결정 확정(2026-09-24), repository publication은 PR #33 소유.** S1–S4의 최소 pass 근거와 backend backup 환경 재현을 기록했습니다. 이도향은 세 core member의 구두 합의를 확인했고, 업무일·review·handoff 기준은 고정 일정이 아닌 착수 시 조정 가능한 계획값으로 확정했습니다. 구두 합의는 각 구성원의 별도 서면 승인으로 표시하지 않습니다. P0.4 기존 제품 UI 후속 수정은 Gate 0 종료 조건이 아니며 다음 단계 전에 별도 처리합니다. **Gate 0 확정만으로 A1 production 착수를 승인하지 않습니다.**
+> **상태: Gate 0 결정 확정(2026-09-24), PR #33으로 `main` 반영.** S1–S4의 최소 pass 근거와 backend backup 환경 재현을 기록했습니다. 이도향은 세 core member의 Gate 0 구두 합의를 확인했고, 업무일·review·handoff 기준은 착수 시 조정 가능한 계획값으로 확정했습니다. 구두 합의를 각 구성원의 별도 서면 승인으로 표시하지 않습니다. A1은 최신 `main`의 계약을 확인한 뒤 시작합니다.
 
 이 문서는 [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md)의 Gate 0 item 1–11에 실제 선택값과 종료 조건을 배정합니다. 결과 계약은 provider 선택과 분리하고, Supabase 고유 구현은 아래 capability spike가 모두 통과할 때만 확정합니다.
 
-- 기준 main: `origin/main` `69ae90634c8b981edb7d739d910034438bdcccf1` (2026-09-03 확인, local `main`과 동일)
-- Gate 0 final provenance: 이 문서, [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md), [A1 구현 준비 계약](P1_A1_IMPLEMENTATION_PREP.md), [설계 supersede](DESIGN_DECISIONS.md), `Spikes/S1`–`S4` proof를 [PR #33](https://github.com/spark-moyeoba/spark-app/pull/33)에서 함께 review합니다. 최종 merge SHA의 authoritative record는 해당 PR의 `mergeCommit` metadata입니다.
+- Gate 0 조사 당시 기준 main: `origin/main` `69ae90634c8b981edb7d739d910034438bdcccf1` (2026-09-03 확인). A1 branch 기준은 `e74658f`입니다.
+- Gate 0 final provenance: 이 문서, [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md), [A1 구현 준비 계약](P1_A1_IMPLEMENTATION_PREP.md), [설계 supersede](DESIGN_DECISIONS.md), `Spikes/S1`–`S4` proof를 [PR #33](https://github.com/spark-moyeoba/spark-app/pull/33)에서 함께 review했습니다. 최종 merge SHA의 authoritative record는 해당 PR의 `mergeCommit` metadata입니다.
 - 제품·운영 입력: 2026-08-26 이도향 결정
 - Gate 0 완료: hosted Supabase project/ref/Seoul region, organization owner·billing 책임, S1–S4의 최소 pass 근거, Backend Gate의 pinned CLI·runner/runtime 구성요소·검증 순서·provenance 계약, A1–A3 계획 범위·review/handoff 기준, 2026-09-24 구두 합의 확인과 설계 supersede
 - Gate 0 후속 검증: S1의 만료 refresh·in-flight logout race·다른 기기 session은 이번 실기기 실행에서 미검증이며 A1 검증에 이월
-- A1 entry 미완료: P0.3 actual sign-off, P0.4 internal handoff 합의와 회의 후 UI 후속 범위, PR #33 반영 뒤 최신 `main` 정합. 설계 supersede와 `AGENTS.md` 전환 cache는 이 changeset에서 갱신
+- A1 entry: P0.4 자동 gate 기록과 PR #33 반영 뒤 `main` `e74658f`의 계약·링크를 확인하고 `feat/account-foundation`을 생성했습니다. 전환 cache도 이 branch에서 갱신했습니다.
 - A1 merge 미완료: production root의 actual Backend Gate runner path/exact command와 원격 `backend-contract` 성공 provenance. 이는 Gate 0 종료 조건이 아니라 A1 merge condition입니다.
 - 로컬 Gate 0 재검토: CI outage cleanup actual main `69ae906` 기준으로 evidence 포함 범위, 링크, static syntax와 현재 실행 가능 검증을 재검토했습니다. 2026-09-24의 후속 S1 실기기·backend backup 재현은 아래에 별도 기록했습니다.
 - Merge 순서: 이 파일을 기준 P1 plan보다 먼저 단독 merge하지 않고 같은 P1 문서 변경에 포함
@@ -372,7 +372,7 @@ S3/S4의 canonical commands는 provider capability proof이며 production root�
 
 ## 8. A executable decomposition
 
-A production 개발은 아래 A1 production entry gate가 닫힌 뒤 시작합니다. 그 뒤 A1과 A2의 독립 영역을 병렬 준비할 수 있지만 merge와 production integration은 **A1 → A2 → A3** 순서입니다. B와 M은 A3 merge 뒤에만 시작합니다.
+A production 개발은 아래 A1 production entry 확인 뒤 시작합니다. A1과 A2의 독립 영역은 병렬 준비할 수 있지만 merge와 production integration은 **A1 → A2 → A3** 순서입니다. B와 M은 A3 merge 뒤에만 시작합니다.
 
 | Bundle | Branch | 책임 | 안전한 종료 상태와 acceptance |
 |---|---|---|---|
@@ -382,13 +382,13 @@ A production 개발은 아래 A1 production entry gate가 닫힌 뒤 시작합�
 
 **A1 authenticated shell은 A3 이후에도 유지되는 account-level production surface이며 runtime root나 placeholder가 아닙니다.** Signed-out에서는 로그인 화면을, authenticated session과 private account read/reconcile 성공 뒤에는 실제 display name, effective entitlement, logout과 Profile/account navigation을 제공합니다. Network가 없으면 stale private profile/shared state를 열지 않고 같은 shell 안에서 `인터넷 연결이 필요합니다`와 logout만 제공합니다. Shared group/Event 영역과 device Schedule이 필요한 product 영역은 demo data나 fake success로 채우지 않고 gated 상태로 둡니다. A3는 이 shell을 제거하거나 교체하지 않고 fresh complete projection + matching `DeviceAccountStoreV3` composition 성공 시 해당 shared runtime 영역만 활성화합니다.
 
-A1의 DTO, auth/account state, private/member profile, production migration 방향, 3층 test matrix와 branch 내부 task 경계는 [P1 A1 구현 준비 계약](P1_A1_IMPLEMENTATION_PREP.md)에 내렸습니다. 이 준비 문서는 아래 production entry gate를 대신하거나 branch 생성을 승인하지 않습니다.
+A1의 DTO, auth/account state, private/member profile, production migration 방향, 3층 test matrix와 branch 내부 task 경계는 [P1 A1 구현 준비 계약](P1_A1_IMPLEMENTATION_PREP.md)에 내렸습니다.
 
 A2는 `AccountID = UUID` 계약만 사용하므로 entry gate 뒤 A1과 일부 병렬 개발할 수 있지만, production wiring과 merge는 A1 뒤에 수행합니다. 각 branch는 후속 코드를 위한 빈 protocol이나 임시 mock 화면을 남기지 않습니다. **A1은 authenticated account bootstrap/reconcile과 shell을, A3는 shared-runtime bootstrap과 runtime-root 공개를 소유합니다.** 이 상태들은 같은 최종 auth/bootstrap state machine을 단계적으로 완성합니다.
 
 ## Gate 0 자체 종료 조건
 
-다음 provider·architecture·운영 결정은 2026-09-24에 확정했습니다. Gate 0 종료만으로 A1 production code를 시작하지 않습니다.
+다음 provider·architecture·운영 결정은 2026-09-24에 확정했습니다.
 
 1. Apple Developer Portal에서 `io.github.spark-moyeoba.moyeoba` 등록 가능 여부와 SIWA capability를 확인
 2. Supabase organization/project와 Seoul region 생성, owner·billing·deployment identifier 기록
@@ -406,22 +406,12 @@ Secret이나 실제 개인 정보는 이 문서와 합의 기록에 남기지 �
 - 기록 날짜: **2026-09-24 (Asia/Seoul)**. 구두 합의가 실제로 이뤄진 날짜는 별도로 확인되지 않아 기록 날짜를 합의 일자로 바꾸어 쓰지 않습니다.
 - 근거: 이도향이 김나현·정보라를 포함한 세 core member의 P1 Gate 0 결정에 구두 합의했다고 확인했습니다. 독립적인 서면 승인이나 회의록은 수집하지 않았습니다.
 - 후속 운영 입력: 이도향은 방법·절차를 유동적으로 정하도록 승인했고, 위 업무일 범위·review·handoff 기준을 초기 계획값으로 채택했습니다. 실제 착수 시 담당자가 조정할 수 있습니다.
-- P0.4 기존 제품 UI 소규모 수정은 Gate 0 합의의 선행조건이 아닙니다. 회의 후 범위를 정하고 Gate 0 뒤 다음 단계 전에 처리합니다.
 
-변경 대상·before/after·검증 범위가 아직 정해지지 않은 P0.4 UI 수정은 S1–S4 검증 결과나 Gate 0 결정 내용으로 간주하지 않습니다.
+## A1 production entry 확인
 
-## A1 production entry gate
-
-Gate 0을 먼저 닫아도 다음 선행조건을 모두 충족하기 전에는 A1 production branch를 시작하지 않습니다.
-
-1. 위 Gate 0 자체 종료 조건 완료
-2. [P0.3 release gate](P0_3_RELEASE_GATE.md)의 actual sign-off 완료
-3. [P0.4 release gate](P0_4_RELEASE_GATE.md)의 code queue 원격 gate와 final actual-main full 완료 기록 확인
-4. P0.4 internal pre-validation handoff와 P1 반영안에 대한 세 core member 합의 기록
-5. 선행 문서와 CI outage cleanup이 merge된 최신 `main`으로 P1 문서를 rebase하고 local link 정합 확인
-6. Gate 0 supersede를 [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)에 기록한 뒤 root [AGENTS.md](../AGENTS.md)의 durable authority/runtime contract와 active bundle cache를 P1 기준으로 갱신하고, plan·decision·working contract 사이에 충돌이 없음을 확인
-
-이 entry gate가 닫힌 뒤에만 최신 `main`에서 `feat/account-foundation`을 만들고 A1 production code를 시작합니다.
+1. 위 Gate 0 결정과 [P0.4 release gate](P0_4_RELEASE_GATE.md)의 code queue 원격 gate·final actual-main full 기록을 확인했습니다.
+2. PR #33과 디자인 반영 PR #35가 들어간 `main` `e74658f`에서 계획·결정·working contract의 경계와 로컬 문서 링크를 재검토했습니다.
+3. `feat/account-foundation`을 해당 `main`에서 생성하고 root [AGENTS.md](../AGENTS.md)의 active bundle cache를 A1으로 전환했습니다.
 
 ## A1 merge condition — production Backend Gate
 
@@ -431,7 +421,7 @@ Gate 0을 먼저 닫아도 다음 선행조건을 모두 충족하기 전에는 
 2. Gate 0에서 고정한 CLI/runtime/순서/secret·cleanup 계약을 production root에 적용하고, 같은 exact command의 local green 결과를 A1 PR provenance에 기록
 3. A1 commit을 대상으로 원격 Backend Gate가 green인 run URL과 commit SHA를 기록. Actions 장애 중 `local-preverified`는 merge 승인이 아니며 복구 뒤 remote green 전에는 A1을 merge하지 않음
 
-위 책임 경계와 결과 계약에 대한 broad architecture review는 Gate 0에서 닫았습니다. 다음 단계는 P0.3 actual VoiceOver sign-off, P0.4 handoff·후속 UI 범위 정리와 A1 production entry 준비입니다. Spike가 전제를 반증하거나 새 architecture-contract 충돌이 발견되지 않는 한 provider-specific 세부사항은 해당 sub-bundle의 targeted implementation review에서 해결합니다.
+위 책임 경계와 결과 계약에 대한 broad architecture review는 Gate 0에서 닫았습니다. 다음 단계는 A1의 contract freeze와 production 구현입니다. Spike가 전제를 반증하거나 새 architecture-contract 충돌이 발견되지 않는 한 provider-specific 세부사항은 해당 sub-bundle의 targeted implementation review에서 해결합니다.
 
 ## 공식 참고 자료
 

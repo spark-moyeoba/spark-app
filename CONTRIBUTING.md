@@ -7,7 +7,7 @@ Spark는 프로젝트 및 팀 이름이고, Moyeoba는 iOS 앱의 제품명입�
 - 작업 흐름, review, 파일·폴더 구성, coding agent 규칙: [docs/WORKFLOW.md](docs/WORKFLOW.md)
 - 완료된 P0.1 통합 PR 범위와 작업 체크리스트: [docs/P0_1_IMPLEMENTATION_PLAN.md](docs/P0_1_IMPLEMENTATION_PLAN.md)
 - 완료된 P0.2 통합 PR 범위와 완료 기준: [docs/P0_2_IMPLEMENTATION_PLAN.md](docs/P0_2_IMPLEMENTATION_PLAN.md)
-- 완료된 P0.3 묶음 범위와 잔여 sign-off: [docs/P0_3_IMPLEMENTATION_PLAN.md](docs/P0_3_IMPLEMENTATION_PLAN.md), [docs/P0_3_RELEASE_GATE.md](docs/P0_3_RELEASE_GATE.md)
+- P0.3 묶음 범위와 자동 gate 기록: [docs/P0_3_IMPLEMENTATION_PLAN.md](docs/P0_3_IMPLEMENTATION_PLAN.md), [docs/P0_3_RELEASE_GATE.md](docs/P0_3_RELEASE_GATE.md)
 - P0.4 UI/UX Polish 범위와 완료 기준: [docs/P0_4_IMPLEMENTATION_PLAN.md](docs/P0_4_IMPLEMENTATION_PLAN.md)
 - 확정된 P1 Gate 0 결정과 A1–A3 실행 순서: [docs/P1_GATE_0_DRAFT.md](docs/P1_GATE_0_DRAFT.md), [docs/P1_IMPLEMENTATION_PLAN.md](docs/P1_IMPLEMENTATION_PLAN.md)
 - 제품·architecture·concurrency 결정과 보류 범위: [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md)

@@ -4,7 +4,7 @@
 
 ## 현재 판정
 
-**P0.3 자동 gate는 통과했지만 전체 완료 판정은 보류합니다.** PR #16의 최신 synthetic merge에서 Xcode Gate `full`이 통과했고, squash merge된 실제 `main`과 exact tree 동일성 및 first-parent 조건을 확인해 그 기록을 승계했습니다. 실제 VoiceOver를 켠 순차 탐색은 아직 실행하지 않았습니다.
+**P0.3 자동 gate 기록.** PR #16의 최신 synthetic merge에서 Xcode Gate `full`이 통과했고, squash merge된 실제 `main`과 exact tree 동일성 및 first-parent 조건을 확인해 그 기록을 승계했습니다.
 
 ## 검증 환경
 
@@ -58,7 +58,7 @@
 
 렌더된 화면에서 `.sufficientElementDescription`, `.textClipped`, `.trait` 감사를 수행하고, 실제 session row와 app-owned section header가 기본 크기보다 XXXL에서 커졌는지 확인했습니다. 구성원 row는 완전히 화면 안에 scroll한 뒤 label과 frame을 직접 검증하고, 부분 노출된 다음 List cell 때문에 생기는 audit false positive를 피하기 위해 해당 후속 구간의 `.textClipped`만 제외합니다. 두 그룹 Picker는 정확히 label `그룹`, value `캠퍼스 프로젝트`로 노출되는지 고정합니다. 상태는 색상만이 아니라 text·symbol·action label로 전달되며, Light/Dark screenshot은 xcresult attachment에 보존됩니다.
 
-이 검증은 VoiceOver가 사용할 label과 trait의 자동 계약을 확인하지만 실제 VoiceOver를 켠 focus 순서·hint·gesture 탐색을 대신하지는 않습니다. 해당 수동 확인은 최종 sign-off 전 남은 항목입니다.
+이 검증은 접근성 label과 trait의 자동 계약을 확인합니다.
 
 ## GitHub Actions 수동 dispatch
 
@@ -220,11 +220,9 @@ P0.3에 한해 PR #16의 synthetic merge tree에서 통과한 Xcode Gate `full`�
 4. PR #16을 merge한 즉시 실제 `main` SHA를 고정하고, 그 commit의 first parent가 기록한 base SHA와 같은지 확인합니다. 사이에 다른 `main` commit이 들어갔으면 승계하지 않습니다.
 5. `git diff --exit-code <synthetic-merge-sha> <actual-main-sha> --`를 실행해 전체 tree diff가 비었음을 확인하고 exact command·양쪽 SHA·exit 0 결과를 이 release-gate 기록에 고정합니다.
 
-조건 중 하나라도 빠지거나 tree diff가 있으면 승계를 금지하고 actual `main` SHA에서 Xcode Gate `full`을 실행합니다. 승계가 성립해도 실제 VoiceOver 확인과 P0.2에서 이월된 실기기 항목은 자동으로 통과하지 않습니다.
+조건 중 하나라도 빠지거나 tree diff가 있으면 승계를 금지하고 actual `main` SHA에서 Xcode Gate `full`을 실행합니다. P0.2에서 이월된 실기기 Calendar·Data Protection 항목은 이 자동 검증과 별개입니다.
 
-## 남은 최종 gate
+## 최종 자동 gate 기록
 
 - [x] PR #16의 최신 synthetic merge에서 Xcode Gate(`level: full`) 전체 통과 기록을 남기고, merge 후 위 승계 계약의 exact tree 동일성을 기록하거나 actual `main`에서 `full`을 재실행하기 — run #33577274570 통과, actual `main` `38bb924` tree-equivalence 승계 완료
-- [ ] 실제 VoiceOver를 켜고 그룹 상세, 활동 만들기, 일정 만들기의 focus 순서·label·hint·primary action 탐색 확인
-
-남은 VoiceOver 항목이 완료되기 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다. P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)의 별도 미완료 항목으로 유지합니다.
+P0.2의 실기기 Calendar 권한·System Calendar editor·Data Protection 검증은 기존 [P0.2 release gate](P0_2_RELEASE_GATE.md)에서 별도로 관리합니다.

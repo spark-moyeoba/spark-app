@@ -6,7 +6,7 @@
 - 공통 작업·파일 구성·agent 규칙: [WORKFLOW.md](WORKFLOW.md)
 - 제품·architecture·domain 결정: [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)
 - 완료된 P0.2 baseline: [P0_2_IMPLEMENTATION_PLAN.md](P0_2_IMPLEMENTATION_PLAN.md)
-- E 실행 결과와 남은 sign-off: [P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md)
+- E 자동 gate 실행 결과: [P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md)
 - 기여자가 먼저 읽을 요약: [../CONTRIBUTING.md](../CONTRIBUTING.md)
 
 이 계획은 구체적인 Swift 파일 수나 type 배치를 고정하지 않습니다. 명세에 나열된 type 목록을 파일 목록으로 해석하지 않으며, 필요한 abstraction은 실제 사용처가 생기는 묶음에서 도입합니다.
@@ -309,7 +309,7 @@ Acceptance/verification:
 - V2 golden fixture 최종 고정과 deterministic encode 재검증 (이 시점 이후 V2 변경은 실제 V3 migration 필요)
 - **GitHub Actions 수동 dispatch 1회 실행·기록**: 현재 CI는 `pull_request → main`과 `workflow_dispatch` 트리거만 있고 UI 테스트 스텝은 dispatch에서만 실행되므로, 최신 `main`에 대한 전체 gate(UI 테스트 포함)는 dispatch로 수행하고 결과를 gate 문서에 남김
 - 두 flow 각각의 happy path와 경계(활동: 직접 생성·참여·정원, 일정: policy별 추천·재개·확정)를 gate 사용자 흐름으로 검증
-- Dynamic Type, VoiceOver, color-independent 상태, light/dark 확인 (신규 화면 포함)
+- Dynamic Type, 자동 접근성 label·hint·trait, color-independent 상태, light/dark 확인 (신규 화면 포함)
 - 문서 정합: README 첫 문장 제품 정의를 PRODUCT_DIRECTION §1로 교체, roadmap에 P0.3 반영, DESIGN_DECISIONS §2에 P0.3 milestone과 supersede 기록 정리, CONTRIBUTING의 현재 milestone 참조 갱신, P1 후보 목록을 PRODUCT_DIRECTION §11 기준으로 재정리
 - 실행하지 않은 검증을 성공으로 기록하지 않고, 발견 결함은 책임 묶음의 작은 fix로 수정 후 관련 gate 재실행
 

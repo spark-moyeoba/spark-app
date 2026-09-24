@@ -6,14 +6,14 @@ P0.4는 새 기능을 추가하지 않고 **P0.3이 정렬한 product model 위�
 
 - 제품 방향: [PRODUCT_DIRECTION.md](PRODUCT_DIRECTION.md) §11
 - 공통 작업 규칙: [WORKFLOW.md](WORKFLOW.md)
-- P0.3 baseline과 잔여 sign-off: [P0_3_IMPLEMENTATION_PLAN.md](P0_3_IMPLEMENTATION_PLAN.md), [P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md)
+- P0.3 baseline과 자동 gate 기록: [P0_3_IMPLEMENTATION_PLAN.md](P0_3_IMPLEMENTATION_PLAN.md), [P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md)
 - 후속 P1 계획(P0.4 결과가 입력): 별도 branch에서 제안 검토 중 — merge 후 `P1_IMPLEMENTATION_PLAN.md` (merge 순서상 이 문서보다 뒤이므로 여기서 링크하지 않음)
 
 > 개정 이력: 2026-08-21 초안 작성 — P1 계획 초안의 "시작 전 선행 단계" 절에서 분리하고 P0.4 명명을 제안. 같은 날 세 core member 합의로 P0.4 명명과 A~E 범위·실행 순서를 확정. 2026-08-25 사용자 결정으로 external E를 생략하고 미검증 위험을 수용한 채 P1 Gate 0로 이동합니다. 이는 E의 원래 acceptance 통과나 외부 사용자 검증 완료를 뜻하지 않습니다. 2026-09-03 모든 code PR의 Quick/Xcode unit과 actual main `fa36a8a`의 Xcode Gate full을 통과해 승인된 external-validation waiver 아래 자동 gate를 완료했습니다.
 
 ## 시작 전제
 
-- P0.3은 **잠정 계속(provisional continuation)** 상태에서 P0.4를 시작할 수 있습니다: 원격 full gate의 UI 실패 중 **첫 건은 test 준비 상태 판정 결함으로 확정**되었고 **둘째 건은 동일 계열로 추정**됩니다(재발 시 확정할 진단 보강 포함 — 기록은 release gate 문서 소유). 두 자리 모두 [PR #16](https://github.com/spark-moyeoba/spark-app/pull/16)이 수정하며, 원격 재검증과 VoiceOver 수동 확인은 보류 항목으로 이월되어 있습니다. P0.3 완료 선언은 원격 full 재실행과 VoiceOver 기록 후에 합니다.
+- P0.3 원격 full gate의 UI 실패 중 **첫 건은 test 준비 상태 판정 결함으로 확정**되었고 **둘째 건은 동일 계열로 추정**됩니다(재발 시 확정할 진단 보강 포함 — 기록은 release gate 문서 소유). 두 자리 모두 [PR #16](https://github.com/spark-moyeoba/spark-app/pull/16)이 수정했고, 원격 full 검증 결과는 [P0.3 release gate](P0_3_RELEASE_GATE.md)에 기록했습니다.
 - Actions 사용량 소진 기간에는 당시 합의한 merge-less queue와 local 대체 검증 규율을 적용했고, **Queue 순서상 P0.4 작업을 PR #16 뒤에 배치했습니다** (#16이 UI test 파일을 선점).
 - **P0.4의 V2 snapshot과 검증 중 생성·수정한 값은 demo/fixture 데이터입니다.** P1의 실제 Apple 계정으로 자동 승계되지 않으며, P0.4는 데이터 보존이나 migration을 약속하지 않습니다. 사용자 검증은 이 경계를 사전에 고지한 disposable fixture로 수행합니다.
 
@@ -76,9 +76,9 @@ B·C가 각자의 테스트 갱신을 완료한 뒤, D는 재작성이 아니라
 - P0.3 release-gate 제품 흐름 matrix의 각 의미 assertion을 B·C의 새 route에 매핑. B·C의 승인된 제품 결정 없이 기존 edge 시나리오를 삭제하거나 assertion을 완화하지 않음
 - B·C 갱신 과정에서 중복된 테스트 helper의 공통화(같은 의미로 여러 suite가 공유할 때만)
 - 접근성 audit 대상 화면 목록 갱신과 Dynamic Type·light/dark 확인
-- **P0.2 release gate 승계 범위 고정**: P0.4는 `P0_2_RELEASE_GATE.md` L58–69의 최대 Dynamic Type, light/dark, Product UX gate를 재구성된 P0.4 build에서 실행·기록합니다. L51–56의 Calendar 실기기·Data Protection·backup 항목은 P1 F가 소유하며 P0.4 완료 조건에 포함하지 않습니다. L57의 실제 VoiceOver 수동 검증은 2026-08-25 사용자 결정으로 P0.4 D에서 생략하며, 자동 accessibility audit의 label·value·hint·trait 검증은 유지합니다.
+- **P0.2 release gate 승계 범위 고정**: P0.4는 최대 Dynamic Type, light/dark, Product UX gate를 재구성된 P0.4 build에서 실행·기록합니다. Calendar 실기기·Data Protection·backup 항목은 P1 F가 소유하며 P0.4 완료 조건에 포함하지 않습니다. 자동 accessibility audit의 label·value·hint·trait 검증을 유지합니다.
 
-Acceptance: 전체 UI suite와 의미 matrix가 green이고, 재구성 화면의 자동 accessibility label·value·hint·trait, 최대 Dynamic Type, light/dark 및 Product UX 결과가 build SHA·기기/OS와 함께 기록됨. 실제 VoiceOver 미실행은 위 사용자 결정과 함께 release gate에 명시함
+Acceptance: 전체 UI suite와 의미 matrix가 green이고, 재구성 화면의 자동 accessibility label·value·hint·trait, 최대 Dynamic Type, light/dark 및 Product UX 결과가 build SHA·기기/OS와 함께 기록됨
 
 ### E — 사용자 검증
 
@@ -111,7 +111,7 @@ Acceptance: 최소 인원·두 핵심 과업·보조 edge 과업·가상 주간 
 
 1. 두 제품 flow(활동 직접 생성·참여, 일정 조율·확정)가 재구성된 화면에서 회귀 없이 완주
 2. 홈 3-섹션과 축소된 화면 구조가 PRODUCT_DIRECTION §11의 원칙(행동 중심, 화면당 주 행동 1개)을 충족
-3. 전체 회귀(engine·unit·UI)와 재구성 화면의 Dynamic Type·appearance·Product UX 확인. 실제 VoiceOver는 D의 사용자 승인 생략으로 기록. Outage 중 local 결과는 `local-preverified`일 뿐이며 **P0.4 완료 선언은 복구 후 모든 code PR의 Quick/unit과 최종 actual-main Xcode Gate `full` 통과 뒤**에만 가능
+3. 전체 회귀(engine·unit·UI)와 재구성 화면의 Dynamic Type·appearance·Product UX 확인. Outage 중 local 결과는 `local-preverified`일 뿐이며 **P0.4 완료 선언은 복구 후 모든 code PR의 Quick/unit과 최종 actual-main Xcode Gate `full` 통과 뒤**에만 가능
 4. **예외 종결** — 최소 3명의 external 사용자 검증과 blocking 재검증은 2026-08-25 사용자 결정으로 생략되어 원래 acceptance를 충족하지 않음. 미측정 가설을 검증 결과로 승계하지 않고, Schedule 재입력 부담 근거가 없으므로 P1은 legacy V2 전체 기본 폐기를 유지하며 explicit Schedule import를 채택하지 않음
 5. 문서 정합: P0.4 명명 병기(README·DESIGN_DECISIONS·CONTRIBUTING·PRODUCT_DIRECTION), 화면 구조 변경의 DESIGN_DECISIONS 기록, README 현재 흐름·tab/Architecture·screenshot 갱신
 

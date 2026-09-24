@@ -2,7 +2,7 @@
 
 이 파일은 구현·review 중 항상 적용하는 project-wide runtime contract의 single source of truth입니다. Branch·PR·협업·검증 절차는 [WORKFLOW.md](docs/WORKFLOW.md), 제품·architecture 결정과 이력은 [DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md), 현재 묶음의 범위와 순서는 해당 implementation plan이 소유합니다.
 
-Contract cache verified through: P0.4 final automated gate (`fa36a8a`); P1 Gate 0 and design intent correction recorded 2026-09-24; active bundle: [design alignment](docs/DESIGN_ALIGNMENT_IMPLEMENTATION_PLAN.md). A1 production entry remains pending.
+Contract cache verified through: P0.4 final automated gate (`fa36a8a`); P1 Gate 0 and design intent correction recorded 2026-09-24; active bundle: [P1 A1 account foundation](docs/P1_A1_IMPLEMENTATION_PREP.md). A1 starts from `main` `e74658f` after entry-contract reconciliation.
 
 ## Context loading
 

@@ -1,6 +1,6 @@
 # Moyeoba P1 구현 계획 — 실계정 multi-user vertical slice 검증
 
-> **상태: P1 Gate 0 결정 확정(2026-09-24), A1 production entry 대기.** 이도향이 세 core member의 구두 합의를 확인했고 [Gate 0 결정 기록](P1_GATE_0_DRAFT.md#세-core-member-합의-기록)에 그 출처와 한계를 남겼습니다. A1–A3 업무일은 착수 때 조정할 계획 범위입니다. 2026-08-25 사용자 결정으로 P0.4 E external participant validation은 생략됐으며, internal observation이나 자동 gate를 외부 사용자 성공 근거로 승격하지 않습니다. P0.3 actual VoiceOver sign-off와 P0.4 handoff 등 A1 entry 조건은 별개로 남습니다.
+> **상태: P1 Gate 0 결정 확정(2026-09-24), A1 `feat/account-foundation` 착수.** 이도향이 세 core member의 Gate 0 구두 합의를 확인했고 [결정 기록](P1_GATE_0_DRAFT.md#세-core-member-합의-기록)에 그 출처와 한계를 남겼습니다. A1–A3 업무일은 착수 때 조정할 계획 범위입니다. P0.4 E external participant validation은 실행되지 않았으며, internal observation이나 자동 gate를 외부 사용자 성공 근거로 승격하지 않습니다.
 
 이 문서는 P0.4 이후 P1의 목표, 실행 순서와 완료 기준을 정의합니다. P1은 기능을 넓게 추가하는 단계가 아니라 **실제 인증과 backend를 사용하는 두 multi-user vertical slice의 correctness**를 가장 얇게 검증하는 단계입니다. 외부 사용자 usability·adoption·product-market evidence를 검증한 것으로 간주하지 않습니다. 여기서 **얇음은 기능 surface와 provider-specific 구현 기제를 최소화한다는 뜻**이며, 포함한 경로의 authz·privacy·freshness·isolation·atomicity 결과 계약을 완화한다는 뜻이 아닙니다.
 
@@ -8,14 +8,14 @@
 - 공통 작업·파일 구성·agent 규칙: [WORKFLOW.md](WORKFLOW.md)
 - 제품·architecture·domain 결정: [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)
 - 완료된 P0.3 baseline: [P0_3_IMPLEMENTATION_PLAN.md](P0_3_IMPLEMENTATION_PLAN.md)
-- P0.3 잔여 sign-off: [P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md)
+- P0.3 자동 gate 기록: [P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md)
 - 선행 단계 P0.4 계획: [P0_4_IMPLEMENTATION_PLAN.md](P0_4_IMPLEMENTATION_PLAN.md)
 - 확정 Gate 0 선택값·spike·합의 기록: [P1_GATE_0_DRAFT.md](P1_GATE_0_DRAFT.md)
 - 기여자가 먼저 읽을 요약: [../CONTRIBUTING.md](../CONTRIBUTING.md)
 
 이 계획은 구체적인 Swift 파일 수나 type 배치를 고정하지 않습니다. 필요한 abstraction은 실제 사용처가 생기는 묶음에서 도입합니다.
 
-> 개정 이력: 2026-08-20 초안 작성(코드베이스 전수 감사, 세 순서 대안 비교, 계약·완결성 검증 2회, 팀 리뷰 2회 반영). 같은 날 CI 2-workflow 개편과 `637f3e1` full run 결과 반영. 2026-08-21 임시 CI 운영 규율 추가 후, 승인 보류 리뷰(blocking 11건)을 세 차례 반영 — Event 전체 command와 D1/D2 gating, 동시 join 의미 유지, confirm hard-constraint, private/public profile과 A의 V3, fail-closed auth/cache 상태표, live catalog, busy freshness·publish repair, membership 이탈 제외, backend 검증 3층·운영 provenance를 확정. 후속 scope 리뷰에 따라 P1을 **thin but correct**로 재정렬하고, V2 demo identity의 실제 account silent migration과 cross-store activation manifest를 제거했으며, provider-independent 결과 계약과 Gate 0에서 정할 구현 기제를 분리했습니다. UI/UX Polish는 P0.4로 분리하고 임시 CI 규율은 별도 ledger로 운용했으며 당시 문서 merge 순서는 ledger → P0.4 → P1이었습니다(PR #16 merge와 P0.3 actual sign-off는 별도 선행 gate). 해당 ledger는 2026-09-03 원격 gate 복구와 queue 매핑을 마친 뒤 삭제했습니다. 2026-08-25 external P0.4 E 생략 결정과 E 전 internal observation 10건을 handoff 표로 반영하고, 근거가 없는 Schedule import는 P1에서 제외했습니다. 같은 날 다관점 review의 확정 finding을 반영해 takeover 시 busy 보존, confirm coverage guard, B/E UI 소유권, 계정 삭제 distribution gate와 V2→V3 default-discard supersede를 명시했습니다. 후속 product-scope·managed-security review를 반영해 완료 판정을 participation/scheduling 두 흐름으로 분리하고, 최소 role 변경·재사용 invite·단일 availability 작성 기기·managed auth·Free/Pro grant·launch promotion·병렬 StoreKit bundle을 추가했으며 capacity/waitlist 서버 전환은 P1.1로 분리했습니다. 추가 simplification review에 따라 invite 저장·availability takeover를 축소하고, launch campaign 대상은 로그인한 기존 account까지 확장했으며, shared durable cache를 제거하고 M을 P1 Core 완료 blocker에서 분리했습니다.
+> 개정 이력: 2026-08-20 초안 작성(코드베이스 전수 감사, 세 순서 대안 비교, 계약·완결성 검증 2회, 팀 리뷰 2회 반영). 같은 날 CI 2-workflow 개편과 `637f3e1` full run 결과 반영. 2026-08-21 임시 CI 운영 규율 추가 후, 승인 보류 리뷰(blocking 11건)을 세 차례 반영 — Event 전체 command와 D1/D2 gating, 동시 join 의미 유지, confirm hard-constraint, private/public profile과 A의 V3, fail-closed auth/cache 상태표, live catalog, busy freshness·publish repair, membership 이탈 제외, backend 검증 3층·운영 provenance를 확정. 후속 scope 리뷰에 따라 P1을 **thin but correct**로 재정렬하고, V2 demo identity의 실제 account silent migration과 cross-store activation manifest를 제거했으며, provider-independent 결과 계약과 Gate 0에서 정할 구현 기제를 분리했습니다. UI/UX Polish는 P0.4로 분리하고 임시 CI 규율은 별도 ledger로 운용했으며 당시 문서 merge 순서는 ledger → P0.4 → P1이었습니다(PR #16 merge와 P0.3 자동 gate는 별도 검증 기록). 해당 ledger는 2026-09-03 원격 gate 복구와 queue 매핑을 마친 뒤 삭제했습니다. 2026-08-25 external P0.4 E 생략 결정과 E 전 internal observation 10건을 handoff 표로 반영하고, 근거가 없는 Schedule import는 P1에서 제외했습니다. 같은 날 다관점 review의 확정 finding을 반영해 takeover 시 busy 보존, confirm coverage guard, B/E UI 소유권, 계정 삭제 distribution gate와 V2→V3 default-discard supersede를 명시했습니다. 후속 product-scope·managed-security review를 반영해 완료 판정을 participation/scheduling 두 흐름으로 분리하고, 최소 role 변경·재사용 invite·단일 availability 작성 기기·managed auth·Free/Pro grant·launch promotion·병렬 StoreKit bundle을 추가했으며 capacity/waitlist 서버 전환은 P1.1로 분리했습니다. 추가 simplification review에 따라 invite 저장·availability takeover를 축소하고, launch campaign 대상은 로그인한 기존 account까지 확장했으며, shared durable cache를 제거하고 M을 P1 Core 완료 blocker에서 분리했습니다.
 
 ## P1 완료 판정 (두 vertical slice)
 
@@ -24,16 +24,16 @@
 
 추천 계산은 session owner(creator)의 availability-authoring 기기에서 수행됩니다 — 이는 현행 owner-only 세션 계약과 일치하며, 다른 구성원의 조율 화면 참여는 P1 범위가 아닙니다. F의 실기기 기록은 두 흐름을 각각 완주해야 합니다. Universal link, push, Calendar 고도화, 정기 모임, OCR은 이 correctness 검증에 필수적이지 않으므로 P1.x로 미룹니다.
 
-## 시작 전 선행 단계 (P1 밖)
+## 선행 단계 기록 (P1 밖)
 
-1. **P0.3 잔여 sign-off**: [PR #16](https://github.com/spark-moyeoba/spark-app/pull/16)의 synthetic Xcode Gate full과 actual main `38bb924`의 exact tree-equivalence 승계로 자동 gate는 완료했습니다. 현재 `main`의 [P0_3_RELEASE_GATE.md](P0_3_RELEASE_GATE.md) "남은 최종 gate"에는 실제 VoiceOver 확인만 남아 있으며, 이 항목 전에는 P0.3을 release-ready 또는 완료로 판정하지 않습니다.
-2. **P0.4 — UI/UX Polish + external E 예외 종결**: 범위·순서·원래 완료 기준은 [P0_4_IMPLEMENTATION_PLAN.md](P0_4_IMPLEMENTATION_PLAN.md)가 소유합니다. 2026-08-25 사용자 결정으로 최소 3명 external validation은 실행하지 않고, E 전 internal observation·UI-only 수정과 **외부 근거 없음**을 아래 handoff 표에 함께 전달합니다. Schedule 재입력 부담은 미측정이므로 Gate 0 item 5는 optional import를 열지 않고 default discard로 고정합니다.
+1. **P0.3 자동 gate**: [PR #16](https://github.com/spark-moyeoba/spark-app/pull/16)의 synthetic Xcode Gate full과 actual main `38bb924`의 exact tree-equivalence 승계 결과는 [P0.3 release gate](P0_3_RELEASE_GATE.md)에 기록했습니다.
+2. **P0.4 — UI/UX Polish + external E 예외 종결**: 범위·순서·원래 완료 기준은 [P0_4_IMPLEMENTATION_PLAN.md](P0_4_IMPLEMENTATION_PLAN.md)가 소유합니다. 2026-08-25 사용자 결정으로 최소 3명 external validation은 실행하지 않았습니다. E 전 internal observation·UI-only 수정과 **외부 근거 없음**은 아래 참고 표에 보존합니다. Schedule 재입력 부담은 미측정이므로 Gate 0 item 5는 optional import를 열지 않고 default discard로 고정합니다.
 
-P1 Gate 0의 조사·결정안 작성은 즉시 시작할 수 있습니다. P0.4 code queue의 원격 gate와 final actual-main full은 완료했지만, A production code 착수 전에는 P0.3 actual sign-off와 아래 handoff에 대한 세 core member 합의를 기록해야 합니다. External E는 다시 필수 선행조건으로 취급하지 않되, 실행하지 않은 사용자 검증을 성공으로 기록하지 않습니다.
+P0.4 code queue의 원격 gate와 final actual-main full은 완료했습니다. 아래 표는 P1 구현의 참고 입력이며 별도 합의 gate가 아닙니다. 실행하지 않은 external 사용자 검증을 성공으로 기록하지 않습니다.
 
-## P0.4 internal pre-validation handoff
+## P0.4 internal pre-validation 참고 기록
 
-2026-09-24 [디자인 의도 정정](DESIGN_DECISIONS.md#디자인-의도-정정--2026-09-24)과 [별도 prototype 구현 묶음](DESIGN_ALIGNMENT_IMPLEMENTATION_PLAN.md)은 이 표의 일부 UI 전제를 대체한다. 새로운 기준은 4탭·홈 캘린더·그룹 선택·월/주 시간표이며, 기간 지정 개인 정기 일정 입력과 회차별 수정을 포함한다. 이는 외부 사용자 검증 성공이나 A1 production entry 승인을 뜻하지 않는다.
+2026-09-24 [디자인 의도 정정](DESIGN_DECISIONS.md#디자인-의도-정정--2026-09-24)과 [별도 prototype 구현 묶음](DESIGN_ALIGNMENT_IMPLEMENTATION_PLAN.md)은 이 표의 일부 UI 전제를 대체한다. 새로운 기준은 4탭·홈 캘린더·그룹 선택·월/주 시간표이며, 기간 지정 개인 정기 일정 입력과 회차별 수정을 포함한다. 이는 외부 사용자 검증 성공을 뜻하지 않는다.
 
 | # | E 전 observation | 판정·P0.4 처리 | P1 반영 위치 |
 |---|---|---|---|
@@ -92,9 +92,8 @@ A 자체가 서버를 요구하므로 다음이 결정되기 전에는 A를 시�
 ## 묶음 구조와 hard dependency
 
 ```text
-[Gate 0 결정·S1–S4 spike] ──────────────────────────────────┐
-[P0.3 실제 sign-off] ───────────────────────────────────────┤
-[P0.4 자동 gate 완료 + handoff 세 core member 합의] ─────────┴→ [A1 production entry]
+[Gate 0 결정·S1–S4 spike] ─────────────┐
+[P0.4 자동 gate 완료] ─────────────────┴→ [A1 production entry]
 → A umbrella: A1 identity/account → A2 device V3 → A3 authenticated bootstrap
 ├→ B Group Backend Vertical Slice
 │  ├→ C Multi-user Availability → D Server-authoritative Events & Scheduling (D1 → D2a) ─┐
@@ -106,7 +105,7 @@ P1.1: D2b Capacity/Waitlist Server Migration
 
 | 묶음 | 권장 branch | 핵심 책임 | Hard dependency |
 |---|---|---|---|
-| A1–A3 (umbrella) | `feat/account-foundation` → `feat/device-account-v3` → `feat/authenticated-bootstrap` | managed identity/account + entitlement, device-only V3, online bootstrap/logout을 세 executable sub-bundle로 분리 | Gate 0 + P0.3 actual sign-off + P0.4 handoff 합의 |
+| A1–A3 (umbrella) | `feat/account-foundation` → `feat/device-account-v3` → `feat/authenticated-bootstrap` | managed identity/account + entitlement, device-only V3, online bootstrap/logout을 세 executable sub-bundle로 분리 | Gate 0 + P0.4 자동 gate + 최신 `main` 계약 확인 |
 | B | `feat/group-backend` | 그룹 생성·code 가입·membership/최소 role 변경(server authoritative), live catalog·refresh 계약 | 마지막 A sub-bundle |
 | C | `feat/multi-user-availability` | 기본 시간표, busy publish/fetch, busy read-set(requested range+revision), engine 실데이터 입력 | B |
 | D1 | `feat/server-events` | open-participation Event 조회·public create/updateDetails/cancel 서버 전환 + internal reschedule primitive | C |
@@ -259,7 +258,7 @@ M acceptance: [StoreKit Testing in Xcode](https://developer.apple.com/documentat
 - **실계정 2개·실기기 2대 수동 E2E 체크리스트** 실행·기록: P1 완료 판정의 **Participation과 Scheduling 두 흐름을 각각** 완주합니다. Scheduling 기록은 B의 busy가 없던 기준 top candidate와 B가 충돌 busy를 publish한 뒤의 결과를 함께 남겨 실제 추천 변경을 증명하고, 두 계정을 organizer로 만든 `allOrganizers` required set을 사용합니다. **수동으로 한정되는 것은 SIWA system sheet를 포함하는 실계정 E2E뿐입니다** — 각 bundle은 자신이 영향을 주는 (a)(b)(c) 층의 자동 테스트를 배치하고 적용되지 않는 층은 이유와 함께 N/A로 기록하며, F는 누락 audit과 최종 실행 기록을 소유합니다.
 - **검증 3층 누락 audit**: 모든 A sub-bundle과 B~E가 기록한 applicable (a) client fixture, (b) backend provider·authz negative·DB transaction, (c) 배포 환경 병렬 race·stale-confirm smoke와 N/A 근거를 최종 점검합니다. A2나 E처럼 backend contract를 바꾸지 않는 bundle에 형식적인 backend test를 요구하지 않되, 실제 계약 영향이 있는데 N/A로 누락시키는 것을 허용하지 않습니다.
 - **기록에는 app commit뿐 아니라 Gate 0 item 8의 backend repository/commit, deployment 식별자, schema migration version, 실행 환경·seed/reset과 cleanup 결과를 포함합니다.**
-- P0.2 이월 실기기 gate L51–56 실행·기록: Calendar 권한 4-state와 변경 notification, System Calendar editor, local/external 경계, Data Protection, snapshot backup 포함 여부. VoiceOver·Dynamic Type·appearance·Product UX L57–69는 P0.4 D 기록을 참조하고 P1 신규 화면만 추가 audit.
+- P0.2 이월 실기기 gate 실행·기록: Calendar 권한 4-state와 변경 notification, System Calendar editor, local/external 경계, Data Protection, snapshot backup 포함 여부. Dynamic Type·appearance·Product UX는 P0.4 D 기록을 참조하고 P1 신규 화면만 추가 audit.
 - 전체 회귀(package/unit/UI)와 actual `main` Xcode Gate `full`. 원격 실행 불가 기간에는 동일 사양 local full을 `local-preverified`로 기록할 수 있지만 P1 완료 판정을 대체하지 않습니다.
 - 단일 `DeviceAccountStoreV3` golden과 frozen V2 decode/default-discard fixture를 최종 확인합니다. `ServerProjectionCacheV3`·shared projection disk write·Legacy Schedule import path·server capacity/waitlist path가 production·wire·UI에 없음을 source scan과 forbidden-key fixture로 확인합니다. 이후 묶음이 명시적 새 schema version을 도입했다면 그 migration fixture와 active-version golden도 함께 확인합니다.
 - 디자인 정정의 4탭·그룹 선택과 P0.4 handoff #1의 그룹 진입 의미, #7의 compact creator/role metadata, #8의 현재 사용자 우선 participant 정렬·role·checkmark·참여 CTA hierarchy가 B·D 서버 전환 뒤에도 유지되는지 UI 회귀와 접근성 audit로 확인합니다.

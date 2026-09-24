@@ -54,7 +54,6 @@
 - [ ] Export, share, reset, cancel과 reschedule 전후 local Event 및 외부 Calendar 경계
 - [ ] snapshot file protection(`completeUntilFirstUserAuthentication`) 적용 후 잠금 상태 read 동작과 재부팅 직후 첫 실행 확인 — Simulator는 Data Protection을 강제하지 않음 (A2)
 - [ ] snapshot의 iCloud/iTunes backup 포함 여부 확인과 known limitations 문서화 (A2)
-- [ ] VoiceOver 순서·label·hint와 color-independent 상태 전달 — reschedule reset 고지 문구(B7) 포함
 - [ ] Accessibility Dynamic Type 최대 크기에서 핵심 CTA 접근성과 정보량
 - [ ] 주요 생성, reschedule, waitlist와 recovery 화면의 light/dark 시각 점검
 

@@ -1,6 +1,6 @@
 # Moyeoba P1 A1 구현 준비 계약
 
-> **상태: implementation preparation only.** [P1 Gate 0 결정](P1_GATE_0_DRAFT.md)은 2026-09-24 확정됐지만 A1 production entry는 별개로 대기 중입니다. 이 문서는 A1 계약을 DTO, 상태, migration, test와 task 단위로 내리며 production branch, migration 또는 app wiring을 선행하지 않습니다. 상위 문서와 충돌하면 상위 계약을 먼저 고치고 이 문서를 함께 갱신합니다.
+> **상태: A1 `feat/account-foundation` 작업 기준.** [P1 Gate 0 결정](P1_GATE_0_DRAFT.md)과 P0.4 자동 gate를 확인하고 `main` `e74658f`에서 branch를 생성했습니다. 이 문서는 A1 계약을 DTO, 상태, migration, test와 task 단위로 내립니다. 상위 문서와 충돌하면 상위 계약을 먼저 고치고 이 문서를 함께 갱신합니다.
 
 ## 1. 범위와 안전한 종료 상태
 
@@ -386,11 +386,11 @@ A1 PR이 `.github/workflows/backend-gate.yml`의 `backend-contract` job을 첫 p
 
 ## 7. Branch와 task 분해
 
-Entry gate가 닫히기 전에는 production branch를 만들지 않습니다. 닫힌 뒤 최신 `main`에서 `feat/account-foundation` 하나를 만들며 stacked PR이나 선행 backend-only merge는 사용하지 않습니다.
+최신 `main`에서 생성한 `feat/account-foundation` 하나에서 A1을 구현하며 stacked PR이나 선행 backend-only merge는 사용하지 않습니다.
 
 | Task | 결과 | Dependency / review |
 |---|---|---|
-| A1-0 entry 확인 | Gate/entry checklist, 최신-main rebase, link/authority 정합, exact campaign `activeFrom` | 모든 조건이 닫혀야 branch 생성 |
+| A1-0 entry 확인 | Gate 0·P0.4 자동 gate, 최신-main·link/authority 정합, exact campaign `activeFrom` 확인 | `e74658f`에서 branch 생성 시 확인 |
 | A1-1 contract freeze | 위 V1 JSON golden, DTO/error/privacy fixture와 RPC semantic test case | Backend/iOS 공통 출발점, 이도향 결정·정보라 consumer review |
 | A1-2 backend foundation | root `supabase/`, ordered migration, pgTAP/JWT harness, campaign config | A1-1 뒤; 김나현 primary·이도향 backup |
 | A1-3 Backend Gate | canonical runner와 `backend-contract` workflow | A1-2와 함께 도입, remote/local provenance |
@@ -408,16 +408,8 @@ Targeted review는 최소 세 번 수행합니다.
 2. DTO strict mapper/error/privacy fixture 도입 직후
 3. Auth state async generation/logout/current-session scope integration 직후
 
-## 8. Production 시작 전 남은 blocker
+## 8. Production 시작 상태
 
-2026-09-03 local 재검토 이후 2026-09-24에 S1 실기기 proof, S3/S4 backup 환경 재현, 유동적인 A1–A3 계획 범위·review/handoff 기준과 설계 supersede를 Gate 0 기록에 추가했습니다. Gate 0 결정은 확정했지만 production branch는 생성하지 않았습니다.
-
-이 문서 작성으로 다음 blocker가 닫히지는 않습니다.
-
-- P0.3 actual sign-off와 P0.4 internal handoff에 대한 세 core member 합의
-- Gate 0 문서 묶음이 반영된 최신 `main` 기준 재검토·link 정합 확인
-- 회의에서 범위를 정할 P0.4 기존 제품 UI 소규모 후속 수정(사용자 결정: Gate 0 뒤 다음 단계 전)
-
-이 A1 entry 조건이 모두 닫히기 전에는 root `supabase/`, production dependency/wiring, `feat/account-foundation` branch를 만들지 않습니다.
+2026-09-24에 S1 실기기 proof, S3/S4 backup 환경 재현, A1–A3 계획 범위·review/handoff 기준과 설계 supersede를 Gate 0 기록에 추가했습니다. P0.4 자동 gate와 PR #33·#35 반영 뒤 `main` `e74658f`의 계약·링크를 확인하고 `feat/account-foundation`을 생성했습니다. A1-1 contract freeze부터 production 구현을 진행할 수 있습니다.
 
 Production Backend Gate runner path/exact command와 원격 green provenance는 Gate 0 blocker가 아니라 위 Backend Gate 절의 **A1 merge blocker**입니다. Gate 0 proof의 S3/S4 runner를 production root로 복사했다고 가정하지 말고, A1 migration과 test surface가 확정된 뒤 필요한 부분만 이식·review합니다.

@@ -72,7 +72,7 @@ xcodebuild -project Moyeoba.xcodeproj -scheme Moyeoba -testPlan Moyeoba \
   -destination-timeout 120 -only-testing:MoyeobaUITests test
 ```
 
-Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행합니다. 전체 UI quality gate는 수동 workflow 실행 시 추가로 수행합니다. 실행하지 않은 검증은 성공으로 기록하지 않습니다. 현재 P0.3 E의 실행 결과와 남은 sign-off는 [P0.3 release gate](docs/P0_3_RELEASE_GATE.md)에 기록합니다.
+Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행합니다. 전체 UI quality gate는 수동 workflow 실행 시 추가로 수행합니다. 실행하지 않은 검증은 성공으로 기록하지 않습니다. P0.3 E의 자동 검증 결과는 [P0.3 release gate](docs/P0_3_RELEASE_GATE.md)에 기록합니다.
 
 ## Roadmap
 
@@ -83,7 +83,7 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 - **P1 Core:** native Sign in with Apple·Supabase 계정, 그룹 생성·가입, 사용자별 시간표/busy와 server-authoritative 활동·일정 조율의 두 실계정 흐름 검증. Calendar 고도화, 반복 모임, 알림·OCR은 P1.x 후보
 - **P2:** 낯선 사용자 공강 matching, 고급 추천·개인화와 운영 분석
 
-현재 P1 결정과 A1 착수 조건은 [Gate 0 결정 기록](docs/P1_GATE_0_DRAFT.md)과 [P1 구현 계획](docs/P1_IMPLEMENTATION_PLAN.md)을 참고합니다. P0.3의 실제 VoiceOver 확인은 별도 선행조건으로 남아 있습니다.
+현재 P1 결정과 A1 작업 범위는 [Gate 0 결정 기록](docs/P1_GATE_0_DRAFT.md), [P1 구현 계획](docs/P1_IMPLEMENTATION_PLAN.md), [A1 구현 준비 계약](docs/P1_A1_IMPLEMENTATION_PREP.md)을 참고합니다.
 
 ## Known limitations
 
