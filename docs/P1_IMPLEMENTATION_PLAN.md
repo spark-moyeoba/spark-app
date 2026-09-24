@@ -33,9 +33,11 @@ P1 Gate 0의 조사·결정안 작성은 즉시 시작할 수 있습니다. P0.4
 
 ## P0.4 internal pre-validation handoff
 
+2026-09-24 [디자인 의도 정정](DESIGN_DECISIONS.md#디자인-의도-정정--2026-09-24)과 [별도 prototype 구현 묶음](DESIGN_ALIGNMENT_IMPLEMENTATION_PLAN.md)은 이 표의 일부 UI 전제를 대체한다. 새로운 기준은 4탭·홈 캘린더·그룹 선택·월/주 시간표이며, 기간 지정 개인 정기 일정 입력과 회차별 수정을 포함한다. 이는 외부 사용자 검증 성공이나 A1 production entry 승인을 뜻하지 않는다.
+
 | # | E 전 observation | 판정·P0.4 처리 | P1 반영 위치 |
 |---|---|---|---|
-| 1 | 홈 `내 그룹` 진입을 버튼으로 인지하기 어려움 | 실제 discoverability 문제로 판정해 group label·chevron·전체 tappable row와 접근성 assertion으로 수정 | A의 인증 bootstrap·B의 live catalog 이후에도 같은 진입 단서를 유지하고 F 회귀에서 확인 |
+| 1 | 홈 `내 그룹` 진입을 버튼으로 인지하기 어려움 | 당시 group label·chevron·전체 tappable row로 수정. 이후 디자인 정정에서 독립 그룹 탭·상단 그룹 선택으로 대체 | A의 인증 bootstrap·B의 live catalog 이후 그룹 선택·선택 그룹 context를 F 회귀에서 확인 |
 | 2 | 장소를 지도·길찾기와 연결 | 구조화 location과 외부 연동이 필요한 새 기능 | **P1.x** location/map vertical slice 후보. P1 core Event wire에 사용하지 않는 미래 필드를 선적재하지 않음 |
 | 3 | Galaxy 사용자의 공유 flow 참여가 어려움 | backend/auth가 전제되는 companion client 요구 | P1 core API 결과 계약을 iOS UI에 불필요하게 결합하지 않되 **Web/Android client 자체는 P1.x** |
 | 4 | 활동 시작 전 알림 설정 필요 | permission·scheduling·backend event hook이 필요한 기능 | **P1.x** push/local reminder와 `NotificationService` 후보 유지 |
@@ -44,9 +46,9 @@ P1 Gate 0의 조사·결정안 작성은 즉시 시작할 수 있습니다. P0.4
 | 7 | 별도 주최자 영역의 가치가 낮음 | 주최자 identity는 유지하되 활동 정보 안의 compact metadata로 수정 | D1·D2a 서버 전환 뒤에도 creator/role 의미와 compact hierarchy를 유지하고 F에서 회귀 확인 |
 | 8 | 참가자 명단보다 참여 CTA가 과도하게 강조됨 | 상태별 CTA 우선은 유지하고 중복 문구 제거, 현재 사용자 우선 정렬·role·checkmark를 추가 | D2a participation 전환 뒤에도 현재 사용자·`운영진/구성원`·참여 의미를 유지. 미참여는 record 부재이므로 빨강/초록 불참 status를 추가하지 않음 |
 | 9 | 그룹 만들기·참여하기 CTA가 없음 | P0.4에는 실제 command가 없어 의도적으로 제외 | **P1 core B**에서 group create/join command와 최소 group-create CTA, **E**에서 invite-code 입력·공유 UX로 완결 |
-| 10 | 시간표가 반복 입력과 전체 파악에 불리함 | 재입력 시간·오입력·도움 필요 여부를 external E에서 측정하지 않아 미검증 | C는 기존 Schedule CRUD의 account 격리·busy sync만 소유. 다중 요일·반복 입력 UX·OCR은 **P1.x**이며 legacy V2 import 근거로 사용하지 않음 |
+| 10 | 시간표가 반복 입력과 전체 파악에 불리함 | External E의 조작성 측정은 미실행. 이후 사용자가 월/주 보기·기간/요일 지정 반복 등록·회차별 수정을 요청해 별도 prototype 묶음에서 반영 | C는 Schedule CRUD와 batch 등록의 account 격리·busy sync를 소유. 무기한/전체 회차 수정·OCR은 별도 후속이며 legacy V2 import 근거로 사용하지 않음 |
 
-이 표의 1·7·8은 이미 반영한 UI의 회귀 조건이고 9는 P1 core 범위입니다. 나머지는 기록된 요구이지만 external 반복성·우선순위를 검증하지 않았으므로 P1 core 완료 판정을 넓히지 않습니다.
+이 표의 1·7·8은 이미 반영한 UI의 회귀 조건이고 9는 P1 core 범위입니다. 1·10의 화면·개인 시간표 입력 범위는 위 디자인 정정이 대체하며, 나머지 미검증 요구는 P1 core 완료 판정을 넓히지 않습니다.
 
 ## 계획 전제와 원칙
 
@@ -150,7 +152,7 @@ Acceptance: Gate 0에서 확정한 각 A sub-bundle이 자기 production 사용 
 
 포함:
 
-- 서버 authoritative 그룹 생성(서버 발급 groupID), 초대 code 발급, code 입력 **가입**, membership·role 조회. Gate 0-4의 mutation·in-memory projection 계약(idempotency·revision·응답 역전·mapping failure, wire `actingUserID` 금지) 적용. B는 기존 `내 그룹` 진입점 안에 그룹 이름을 입력해 `createGroup`을 호출하는 최소 create CTA/form까지 소유하고, invite code 입력·공유 UI는 E가 소유합니다.
+- 서버 authoritative 그룹 생성(서버 발급 groupID), 초대 code 발급, code 입력 **가입**, membership·role 조회. Gate 0-4의 mutation·in-memory projection 계약(idempotency·revision·응답 역전·mapping failure, wire `actingUserID` 금지) 적용. B는 독립 그룹 탭 안에 그룹 이름을 입력해 `createGroup`을 호출하는 최소 create CTA/form까지 소유하고, invite code 입력·공유 UI는 E가 소유합니다.
 - **Create/join·role 권한 계약**: `createGroup`은 authenticated actor에게 허용하고 group과 actor의 organizer membership을 한 transaction에서 생성합니다. `joinByCode`는 authenticated nonmember가 valid code로 호출할 수 있으며 member membership을 원자 upsert합니다. 동일 actor의 재가입·응답 유실 재시도는 기존 membership을 반환합니다. 이 두 command를 제외한 group-scoped read/write는 authenticated actor의 membership을 요구하고, invite 발급·regenerate·revoke와 role 변경은 organizer-only입니다. Join wire에서 role을 받지 않고 신규 가입자는 항상 member입니다. B는 group detail에 최소 role action을 두고 `setMemberRole(member ↔ organizer)`를 지원합니다. Target은 current member여야 하며 마지막 organizer를 member로 내리는 전이는 무변경 `lastOrganizerRequired`로 거부합니다. 동시 organizer 강등은 transaction/CAS로 group에 organizer가 1명 이상인 invariant를 보존합니다.
 - **Invite code lifecycle**: group마다 **7일 TTL의 active reusable code는 최대 1개**입니다. 같은 active code는 여러 가입자가 expiry까지 사용할 수 있고 share는 기존 code를 재사용합니다. Organizer가 명시적으로 regenerate/revoke할 때만 이전 code를 즉시 무효화합니다. TTL 이후 `expired`, 명시적 폐기·교체 후 `revoked`, 형식·값 오류는 `invalid`, 제한 초과는 `rateLimited(retryAfter)` typed error를 반환합니다. 입력은 ASCII uppercase로 canonicalize하고 공백·hyphen을 제거합니다. 서버는 CSPRNG로 최소 64-bit entropy를 가진 code를 생성해 unique constraint가 있는 managed DB column에 저장하고 provider의 기본 encryption-at-rest를 사용합니다. 별도 HMAC lookup·application-level KMS encryption·decrypt-failure lifecycle은 만들지 않습니다. Organizer-only active-invite read가 원문을 반환할 수 있지만 source·log·analytics에는 남기지 않습니다. Regenerate commit 뒤 response loss는 active-invite read로 현재 code를 복구합니다. Authenticated account 기준 10분 동안 invalid 시도 5회 뒤 간단히 rate-limit하고, IP/device signal은 실제 abuse 근거가 생길 때 추가합니다. 동일 code 동시 join과 already-member replay를 DB constraint/transaction test로 고정합니다. E의 code 입력 UX는 이 normalization과 typed error를 소비하되 backend taxonomy를 그대로 화면 copy로 노출하지 않습니다.
 - **Live catalog**: A3가 `AppEnvironment`와 repository가 함께 읽는 single committed in-memory runtime source와 관찰 가능한 revision을 이미 소유합니다. B는 (a) detail 화면이 캡처한 `Group` 값이 아니라 `groupID`로 그 source의 최신 값을 재해석하게 하고, (b) server refresh 시점 계약을 bootstrap, foreground 진입, 화면 재진입, group command 성공 직후, 명시적 retry로 완결합니다. Push가 없는 P1에서 두 기기가 수렴하는 시점은 이 refresh 계약이 정의합니다.
@@ -170,6 +172,7 @@ Acceptance: 계정 A가 B의 create CTA로 그룹을 만들고, 계정 B의 가�
 포함:
 
 - 내 기본 시간표(기존 Schedule CRUD)에서 파생한 **busy interval publish**와 그룹 구성원의 busy fetch. `invalidScheduleOwner` invariant는 유지합니다(개인 일정 원문은 본인만, 공유는 busy interval만 — P0.2 privacy 계약 유지). P1 Schedule mutation은 online에서만 허용하며 본인 busy record의 sync round-trip은 ingest 필터로 처리합니다.
+- 디자인 정정의 기간 지정 반복 등록은 기존 날짜별 Schedule을 생성하는 **단일 batch command**다. C 전환 뒤에도 회차 전체의 atomic commit·한 번의 전체 busy publish·실패 무변경을 유지하며 각 회차를 개별 수정한다. Recurrence wire나 rolling horizon을 도입하지 않는다.
 - **단일 authoring device record**: 서버는 account별 `authoringInstallationID + busy revision`만 관리합니다. Installation identity는 앱이 생성해 protected device storage에 둔 opaque UUID이며 hardware identifier를 사용하지 않습니다. 최초 online Schedule 시작 시 현재 installation을 기록합니다. 다른 authenticated 기기는 group/Event 일반 read/write를 계속 사용하되 Schedule edit·busy publish·추천은 `이 기기에서 시간표 사용` 안내로 막습니다. 별도 lease generation, offline edit conflict state machine과 discard/merge 선택지는 만들지 않습니다.
 - **Remote busy의 저장 경계와 completeness**: 타 구성원 busy는 availability read의 transient 응답으로만 소비하며 `DeviceAccountStoreV3`에 저장하지 않습니다. Fresh 응답을 기존 adapter가 요구하는 in-memory `participantBusyIntervals` shape로 매핑합니다. 게시된 account busy record는 finite horizon이 아니라 **그 account가 publish한 전체 authoritative busy interval set**입니다. Record가 한 번 존재하면 requested range 안에 interval이 없는 부분은 explicit free이며, record 부재만 `availabilityIncomplete`인 never-published 상태입니다. P1 wire/schema에는 `recordCoverage`를 두지 않고 rolling horizon·날짜 경과 refresh 규칙도 만들지 않습니다.
 - **Online publish·복구 결과**: current authoring installation의 각 Schedule commit은 **빈 Schedule을 포함한 현재 Schedule 전체**의 busy projection을 full replace로 publish합니다. Local durable write 뒤 authoritative self-read의 installation ID·revision·fingerprint가 새 projection과 일치하기 전까지 edit 결과는 `sync pending`이며, shared scheduling에 반영 완료된 것으로 표시하거나 추천·confirm에 사용하지 않습니다. Response loss가 나면 같은 self-read로 이미 commit됐는지 확인하고, 불일치하면 online에서 full replace를 재시도합니다. 별도 durable journal·offline mutation queue는 만들지 않습니다. Server publish transaction은 current `authoringInstallationID` 일치를 검사하므로 takeover 전 기기의 늦은 request가 current projection을 덮지 못합니다.
@@ -259,7 +262,7 @@ M acceptance: [StoreKit Testing in Xcode](https://developer.apple.com/documentat
 - P0.2 이월 실기기 gate L51–56 실행·기록: Calendar 권한 4-state와 변경 notification, System Calendar editor, local/external 경계, Data Protection, snapshot backup 포함 여부. VoiceOver·Dynamic Type·appearance·Product UX L57–69는 P0.4 D 기록을 참조하고 P1 신규 화면만 추가 audit.
 - 전체 회귀(package/unit/UI)와 actual `main` Xcode Gate `full`. 원격 실행 불가 기간에는 동일 사양 local full을 `local-preverified`로 기록할 수 있지만 P1 완료 판정을 대체하지 않습니다.
 - 단일 `DeviceAccountStoreV3` golden과 frozen V2 decode/default-discard fixture를 최종 확인합니다. `ServerProjectionCacheV3`·shared projection disk write·Legacy Schedule import path·server capacity/waitlist path가 production·wire·UI에 없음을 source scan과 forbidden-key fixture로 확인합니다. 이후 묶음이 명시적 새 schema version을 도입했다면 그 migration fixture와 active-version golden도 함께 확인합니다.
-- P0.4 handoff #1의 `내 그룹` tappable row/진입 단서, #7의 compact creator/role metadata, #8의 현재 사용자 우선 participant 정렬·role·checkmark·참여 CTA hierarchy가 B·D 서버 전환 뒤에도 유지되는지 UI 회귀와 접근성 audit로 확인합니다.
+- 디자인 정정의 4탭·그룹 선택과 P0.4 handoff #1의 그룹 진입 의미, #7의 compact creator/role metadata, #8의 현재 사용자 우선 participant 정렬·role·checkmark·참여 CTA hierarchy가 B·D 서버 전환 뒤에도 유지되는지 UI 회귀와 접근성 audit로 확인합니다.
 - 문서 정합: README(제품 상태·known limitations와 **외부 product validation 미실행**), DESIGN_DECISIONS supersede 기록 정리, CONTRIBUTING milestone 참조, P1.x 후보 목록.
 
 ## P1 명시적 제외 (P1.x 이후 또는 별도 배포 prerequisite)
@@ -275,7 +278,7 @@ M acceptance: [StoreKit Testing in Xcode](https://developer.apple.com/documentat
 - **Managed Apple Calendar export** — durable linkage가 필요하므로 heuristic으로 우회하지 않고 P1.x에서 정공 처리. P1 동안 현행 one-way export 유지.
 - **MeetingSeries/반복 모임** — C·D의 실사용 조율 데이터로 승격 여부 재판단.
 - **시간표 image/OCR import** — 수동 입력+sync로 검증 충분.
-- **Availability drag/range·다중 cell 편집, 다중 요일·반복 시간표 입력 UX** — internal observation은 기록하되 external 우선순위 근거가 없으므로 기존 Schedule CRUD와 일정별 3-state override를 P1 core에서 유지.
+- **조율 세션 availability drag/range·다중 cell 편집** — 일정별 3-state override를 유지한다. 개인 시간표의 기간·요일 지정 반복 등록과 grid 드래그 입력은 2026-09-24 별도 구현 범위로 반영하며 이 제외 항목과 구분한다. 무기한 반복·전체 회차 수정은 후속 결정 대상이다.
 - 동일 account의 다중 기기 Schedule authoring·Schedule transfer/merge — P1은 임시로 account당 availability-authoring device 1대만 지원하며 일반 authenticated multi-device session을 금지하는 정책으로 확대하지 않습니다.
 - **Shared projection durable cache와 offline shared-state read, offline Schedule mutation/conflict recovery** — P1은 network-required product이며 `DeviceAccountStoreV3`의 Schedule 원문만 durable합니다. 실제 offline 요구가 확인되면 P1.x에서 schema·recovery를 함께 설계합니다.
 - 실시간 sync/WebSocket, 서버측 추천 순위 계산, busy revision/read-set의 durable 보존, Apple Calendar busy의 durable cache, general offline mutation queue, 다른 구성원의 조율 화면 참여(availability 제출 UI·투표).

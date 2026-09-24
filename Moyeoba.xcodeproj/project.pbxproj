@@ -49,6 +49,7 @@
 		000000000000000000000216 /* HomeTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000219 /* HomeTab.swift */; };
 		000000000000000000000218 /* EventSchedulingFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000221 /* EventSchedulingFlow.swift */; };
 		000000000000000000000023 /* SchedulingEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000090 /* SchedulingEngine */; };
+		000000000000000000000241 /* CalendarViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000240 /* CalendarViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -114,6 +115,7 @@
 		000000000000000000000214 /* SchedulingSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchedulingSessionTests.swift; sourceTree = "<group>"; };
 		000000000000000000000219 /* HomeTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTab.swift; sourceTree = "<group>"; };
 		000000000000000000000221 /* EventSchedulingFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventSchedulingFlow.swift; sourceTree = "<group>"; };
+		000000000000000000000240 /* CalendarViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -174,6 +176,7 @@
 				000000000000000000000120 /* EventRepository.swift */,
 				000000000000000000000121 /* AppEnvironment.swift */,
 				000000000000000000000150 /* AppShell.swift */,
+				000000000000000000000240 /* CalendarViews.swift */,
 				000000000000000000000151 /* EventBrowsingSupport.swift */,
 				000000000000000000000219 /* HomeTab.swift */,
 				000000000000000000000221 /* EventSchedulingFlow.swift */,
@@ -360,6 +363,7 @@
 				000000000000000000000130 /* EventRepository.swift in Sources */,
 				000000000000000000000131 /* AppEnvironment.swift in Sources */,
 				000000000000000000000160 /* AppShell.swift in Sources */,
+				000000000000000000000241 /* CalendarViews.swift in Sources */,
 				000000000000000000000161 /* EventBrowsingSupport.swift in Sources */,
 				000000000000000000000216 /* HomeTab.swift in Sources */,
 				000000000000000000000218 /* EventSchedulingFlow.swift in Sources */,

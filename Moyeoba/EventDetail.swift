@@ -744,6 +744,7 @@ private struct EventManagementPresentation: Identifiable {
 
 @MainActor
 private struct EventDetailContent: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   let event: Event
   let catalog: DemoCatalog
   let currentUserID: UUID
@@ -817,10 +818,6 @@ private struct EventDetailContent: View {
           Color(uiColor: .secondarySystemGroupedBackground),
           in: RoundedRectangle(cornerRadius: 20)
         )
-
-        if event.lifecycle == .active, !model.hasEnded {
-          attendanceActions
-        }
 
         VStack(alignment: .leading, spacing: 14) {
           Text("참여 현황")
@@ -925,6 +922,23 @@ private struct EventDetailContent: View {
     .accessibilityIdentifier(
       "event.detail.\(event.id.uuidString.lowercased())"
     )
+    .safeAreaInset(edge: .bottom) {
+      if event.lifecycle == .active, !model.hasEnded {
+        SwiftUI.Group {
+          if dynamicTypeSize.isAccessibilitySize {
+            ScrollView { attendanceActions }
+              .frame(height: 260)
+              .accessibilityElement(children: .contain)
+              .accessibilityIdentifier("event.detail.actions")
+          } else {
+            attendanceActions
+          }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.regularMaterial)
+      }
+    }
   }
 
   private var waitlistManagementSection: some View {
@@ -1097,8 +1111,10 @@ private struct EventDetailContent: View {
       } else if let entry = event.waitlistEntry(for: currentUserID) {
         waitlistActions(for: entry)
       } else if event.participant(withID: currentUserID)?.status == .attending {
-        Button("참여 취소", role: .destructive) {
+        Button(role: .destructive) {
           Task { @MainActor [model] in await model.leave() }
+        } label: {
+          Text("참여 취소").frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
         .controlSize(.large)

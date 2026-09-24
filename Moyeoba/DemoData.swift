@@ -76,6 +76,7 @@ struct DemoScenario: Hashable, Sendable {
 }
 
 enum DemoScenarios {
+  static let multipleGroups = DemoDataFactory.makeMultipleGroupsScenario()
   static let standard = DemoDataFactory.makeStandardScenario()
   static let empty = DemoDataFactory.makeEmptyScenario()
   static let noGroups = DemoDataFactory.makeNoGroupsScenario()
@@ -114,6 +115,24 @@ enum DemoDataError: Error, Equatable {
 }
 
 private enum DemoDataFactory {
+  static func makeMultipleGroupsScenario() -> DemoScenario {
+    checked {
+      let base = makeStandardScenario()
+      let secondGroup = try Group(
+        id: uuid("00000000-0000-4000-8000-000000000011"), name: "독서 모임",
+        members: [GroupMember(userID: base.catalog.currentUser.id, role: .organizer)]
+      )
+      return DemoScenario(
+        catalog: try DemoCatalog(
+          currentUser: base.catalog.currentUser, users: base.catalog.users,
+          groups: base.catalog.groups + [secondGroup]
+        ),
+        schedules: base.schedules, participantBusyIntervals: base.participantBusyIntervals,
+        events: base.events
+      )
+    }
+  }
+
   static let currentUserID = uuid("00000000-0000-4000-8000-000000000001")
   static let userTwoID = uuid("00000000-0000-4000-8000-000000000002")
   static let userThreeID = uuid("00000000-0000-4000-8000-000000000003")

@@ -6,6 +6,48 @@ struct ScheduleFormDraft: Equatable {
   var title: String
   var start: Date
   var end: Date
+  var repeatUntil: Date? = nil
+  var weekdays: Set<Int> = []
+
+  func repeatedInputs() throws -> [ScheduleBlockInput] {
+    guard let repeatUntil else {
+      return [ScheduleBlockInput(title: title, start: start, end: end)]
+    }
+    let calendar = MoyeobaTime.seoulCalendar()
+    guard start.timeIntervalSinceReferenceDate.isFinite,
+      end.timeIntervalSinceReferenceDate.isFinite,
+      repeatUntil.timeIntervalSinceReferenceDate.isFinite,
+      start < end,
+      end <= CalendarPage.adding(.day, value: 1, to: calendar.startOfDay(for: start))
+    else { throw ScheduleFormValidationError.invalidRepeatInterval }
+    let firstDay = calendar.startOfDay(for: start)
+    let lastDay = calendar.startOfDay(for: repeatUntil)
+    let dayCount = calendar.dateComponents([.day], from: firstDay, to: lastDay).day ?? -1
+    guard (0..<366).contains(dayCount) else {
+      throw ScheduleFormValidationError.invalidRepeatRange
+    }
+    guard !weekdays.isEmpty, weekdays.isSubset(of: Set(1...7)) else {
+      throw ScheduleFormValidationError.noRepeatDays
+    }
+    let time = calendar.dateComponents([.hour, .minute, .second], from: start)
+    let duration = end.timeIntervalSince(start)
+    let inputs = (0...dayCount).compactMap { offset -> ScheduleBlockInput? in
+      let day = CalendarPage.adding(.day, value: offset, to: firstDay)
+      guard weekdays.contains(calendar.component(.weekday, from: day)) else { return nil }
+      let occurrence = calendar.date(
+        bySettingHour: time.hour!, minute: time.minute!, second: time.second!, of: day
+      )!
+      return ScheduleBlockInput(
+        title: title, start: occurrence, end: occurrence.addingTimeInterval(duration))
+    }
+    guard !inputs.isEmpty else { throw ScheduleFormValidationError.noRepeatDays }
+    return inputs
+  }
+}
+
+enum ScheduleCalendarMode: String, CaseIterable {
+  case month = "월간"
+  case week = "주간"
 }
 
 enum ScheduleEditorSelection: Identifiable, Equatable {
@@ -36,6 +78,9 @@ enum ScheduleMutationPhase: Equatable {
 enum ScheduleFormValidationError: Error, Equatable {
   case emptyTitle
   case invalidInterval
+  case invalidRepeatRange
+  case noRepeatDays
+  case invalidRepeatInterval
 
   var message: String {
     switch self {
@@ -43,6 +88,12 @@ enum ScheduleFormValidationError: Error, Equatable {
       "일정 이름을 입력해 주세요."
     case .invalidInterval:
       "종료 시간은 시작 시간보다 늦어야 해요."
+    case .invalidRepeatRange:
+      "반복 종료일은 시작일 이후, 366일 이내로 선택해 주세요."
+    case .noRepeatDays:
+      "적용 기간에 포함되는 반복 요일을 선택해 주세요."
+    case .invalidRepeatInterval:
+      "정기 일정의 종료 시간은 시작 날짜의 자정까지 선택해 주세요."
     }
   }
 
@@ -52,6 +103,8 @@ enum ScheduleFormValidationError: Error, Equatable {
       "schedule.form.validation.title"
     case .invalidInterval:
       "schedule.form.validation.interval"
+    case .invalidRepeatRange, .noRepeatDays, .invalidRepeatInterval:
+      "schedule.form.validation.repeat"
     }
   }
 }
@@ -91,6 +144,9 @@ final class ScheduleTabModel {
   private(set) var phase: SnapshotPhase<[ScheduleBlock]> = .idle
   private(set) var editorSelection: ScheduleEditorSelection?
   var draft: ScheduleFormDraft
+  var selectedDate: Date
+  var calendarMode: ScheduleCalendarMode = .month
+  var today: Date { clock.now() }
   private(set) var mutationPhase: ScheduleMutationPhase = .idle
   private(set) var validationError: ScheduleFormValidationError?
   private(set) var mutationFailure: ScheduleMutationFailure?
@@ -112,6 +168,7 @@ final class ScheduleTabModel {
     self.currentUserID = currentUserID
     self.scheduleRepository = scheduleRepository
     self.clock = clock
+    selectedDate = clock.now()
     let start = Self.nextHalfHour(after: clock.now())
     draft = ScheduleFormDraft(
       title: "",
@@ -124,9 +181,9 @@ final class ScheduleTabModel {
     await reload(acceptCancelledResult: false)
   }
 
-  func presentCreate() {
+  func presentCreate(at date: Date? = nil) {
     guard canPresentEditor else { return }
-    let start = Self.nextHalfHour(after: clock.now())
+    let start = date ?? Self.nextHalfHour(after: clock.now())
     draft = ScheduleFormDraft(
       title: "",
       start: start,
@@ -135,6 +192,21 @@ final class ScheduleTabModel {
     validationError = nil
     mutationFailure = nil
     editorSelection = .create
+  }
+
+  func setWeeklyRepeat(_ enabled: Bool) {
+    draft.repeatUntil = enabled ? CalendarPage.adding(.day, value: 111, to: draft.start) : nil
+    draft.weekdays =
+      enabled ? [MoyeobaTime.seoulCalendar().component(.weekday, from: draft.start)] : []
+  }
+
+  func presentCreateOnSelectedDay() {
+    let calendar = MoyeobaTime.seoulCalendar()
+    let start =
+      calendar.isDate(selectedDate, inSameDayAs: clock.now())
+      ? Self.nextHalfHour(after: clock.now())
+      : calendar.date(bySettingHour: 9, minute: 0, second: 0, of: selectedDate)!
+    presentCreate(at: start)
   }
 
   func presentEdit(scheduleID: UUID) {
@@ -172,8 +244,16 @@ final class ScheduleTabModel {
     guard let editorSelection, !isMutating else { return }
 
     let input: ScheduleBlockInput
+    let repeatingInputs: [ScheduleBlockInput]?
     do {
       input = try Self.validatedInput(from: draft)
+      if draft.repeatUntil != nil, case .create = editorSelection {
+        var normalizedDraft = draft
+        normalizedDraft.title = input.title
+        repeatingInputs = try normalizedDraft.repeatedInputs()
+      } else {
+        repeatingInputs = nil
+      }
     } catch let error as ScheduleFormValidationError {
       validationError = error
       mutationFailure = nil
@@ -191,10 +271,11 @@ final class ScheduleTabModel {
       try Task.checkCancellation()
       switch editorSelection {
       case .create:
-        _ = try await scheduleRepository.create(
-          input,
-          actingUserID: currentUserID
-        )
+        if let repeatingInputs {
+          _ = try await scheduleRepository.createBatch(repeatingInputs, actingUserID: currentUserID)
+        } else {
+          _ = try await scheduleRepository.create(input, actingUserID: currentUserID)
+        }
       case .edit(let scheduleID):
         _ = try await scheduleRepository.update(
           id: scheduleID,
@@ -203,6 +284,7 @@ final class ScheduleTabModel {
         )
       }
 
+      selectedDate = draft.start
       self.editorSelection = nil
       await reload(acceptCancelledResult: true)
       mutationPhase = .idle
@@ -337,6 +419,8 @@ final class ScheduleTabModel {
 struct ScheduleTabRoot: View {
   private let isSelected: Bool
   @State private var model: ScheduleTabModel
+  @State private var action: ScheduleMenuAction?
+  @Environment(\.scenePhase) private var scenePhase
 
   init(environment: AppEnvironment, isSelected: Bool) {
     self.isSelected = isSelected
@@ -355,15 +439,36 @@ struct ScheduleTabRoot: View {
         .navigationTitle("시간표")
         .toolbar {
           ToolbarItem(placement: .primaryAction) {
-            Button {
-              model.presentCreate()
+            Menu {
+              Button("일정 추가", systemImage: "calendar.badge.plus") {
+                model.presentCreateOnSelectedDay()
+              }
+              .accessibilityIdentifier("schedule.add.single")
+              Button("정기 시간표 등록", systemImage: "repeat") {
+                model.presentCreateOnSelectedDay()
+                model.setWeeklyRepeat(true)
+              }
+              .accessibilityIdentifier("schedule.add.recurring")
+              Divider()
+              Button("캘린더에 추가", systemImage: "calendar") { action = .export }
+                .accessibilityIdentifier("schedule.export")
+              Button("일정 공유하기", systemImage: "square.and.arrow.up") { action = .share }
+                .accessibilityIdentifier("schedule.share")
             } label: {
-              Label("일정 등록", systemImage: "plus")
+              Label("시간표 메뉴", systemImage: "plus")
             }
             .accessibilityIdentifier("schedule.add")
             .disabled(!model.canPresentEditor)
           }
         }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active, isSelected { Task { await model.reload() } }
+    }
+    .sheet(item: $action) { action in
+      if case .loaded(let schedules) = model.phase {
+        ScheduleActionSheet(action: action, schedules: schedules)
+      }
     }
     .sheet(item: editorSelectionBinding) { _ in
       ScheduleEditorView(model: model)
@@ -388,7 +493,8 @@ struct ScheduleTabRoot: View {
 
 @MainActor
 struct ScheduleTabContent: View {
-  let model: ScheduleTabModel
+  @Bindable var model: ScheduleTabModel
+  @State private var drawing = false
 
   @ViewBuilder
   var body: some View {
@@ -401,63 +507,210 @@ struct ScheduleTabContent: View {
       } description: {
         Text("일정 목록을 다시 불러와 주세요.")
       } actions: {
-        Button("다시 시도") {
-          Task { await model.reload() }
-        }
-        .buttonStyle(.borderedProminent)
-        .accessibilityIdentifier("schedule.failure.retry")
+        Button("다시 시도") { Task { await model.reload() } }
+          .accessibilityIdentifier("schedule.failure.retry")
       }
       .accessibilityIdentifier("schedule.failure")
     case .loaded(let schedules):
-      if schedules.isEmpty {
-        ContentUnavailableView {
-          Label("등록된 일정이 없어요", systemImage: "calendar")
-        } description: {
-          Text("내 일정을 직접 등록해 보세요.")
-        } actions: {
-          Button("일정 등록") {
-            model.presentCreate()
+      loadedContent(schedules)
+    }
+  }
+
+  private func loadedContent(_ schedules: [ScheduleBlock]) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        Picker("보기", selection: $model.calendarMode) {
+          ForEach(ScheduleCalendarMode.allCases, id: \.self) { mode in
+            Text(mode.rawValue).tag(mode)
           }
-          .buttonStyle(.borderedProminent)
         }
-        .accessibilityIdentifier("schedule.empty")
-      } else {
-        List(schedules) { schedule in
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("schedule.calendar.mode")
+
+        if model.calendarMode == .month {
+          MonthCalendarView(
+            selectedDate: $model.selectedDate, today: { model.today },
+            markedDates: CalendarPage.markedDays(schedules, in: model.selectedDate),
+            identifier: "schedule.calendar"
+          )
+        } else {
+          weekNavigation
+          Toggle("시간표 그리기", isOn: $drawing)
+            .accessibilityIdentifier("schedule.week.draw")
+          Text(
+            drawing
+              ? "시간표에서 위아래로 드래그해 시간을 정하세요. 이동하려면 그리기를 꺼 주세요."
+              : "주간 시간표에서 겹친 일정도 함께 확인할 수 있어요."
+          )
+          .font(.caption).foregroundStyle(.secondary)
+          WeekScheduleView(
+            selectedDate: model.selectedDate, schedules: schedules, drawing: drawing,
+            onEdit: { model.presentEdit(scheduleID: $0) },
+            onDraw: { start, end in
+              model.presentCreate(at: start)
+              model.draft.end = end
+              model.setWeeklyRepeat(true)
+              drawing = false
+            }
+          )
+        }
+
+        Button {
+          model.presentCreateOnSelectedDay()
+          model.setWeeklyRepeat(true)
+        } label: {
+          Label("정기 시간표 등록", systemImage: "repeat")
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("schedule.add-weekly")
+
+        Text(model.calendarMode == .month ? "선택한 날짜의 일정" : "이번 주 일정")
+          .font(.headline)
+        let visible = visibleSchedules(schedules)
+        if visible.isEmpty {
+          Text(schedules.isEmpty ? "등록된 일정이 없어요" : "이 기간에 등록된 일정이 없어요")
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("schedule.empty")
+        }
+        ForEach(visible) { schedule in
           Button {
             model.presentEdit(scheduleID: schedule.id)
           } label: {
             VStack(alignment: .leading, spacing: 7) {
-              Text(schedule.title)
-                .font(.headline)
-                .foregroundStyle(.primary)
+              Text(schedule.title).font(.headline).foregroundStyle(.primary)
               Label(
-                MoyeobaDateText.interval(
-                  start: schedule.start,
-                  end: schedule.end
-                ),
+                MoyeobaDateText.interval(start: schedule.start, end: schedule.end),
                 systemImage: "clock"
               )
-              .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .font(.subheadline).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 4)
+            .padding(16)
+            .background(.background, in: RoundedRectangle(cornerRadius: 12))
           }
           .buttonStyle(.plain)
           .accessibilityLabel(schedule.title)
-          .accessibilityValue(
-            MoyeobaDateText.interval(
-              start: schedule.start,
-              end: schedule.end
-            )
-          )
-          .accessibilityHint("두 번 탭하여 일정을 수정합니다.")
-          .accessibilityIdentifier(
-            "schedule.block.\(schedule.id.uuidString.lowercased())"
-          )
+          .accessibilityValue(MoyeobaDateText.interval(start: schedule.start, end: schedule.end))
+          .accessibilityHint("두 번 탭하여 이 날짜의 일정을 수정합니다.")
+          .accessibilityIdentifier("schedule.block.\(schedule.id.uuidString.lowercased())")
         }
-        .accessibilityIdentifier("schedule.content")
       }
+      .padding(16)
+    }
+    .background(Color(uiColor: .systemGroupedBackground))
+    .accessibilityIdentifier("schedule.content")
+  }
+
+  private var weekNavigation: some View {
+    HStack {
+      Button {
+        moveWeek(-1)
+      } label: {
+        Image(systemName: "chevron.left")
+      }
+      .accessibilityLabel("이전 주")
+      Spacer()
+      Text(
+        "\(MoyeobaDateText.dateIdentifier(CalendarPage.weekDays(containing: model.selectedDate)[0])) 주"
+      )
+      .font(.subheadline.bold())
+      Spacer()
+      Button {
+        moveWeek(1)
+      } label: {
+        Image(systemName: "chevron.right")
+      }
+      .accessibilityLabel("다음 주")
+      Button("오늘") { model.selectedDate = model.today }
+    }
+    .buttonStyle(.borderless)
+  }
+
+  private func moveWeek(_ offset: Int) {
+    model.selectedDate = CalendarPage.adding(.day, value: offset * 7, to: model.selectedDate)
+  }
+
+  private func visibleSchedules(_ schedules: [ScheduleBlock]) -> [ScheduleBlock] {
+    if model.calendarMode == .month {
+      return CalendarPage.schedules(schedules, on: model.selectedDate)
+    }
+    let days = CalendarPage.weekDays(containing: model.selectedDate)
+    return schedules.filter { schedule in
+      days.contains { CalendarPage.overlapsDay(start: schedule.start, end: schedule.end, day: $0) }
+    }
+  }
+}
+
+private enum ScheduleMenuAction: String, Identifiable {
+  case export, share
+  var id: String { rawValue }
+  var title: String { self == .export ? "캘린더에 추가" : "일정 공유하기" }
+}
+
+enum ScheduleShareText {
+  static func text(for schedule: ScheduleBlock) -> String {
+    func dateTime(_ date: Date) -> String {
+      let components = MoyeobaTime.seoulCalendar().dateComponents([.hour, .minute], from: date)
+      return String(
+        format: "%@ %02d:%02d KST", MoyeobaDateText.dateIdentifier(date),
+        components.hour!, components.minute!)
+    }
+    return "\(schedule.title)\n시작: \(dateTime(schedule.start))\n종료: \(dateTime(schedule.end))"
+  }
+}
+
+private struct ScheduleActionSheet: View {
+  let action: ScheduleMenuAction
+  let schedules: [ScheduleBlock]
+  @Environment(\.dismiss) private var dismiss
+  @State private var exportSchedule: ScheduleBlock?
+
+  var body: some View {
+    NavigationStack {
+      List {
+        Section {
+          ForEach(schedules.sorted { $0.start < $1.start }) { schedule in
+            if action == .export {
+              Button {
+                exportSchedule = schedule
+              } label: {
+                row(schedule)
+              }
+              .accessibilityIdentifier("schedule.export.\(schedule.id)")
+            } else {
+              ShareLink(
+                item: ScheduleShareText.text(for: schedule)
+              ) {
+                row(schedule)
+              }
+            }
+          }
+        } header: {
+          Text(action == .export ? "Apple 캘린더에 저장할 일정을 선택하세요" : "공유할 일정을 선택하세요")
+        }
+      }
+      .overlay {
+        if schedules.isEmpty {
+          ContentUnavailableView(
+            "등록된 일정이 없어요", systemImage: "calendar",
+            description: Text("일정을 먼저 등록해 주세요."))
+        }
+      }
+      .navigationTitle(action.title)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
+      .sheet(item: $exportSchedule) { schedule in
+        CalendarEventEditorSheet(
+          draft: CalendarExportDraft(schedule: schedule), onFinish: { exportSchedule = nil })
+      }
+    }
+  }
+
+  private func row(_ schedule: ScheduleBlock) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(schedule.title).foregroundStyle(.primary)
+      Text(MoyeobaDateText.interval(start: schedule.start, end: schedule.end))
+        .font(.caption).foregroundStyle(.secondary)
     }
   }
 }

@@ -1,11 +1,31 @@
+import Combine
 import Foundation
 import Observation
 import SwiftUI
 import UIKit
 
+enum HomeCalendarSelection {
+  static func validDate(_ selected: Date, for today: Date) -> Date {
+    let calendar = MoyeobaTime.seoulCalendar()
+    let first = calendar.startOfDay(for: today)
+    let last = CalendarPage.adding(.day, value: 7, to: first)
+    let selectedDay = calendar.startOfDay(for: selected)
+    return first <= selectedDay && selectedDay < last ? selected : first
+  }
+}
+
 struct HomeTabSnapshot: Equatable {
   let upcomingEvents: [Event]
   let coordinatingSessions: [GroupDetailSchedulingSession]
+
+  var eventDays: Set<Date> {
+    Set(upcomingEvents.map { MoyeobaTime.seoulCalendar().startOfDay(for: $0.start) })
+  }
+
+  func events(onOrAfter date: Date) -> [Event] {
+    let start = MoyeobaTime.seoulCalendar().startOfDay(for: date)
+    return upcomingEvents.filter { $0.start >= start }
+  }
 }
 
 @MainActor
@@ -139,12 +159,16 @@ struct HomeTabRoot: View {
   private let environment: AppEnvironment
   private let isSelected: Bool
   @State private var model: HomeTabModel
+  @State private var selectedDate: Date
+  @State private var currentDay: Date
   @State private var schedulingPresentation: HomeSchedulingPresentation?
   @Environment(\.scenePhase) private var scenePhase
 
   init(environment: AppEnvironment, isSelected: Bool) {
     self.environment = environment
     self.isSelected = isSelected
+    _selectedDate = State(initialValue: environment.clock.now())
+    _currentDay = State(initialValue: environment.clock.now())
     _model = State(
       initialValue: HomeTabModel(
         eventRepository: environment.eventRepository,
@@ -165,15 +189,22 @@ struct HomeTabRoot: View {
         }
     }
     .task(id: isSelected) {
-      guard isSelected, !environment.catalog.groups.isEmpty else { return }
+      guard isSelected else { return }
+      refreshCurrentDay()
       await model.reload()
     }
+    .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
+      guard isSelected, scenePhase == .active else { return }
+      let now = environment.clock.now()
+      guard !MoyeobaTime.seoulCalendar().isDate(now, inSameDayAs: currentDay) else { return }
+      refreshCurrentDay()
+      Task { await model.reload() }
+    }
     .onChange(of: scenePhase) { _, newPhase in
-      guard newPhase == .active, isSelected,
-        !environment.catalog.groups.isEmpty
-      else {
+      guard newPhase == .active, isSelected else {
         return
       }
+      refreshCurrentDay()
       Task { await model.reload() }
     }
     .sheet(
@@ -192,6 +223,12 @@ struct HomeTabRoot: View {
     )
   }
 
+  private func refreshCurrentDay() {
+    let now = environment.clock.now()
+    currentDay = now
+    selectedDate = HomeCalendarSelection.validDate(selectedDate, for: now)
+  }
+
   @ViewBuilder
   private func destination(for route: EventBrowsingRoute) -> some View {
     switch route {
@@ -204,36 +241,23 @@ struct HomeTabRoot: View {
           Task { @MainActor [model] in await model.reload() }
         }
       )
-    case .group(let groupID):
-      GroupDetailRoot(
-        environment: environment,
-        groupID: groupID,
-        isSelected: isSelected,
-        onSnapshotChanged: {
-          Task { @MainActor [model] in await model.reload() }
-        }
-      )
     }
   }
 
   @ViewBuilder
   private var content: some View {
-    if environment.catalog.groups.isEmpty {
-      noGroupsContent
-    } else {
-      switch model.phase {
-      case .idle, .loading:
-        SnapshotLoadingView()
-      case .failed:
-        EventSnapshotFailureView(
-          description: "홈 정보를 다시 불러와 주세요.",
-          accessibilityIdentifier: "home.error"
-        ) {
-          Task { @MainActor [model] in await model.reload() }
-        }
-      case .loaded(let snapshot):
-        loadedContent(snapshot)
+    switch model.phase {
+    case .idle, .loading:
+      SnapshotLoadingView()
+    case .failed:
+      EventSnapshotFailureView(
+        description: "홈 정보를 다시 불러와 주세요.",
+        accessibilityIdentifier: "home.error"
+      ) {
+        Task { @MainActor [model] in await model.reload() }
       }
+    case .loaded(let snapshot):
+      loadedContent(snapshot)
     }
   }
 
@@ -256,19 +280,32 @@ struct HomeTabRoot: View {
             .foregroundStyle(.secondary)
         }
 
-        HomeGroupStrip(groups: environment.catalog.groups)
+        MonthCalendarView(
+          selectedDate: $selectedDate,
+          today: { currentDay },
+          markedDates: snapshot.eventDays,
+          identifier: "home.calendar", rollingWeek: true
+        )
+
+        if environment.catalog.groups.isEmpty {
+          noGroupsContent
+        }
 
         homeSection(title: "예정된 활동") {
-          if snapshot.upcomingEvents.isEmpty {
+          Text("\(MoyeobaDateText.dateIdentifier(selectedDate))부터 다가오는 활동")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          let events = snapshot.events(onOrAfter: selectedDate)
+          if events.isEmpty {
             emptySectionText("예정된 활동이 없어요.")
               .accessibilityIdentifier("home.upcoming.empty")
           } else {
-            ForEach(snapshot.upcomingEvents) { event in
+            ForEach(events) { event in
               eventLink(event)
             }
           }
         }
-        homeSection(title: "일정 조율 중") {
+        DisclosureGroup("일정 조율 중") {
           if snapshot.coordinatingSessions.isEmpty {
             emptySectionText("진행 중인 일정 조율이 없어요.")
               .accessibilityIdentifier("home.sessions.empty")
@@ -473,81 +510,6 @@ struct HomeTabRoot: View {
       clock: environment.clock
     )
     schedulingPresentation = HomeSchedulingPresentation(model: creationModel)
-  }
-}
-
-private struct HomeGroupStrip: View {
-  let groups: [Group]
-  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text("내 그룹")
-        .font(.title3.bold())
-        .accessibilityAddTraits(.isHeader)
-
-      if dynamicTypeSize.isAccessibilitySize {
-        VStack(spacing: 10) {
-          ForEach(groups) { group in
-            groupLink(group, expandsHorizontally: true)
-          }
-        }
-      } else {
-        ScrollView(.horizontal) {
-          HStack(spacing: 10) {
-            ForEach(groups) { group in
-              groupLink(group, expandsHorizontally: false)
-            }
-          }
-        }
-        .scrollIndicators(.hidden)
-      }
-    }
-  }
-
-  private func groupLink(
-    _ group: Group,
-    expandsHorizontally: Bool
-  ) -> some View {
-    NavigationLink(value: EventBrowsingRoute.group(group.id)) {
-      HStack(spacing: 8) {
-        if expandsHorizontally {
-          VStack(alignment: .leading, spacing: 4) {
-            Text(group.name)
-              .font(.headline)
-            Text("활동·일정·구성원 보기")
-              .font(.subheadline)
-              .foregroundStyle(.secondary)
-          }
-          .fixedSize(horizontal: false, vertical: true)
-        } else {
-          Label(group.name, systemImage: "person.3")
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        Spacer(minLength: 8)
-        Image(systemName: "chevron.right")
-          .font(.caption.bold())
-          .foregroundStyle(.tertiary)
-          .accessibilityHidden(true)
-      }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 10)
-      .frame(
-        maxWidth: expandsHorizontally ? .infinity : nil,
-        alignment: .leading
-      )
-      .background(
-        Color(uiColor: .secondarySystemGroupedBackground),
-        in: RoundedRectangle(cornerRadius: 16)
-      )
-      .contentShape(RoundedRectangle(cornerRadius: 16))
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel("\(group.name) 그룹")
-    .accessibilityHint("그룹의 활동, 조율 중 일정과 구성원을 엽니다.")
-    .accessibilityIdentifier(
-      "home.group.\(group.id.uuidString.lowercased())"
-    )
   }
 }
 

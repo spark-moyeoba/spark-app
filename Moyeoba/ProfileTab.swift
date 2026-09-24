@@ -86,7 +86,7 @@ struct ProfileTabRoot: View {
           }
         }
       }
-      .navigationTitle("내 정보")
+      .navigationTitle("설정")
     }
   }
 

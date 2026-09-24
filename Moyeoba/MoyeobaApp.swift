@@ -113,6 +113,8 @@ struct MoyeobaApp: App {
       let processInfo = ProcessInfo.processInfo
       if isAutomatedUITesting {
         switch processInfo.environment["MOYEOBA_SCENARIO"] {
+        case "multiple-groups":
+          return DemoScenarios.multipleGroups
         case "empty":
           return DemoScenarios.empty
         case "no-groups":

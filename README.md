@@ -4,8 +4,12 @@ Moyeoba는 그룹 활동의 참여자를 관리하고, 필요할 때 구성원�
 
 ## 현재 구현된 흐름
 
-- 홈에서 내 그룹, 예정된 활동, 그룹별 `[일정 조율 중]`을 한 번에 확인하고 상세·재개 화면으로 이동
-- 시간표 탭에서 내 일정 등록·수정·삭제
+- 홈의 오늘부터 7일 캘린더에서 날짜를 선택하고 그 날짜부터 다가오는 활동 확인; `[일정 조율 중]` 보조 영역을 펼쳐 직접 재개
+- 독립 그룹 탭 상단에서 현재 그룹을 전환하고 활동·일정·구성원 확인
+- 시간표 탭의 월간 달력·주간 시간표에서 정기 회차와 별도 개인 일정을 함께 확인; 겹치는 일정 허용
+- 시간표 `+` 메뉴: 일정 추가, 정기 시간표 등록, Apple 캘린더 내보내기, 회차별 공유
+- 빈 주간 시간표는 08–18시 표시, 범위 밖 일정이 있으면 자동 확장
+- 기간·요일 지정 정기 일정 등록(최대 366일), 폼 또는 주간 grid 드래그 입력과 회차별 수정·삭제
 - 그룹 상세의 만들기 메뉴에서 시간 확정 `활동 만들기`와 추천 기반 `일정 만들기`
 - 그룹 상세에서 해당 그룹의 확정 활동, 재개·취소 가능한 `[일정 조율 중]`, 구성원과 역할 확인
 - 참가자, 날짜별 검색 범위, 검색 종료 상한, 소요 시간과 선호 조건을 이용한 전체 가능 시간 계산
@@ -14,15 +18,17 @@ Moyeoba는 그룹 활동의 참여자를 관리하고, 필요할 때 구성원�
 - 운영자 승인, 순차 제안, 응답 만료와 자동 승급을 포함한 대기 명단 lifecycle
 - Schedule, Event·waitlist와 SchedulingSession을 함께 저장하는 단일 V2 JSON snapshot, 재실행 복원과 명시적 recovery/reset
 - 선택적인 Apple Calendar busy 반영, 확정 모임의 one-way Calendar export와 최소 정보 공유
-- 검증된 가상 사용자 정보를 표시하는 내 정보 탭
+- 프로필 요약과 앱 설정을 표시하는 설정 탭
 
-![P0.4 홈의 내 그룹, 예정된 활동, 일정 조율 중 3개 섹션](docs/images/p0-4-home.png)
+2026-09-24 사용자 스케치에 따라 화면 구조를 정렬했습니다. [현재 디자인 결정](docs/DESIGN_DECISIONS.md#디자인-의도-정정--2026-09-24)과 [이번 구현 범위](docs/DESIGN_ALIGNMENT_IMPLEMENTATION_PLAN.md)를 참고하세요. 기존 [P0.4 홈 캡처](docs/images/p0-4-home.png)는 변경 전 기록입니다. 세부 시각 디자인은 프론트엔드 핸드오프에서 결정합니다.
+
+시뮬레이터에서 검증한 화면: [홈](docs/images/design-alignment-home.png) · [월간 달력](docs/images/design-alignment-month.png) · [주간 시간표](docs/images/design-alignment-week.png). 테스트용 고정 날짜와 데모 데이터입니다.
 
 ## Architecture
 
 | 영역 | 책임 |
 |---|---|
-| SwiftUI feature | 홈·시간표·내 정보 세 개의 tab, feature-local navigation, 필요한 흐름에만 사용하는 `@Observable` model |
+| SwiftUI feature | 홈·그룹·시간표·설정 네 개의 tab, feature-local navigation, 필요한 흐름에만 사용하는 `@Observable` model |
 | App domain | 사용자, 역할 있는 그룹, 개인 일정, 활동 participation·대기 명단과 일정 조율 세션의 값 및 invariant |
 | Repository | `async throws` protocol, InMemory fixture와 같은 local store를 공유하는 persistent Schedule/Event/SchedulingSession facade |
 | Persistence | explicit V2 DTO, 전체 domain invariant 검증과 atomic single-snapshot replace |
@@ -40,7 +46,7 @@ Moyeoba는 그룹 활동의 참여자를 관리하고, 필요할 때 구성원�
 2. `Moyeoba` scheme과 설치된 iPhone Simulator를 선택합니다.
 3. Run을 실행합니다.
 
-기본 실행은 저장 파일이 없을 때만 현재 날짜에 맞춘 가상 사용자, 일정과 모임 seed를 atomic하게 기록합니다. 이후 실행은 저장된 snapshot을 authoritative state로 사용하며, 손상되거나 지원하지 않는 version은 자동 seed fallback 없이 recovery 화면에서 원본을 보존합니다. 내 정보 탭의 `앱 데이터 초기화`는 사용자 확인 뒤 local snapshot만 seed로 교체합니다.
+기본 실행은 저장 파일이 없을 때만 현재 날짜에 맞춘 가상 사용자, 일정과 모임 seed를 atomic하게 기록합니다. 이후 실행은 저장된 snapshot을 authoritative state로 사용하며, 손상되거나 지원하지 않는 version은 자동 seed fallback 없이 recovery 화면에서 원본을 보존합니다. 설정 탭의 `앱 데이터 초기화`는 사용자 확인 뒤 local snapshot만 seed로 교체합니다.
 
 ## 검증
 
@@ -80,6 +86,8 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 현재 P1 결정과 A1 착수 조건은 [Gate 0 결정 기록](docs/P1_GATE_0_DRAFT.md)과 [P1 구현 계획](docs/P1_IMPLEMENTATION_PLAN.md)을 참고합니다. P0.3의 실제 VoiceOver 확인은 별도 선행조건으로 남아 있습니다.
 
 ## Known limitations
+
+- 개인 정기 시간표는 지정 기간의 날짜별 일정을 한 번에 저장합니다. 무기한 반복·전체 회차 일괄 수정과 반복 그룹 활동(`MeetingSeries`)은 지원하지 않습니다. 기존 V2 저장 형식은 유지합니다.
 
 - 실제 RSVP·초대 응답과 local/push notification은 구현되어 있지 않으며 participation status와 분리된 개념으로 검토합니다.
 - 데이터는 한 기기의 local V2 snapshot에만 저장되며 실제 인증, backend와 기기 간 network 동기화는 구현되어 있지 않습니다.
