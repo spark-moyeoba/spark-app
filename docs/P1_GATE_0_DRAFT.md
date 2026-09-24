@@ -5,7 +5,7 @@
 이 문서는 [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md)의 Gate 0 item 1–11에 실제 선택값과 종료 조건을 배정합니다. 결과 계약은 provider 선택과 분리하고, Supabase 고유 구현은 아래 capability spike가 모두 통과할 때만 확정합니다.
 
 - 기준 main: `origin/main` `69ae90634c8b981edb7d739d910034438bdcccf1` (2026-09-03 확인, local `main`과 동일)
-- Gate 0 final provenance: 이 문서, [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md), [A1 구현 준비 계약](P1_A1_IMPLEMENTATION_PREP.md), [설계 supersede](DESIGN_DECISIONS.md), `Spikes/S1`–`S4` proof를 같은 changeset으로 review합니다. PR URL·merge SHA는 생성·merge 뒤 실제 값을 기록합니다.
+- Gate 0 final provenance: 이 문서, [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md), [A1 구현 준비 계약](P1_A1_IMPLEMENTATION_PREP.md), [설계 supersede](DESIGN_DECISIONS.md), `Spikes/S1`–`S4` proof를 [PR #33](https://github.com/spark-moyeoba/spark-app/pull/33)에서 함께 review합니다. 최종 merge SHA는 merge 뒤 기록합니다.
 - 제품·운영 입력: 2026-08-26 이도향 결정
 - Gate 0 완료: hosted Supabase project/ref/Seoul region, organization owner·billing 책임, S1–S4의 최소 pass 근거, Backend Gate의 pinned CLI·runner/runtime 구성요소·검증 순서·provenance 계약, A1–A3 계획 범위·review/handoff 기준, 2026-09-24 구두 합의 확인과 설계 supersede
 - Gate 0 후속 검증: S1의 만료 refresh·in-flight logout race·다른 기기 session은 이번 실기기 실행에서 미검증이며 A1 검증에 이월. PR URL과 merge SHA는 실제 publication 뒤 추가
@@ -399,7 +399,7 @@ A2는 `AccountID = UUID` 계약만 사용하므로 entry gate 뒤 A1과 일부 �
 7. P1 계획의 authority/V2/profile/dependency supersede 항목을 [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)에 추가
 8. 아래 세 core member 구두 합의 기록과 기록 날짜 확인
 
-Secret이나 실제 개인 정보는 이 문서와 합의 기록에 남기지 않습니다. 이 문서의 GitHub PR URL과 최종 merge SHA는 실제 생성·merge 뒤 provenance 항목에 추가합니다.
+Secret이나 실제 개인 정보는 이 문서와 합의 기록에 남기지 않습니다. PR URL은 위에 기록했고 최종 merge SHA는 실제 merge 뒤 provenance 항목에 추가합니다.
 
 ### 세 core member 합의 기록
 
