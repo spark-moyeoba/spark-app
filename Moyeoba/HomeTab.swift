@@ -1,7 +1,18 @@
+import Combine
 import Foundation
 import Observation
 import SwiftUI
 import UIKit
+
+enum HomeCalendarSelection {
+  static func validDate(_ selected: Date, for today: Date) -> Date {
+    let calendar = MoyeobaTime.seoulCalendar()
+    let first = calendar.startOfDay(for: today)
+    let last = CalendarPage.adding(.day, value: 7, to: first)
+    let selectedDay = calendar.startOfDay(for: selected)
+    return first <= selectedDay && selectedDay < last ? selected : first
+  }
+}
 
 struct HomeTabSnapshot: Equatable {
   let upcomingEvents: [Event]
@@ -149,6 +160,7 @@ struct HomeTabRoot: View {
   private let isSelected: Bool
   @State private var model: HomeTabModel
   @State private var selectedDate: Date
+  @State private var currentDay: Date
   @State private var schedulingPresentation: HomeSchedulingPresentation?
   @Environment(\.scenePhase) private var scenePhase
 
@@ -156,6 +168,7 @@ struct HomeTabRoot: View {
     self.environment = environment
     self.isSelected = isSelected
     _selectedDate = State(initialValue: environment.clock.now())
+    _currentDay = State(initialValue: environment.clock.now())
     _model = State(
       initialValue: HomeTabModel(
         eventRepository: environment.eventRepository,
@@ -177,12 +190,21 @@ struct HomeTabRoot: View {
     }
     .task(id: isSelected) {
       guard isSelected else { return }
+      refreshCurrentDay()
       await model.reload()
+    }
+    .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { _ in
+      guard isSelected, scenePhase == .active else { return }
+      let now = environment.clock.now()
+      guard !MoyeobaTime.seoulCalendar().isDate(now, inSameDayAs: currentDay) else { return }
+      refreshCurrentDay()
+      Task { await model.reload() }
     }
     .onChange(of: scenePhase) { _, newPhase in
       guard newPhase == .active, isSelected else {
         return
       }
+      refreshCurrentDay()
       Task { await model.reload() }
     }
     .sheet(
@@ -199,6 +221,12 @@ struct HomeTabRoot: View {
         )
       }
     )
+  }
+
+  private func refreshCurrentDay() {
+    let now = environment.clock.now()
+    currentDay = now
+    selectedDate = HomeCalendarSelection.validDate(selectedDate, for: now)
   }
 
   @ViewBuilder
@@ -254,7 +282,7 @@ struct HomeTabRoot: View {
 
         MonthCalendarView(
           selectedDate: $selectedDate,
-          today: environment.clock.now,
+          today: { currentDay },
           markedDates: snapshot.eventDays,
           identifier: "home.calendar", rollingWeek: true
         )

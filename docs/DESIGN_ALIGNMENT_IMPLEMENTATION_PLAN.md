@@ -52,3 +52,17 @@
 - 동일 project/scheme의 `xcodebuild test -only-testing:MoyeobaTests` 및 관련 UI 선택 실행: 단위 200개, UI 5개 모두 통과. 메뉴에서 정기 등록 후 월간·주간·재실행 복원, 일정 CRUD, 홈 7일 개수, 시간표 드래그, Apple 캘린더 편집기 제목 채움·공유 선택 화면을 검증했다.
 - 로그: `/private/tmp/moyeoba-week-menu.log`, `/private/tmp/moyeoba-menu-export.log`. 위 화면 캡처도 이번 실행으로 갱신했다.
 - `git diff --check`, 수정 production Swift 파일의 `swift-format lint --strict` 통과. 이번 후속 조정에서는 전체 UI suite와 실제 Apple 캘린더 저장·공유 전송은 실행하지 않았다.
+
+### 전체 기능 확인 중 review 보완
+
+- 홈을 전경에 둔 채 Seoul 자정을 지날 때 7일 범위와 선택 날짜를 갱신한다. 탭 복귀·앱 활성화 때도 주입 clock의 오늘을 다시 확인한다.
+- 7일 범위 제목에 시작·끝의 연월일을 표시해 월·연도 경계를 명확히 한다.
+- 회차 공유 문구에 시작·종료의 전체 날짜, 시각, KST를 포함한다.
+- 이 수정의 날짜 경계·선택 유지·공유 문자열은 단위 검사에 추가했다.
+
+### 최종 통합 검증 — 2026-09-24
+
+- iPhone 17 Pro Max iOS 26.5 시뮬레이터에서 `xcodebuild clean test` 전체 test plan을 실행했다. 앱 단위 검사 **200개**, UI 검사 **27개** 모두 실패 없이 통과했다. SchedulingEngine `swift test` **32개**도 통과했다. 결과: `/private/tmp/moyeoba-design-verified.log`, `/private/tmp/moyeoba-design-verified.xcresult`.
+- 첫 전체 실행에서는 UI 검사 2개가 후보를 누를 수 있다고 판정했지만 실제 탭 좌표가 하단 홈 인디케이터 영역에 걸려 실패했다. 후보를 고정 확정 버튼 위로 스크롤한 뒤 탭하도록 검사 경로를 보완했다. 해당 2개 선택 재실행과 최종 전체 실행 모두 통과했다.
+- 수정 Swift 파일의 `swift-format lint --strict`와 `git diff --check`가 통과했다. 최종 UI 검사에서 받은 홈 캡처로 [화면 자료](images/design-alignment-home.png)를 갱신했다.
+- Apple 캘린더 편집기 진입과 공유 선택은 UI 검사로 확인했다. 실제 캘린더 저장·공유 전송, 실 iPhone 검증과 P1 production entry는 이번 검증 범위에 포함되지 않는다.

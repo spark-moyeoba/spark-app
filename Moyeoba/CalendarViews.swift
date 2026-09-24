@@ -28,6 +28,18 @@ enum CalendarPage {
     return (0..<7).map { adding(.day, value: $0, to: start) }
   }
 
+  static func sevenDayTitle(from date: Date) -> String {
+    let calendar = MoyeobaTime.seoulCalendar()
+    let first = calendar.dateComponents([.year, .month, .day], from: date)
+    let last = calendar.dateComponents(
+      [.year, .month, .day], from: nextSevenDays(from: date)[6])
+    let end =
+      first.year == last.year
+      ? "\(last.month!)월 \(last.day!)일"
+      : "\(last.year!)년 \(last.month!)월 \(last.day!)일"
+    return "\(first.year!)년 \(first.month!)월 \(first.day!)일 – \(end)"
+  }
+
   static func visibleHours(_ schedules: [ScheduleBlock], inWeekOf date: Date) -> Range<Int> {
     let placements = weekDays(containing: date).flatMap {
       ScheduleDayPlacement.layout(schedules, on: $0)
@@ -245,7 +257,7 @@ struct MonthCalendarView: View {
   var body: some View {
     VStack(spacing: 12) {
       if rollingWeek {
-        Text(CalendarPage.monthTitle(today())).font(.headline)
+        Text(CalendarPage.sevenDayTitle(from: today())).font(.headline)
           .frame(maxWidth: .infinity, alignment: .leading)
       } else {
         HStack {

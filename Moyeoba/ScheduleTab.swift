@@ -647,6 +647,18 @@ private enum ScheduleMenuAction: String, Identifiable {
   var title: String { self == .export ? "캘린더에 추가" : "일정 공유하기" }
 }
 
+enum ScheduleShareText {
+  static func text(for schedule: ScheduleBlock) -> String {
+    func dateTime(_ date: Date) -> String {
+      let components = MoyeobaTime.seoulCalendar().dateComponents([.hour, .minute], from: date)
+      return String(
+        format: "%@ %02d:%02d KST", MoyeobaDateText.dateIdentifier(date),
+        components.hour!, components.minute!)
+    }
+    return "\(schedule.title)\n시작: \(dateTime(schedule.start))\n종료: \(dateTime(schedule.end))"
+  }
+}
+
 private struct ScheduleActionSheet: View {
   let action: ScheduleMenuAction
   let schedules: [ScheduleBlock]
@@ -667,8 +679,7 @@ private struct ScheduleActionSheet: View {
               .accessibilityIdentifier("schedule.export.\(schedule.id)")
             } else {
               ShareLink(
-                item:
-                  "\(schedule.title)\n\(MoyeobaDateText.interval(start: schedule.start, end: schedule.end))"
+                item: ScheduleShareText.text(for: schedule)
               ) {
                 row(schedule)
               }

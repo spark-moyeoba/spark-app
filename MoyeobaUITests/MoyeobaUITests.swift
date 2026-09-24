@@ -382,9 +382,12 @@ final class MoyeobaUITests: XCTestCase {
       )
       scrollToHittable(firstMember, in: app)
       // A row can be hittable while its bottom is still behind the floating tab bar.
-      for _ in 0..<3 where firstMember.frame.maxY > app.tabBars.firstMatch.frame.minY {
-        app.swipeUp()
+      if firstMember.frame.maxY > app.tabBars.firstMatch.frame.minY {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.64))
+        start.press(forDuration: 0.1, thenDragTo: end)
       }
+      XCTAssertTrue(firstMember.waitForExistence(timeout: 5))
       let visibleTop = app.navigationBars.firstMatch.frame.maxY
       let visibleBottom = app.tabBars.firstMatch.frame.minY
       XCTAssertGreaterThanOrEqual(firstMember.frame.minY, visibleTop)
@@ -398,8 +401,16 @@ final class MoyeobaUITests: XCTestCase {
         from: app
       )
 
-      app.tabBars.buttons["홈"].tap()
-      openDemoEventDetail(in: app)
+      let groupEvent = app.descendants(matching: .any)[
+        "group.detail.event.00000000-0000-4000-8000-000000000030"
+      ]
+      for _ in 0..<6 where !groupEvent.exists || !groupEvent.isHittable {
+        app.swipeDown()
+      }
+      XCTAssertTrue(groupEvent.waitForExistence(timeout: 5))
+      XCTAssertTrue(groupEvent.isHittable)
+      groupEvent.tap()
+      XCTAssertTrue(app.navigationBars["활동 상세"].waitForExistence(timeout: 5))
       let participationAction = app.buttons[
         "event.detail.participation.leave"
       ]
@@ -598,8 +609,8 @@ final class MoyeobaUITests: XCTestCase {
       let otherCandidate = elements(
         in: recommendationApp,
         identifierPrefix: "event.creation.other-times.candidate."
-      ).firstMatch
-      tap(otherCandidate, in: recommendationApp)
+      ).matching(NSPredicate(format: "enabled == true")).firstMatch
+      tapOtherTimesCandidate(otherCandidate, in: recommendationApp)
       XCTAssertTrue(otherCandidate.isSelected)
       XCTAssertTrue(
         recommendationApp.buttons["event.creation.confirm"].isEnabled
@@ -1011,10 +1022,10 @@ final class MoyeobaUITests: XCTestCase {
     let firstCandidate = elements(
       in: app,
       identifierPrefix: "event.creation.other-times.candidate."
-    ).firstMatch
+    ).matching(NSPredicate(format: "enabled == true")).firstMatch
     XCTAssertTrue(firstCandidate.waitForExistence(timeout: 5))
     let selectedCandidateIdentifier = firstCandidate.identifier
-    tap(firstCandidate, in: app)
+    tapOtherTimesCandidate(firstCandidate, in: app)
     XCTAssertTrue(firstCandidate.isSelected)
     let selectedCandidate = app.descendants(matching: .any)[
       selectedCandidateIdentifier
@@ -1764,6 +1775,24 @@ final class MoyeobaUITests: XCTestCase {
   ) {
     scrollToHittable(element, in: app, file: file, line: line)
     element.tap()
+  }
+
+  @MainActor
+  private func tapOtherTimesCandidate(
+    _ candidate: XCUIElement,
+    in app: XCUIApplication,
+    file: StaticString = #filePath,
+    line: UInt = #line
+  ) {
+    let confirm = app.buttons["event.creation.confirm"]
+    XCTAssertTrue(candidate.waitForExistence(timeout: 5), file: file, line: line)
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5), file: file, line: line)
+    for _ in 0..<6 where candidate.frame.midY >= confirm.frame.minY - 12 {
+      app.swipeUp()
+    }
+    XCTAssertTrue(candidate.isHittable, file: file, line: line)
+    XCTAssertLessThan(candidate.frame.midY, confirm.frame.minY - 12, file: file, line: line)
+    candidate.tap()
   }
 
   @MainActor

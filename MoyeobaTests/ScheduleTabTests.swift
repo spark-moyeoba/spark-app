@@ -13,6 +13,14 @@ final class ScheduleTabTests: XCTestCase {
     XCTAssertEqual(days.count, 7)
     XCTAssertEqual(MoyeobaDateText.dateIdentifier(days.first!), "2026-03-30")
     XCTAssertEqual(MoyeobaDateText.dateIdentifier(days.last!), "2026-04-05")
+    XCTAssertEqual(CalendarPage.sevenDayTitle(from: today), "2026년 3월 30일 – 4월 5일")
+    let tomorrow = CalendarPage.adding(.day, value: 1, to: today)
+    let previousDay = calendar.startOfDay(for: today)
+    XCTAssertEqual(
+      HomeCalendarSelection.validDate(previousDay, for: tomorrow),
+      calendar.startOfDay(for: tomorrow))
+    let selectedLater = CalendarPage.adding(.day, value: 2, to: today)
+    XCTAssertEqual(HomeCalendarSelection.validDate(selectedLater, for: tomorrow), selectedLater)
     XCTAssertEqual(CalendarPage.visibleHours([], inWeekOf: today), 8..<18)
     let early = try schedule(
       id: uuid(901), ownerID: DemoCatalog.standard.currentUser.id,
@@ -26,6 +34,9 @@ final class ScheduleTabTests: XCTestCase {
     XCTAssertEqual(export.title, early.title)
     XCTAssertEqual(export.start, early.start)
     XCTAssertEqual(export.end, early.end)
+    let shared = ScheduleShareText.text(for: early)
+    XCTAssertTrue(shared.contains("2026-03-02 06:30 KST"))
+    XCTAssertTrue(shared.contains("2026-03-02 07:00 KST"))
   }
 
   func testCalendarUsesMondayWeeksAndHandlesLeapMonthAndSeoulMidnight() throws {
