@@ -223,9 +223,24 @@ C는 repository·domain·V2 shape를 바꾸지 않고 사용자가 이미 선택
 - Schedule 재입력 부담을 실제로 입증하지 않았으므로 legacy V2 demo snapshot은 P1 실제 계정에 자동·수동 승계하지 않고 기본 폐기합니다. Explicit Schedule-only import는 P1 범위에 넣지 않으며 이후 실사용 근거가 생기면 새 schema·consent 결정으로 재검토합니다.
 - P1 Gate 0 착수는 위 제품 위험을 수용한 provisional continuation입니다. P0.4 code의 outage 원격 gate는 2026-09-03 actual main `fa36a8a`의 full 통과로 별도 완료했지만, 이는 external E의 성공이나 P0.3 잔여 수동 sign-off를 완료한 것으로 간주하지 않습니다.
 
+### P1 Gate 0 — 실계정과 server authority 전환
+
+2026-09-24 [P1 Gate 0 결정 기록](P1_GATE_0_DRAFT.md)의 S1–S4 근거를 바탕으로 다음 P1 전환을 확정합니다. 이도향은 세 core member의 구두 합의를 확인했고 별도의 서면 승인·회의록은 없음을 기록했습니다. 아래 결정은 **P1 production bundle이 도입할 계약**입니다. 현재 P0.3/P0.4 실행 코드와 frozen V2 wire를 소급 변경하지 않으며, A1 착수에는 P0.3 actual sign-off와 P0.4 handoff 등 별도 entry gate가 남습니다.
+
+| 기존 결정·전제 | P1에서 적용할 결정 |
+|---|---|
+| P0.2의 단일 local app snapshot이 shared state와 Schedule 원문 모두의 durable authority | Shared users/groups/membership/events/participation/sessions와 private entitlement는 **server authoritative**입니다. App-owned durable state는 account-keyed Schedule 원문과 legacy discard disposition을 가진 `DeviceAccountStoreV3` 하나이며, provider credential은 SDK의 protected storage에 별도로 둡니다. Fresh complete server projection과 합성한 runtime root는 memory에서만 공개하고 shared projection disk cache는 만들지 않습니다. |
+| P0.3 E의 V2 이후 shape 변경은 명시적 migration 또는 typed unsupported | 미배포 demo identity의 **기존 V2만** 인식·quarantine한 뒤 실제 account의 빈 V3와 `discarded(sourceV2Digest)`를 원자 commit하는 irrecoverable default discard를 적용합니다. V2 data를 실제 account로 import하지 않고 frozen V2 decoder/golden을 보존합니다. 이 예외가 미래 V3 이후 schema 변경의 migration 원칙을 없애지는 않습니다. |
+| 모든 profile에 필요한 email·`isVerified`와 공유 V2 저장 | 실제 account의 private profile과 membership-visible public member summary를 분리합니다. Email은 private에서도 optional이며 member/group API에 email, Apple `sub`, entitlement와 StoreKit identifier를 내보내지 않습니다. Runtime/domain의 `isVerified`와 학교 이메일 badge는 제거하되 frozen V2 DTO/golden에는 legacy key를 보존합니다. |
+| 외부 dependency 없음, Simulator 기준 signing team 미고정·임시 Bundle ID | `io.github.spark-moyeoba.moyeoba`를 explicit primary App ID로 확정하고 SIWA를 활성화했습니다. Native `AuthenticationServices` → Supabase Auth ID-token 교환을 사용하며 `supabase-swift` `2.54.1`을 exact pin합니다. Provider SDK의 protected session persistence를 쓰고 자체 token/session protocol은 만들지 않습니다. Web OAuth·Services ID·`.p8` flow는 P1 native-only 범위 밖입니다. |
+| Local repository의 product-rule 권한 검사와 offline Schedule mutation | Server는 provider session에서 actor를 유도하고 membership/role, RLS와 명시적 transactional RPC로 shared command를 검증합니다. P1 authenticated product는 network-required이며 authoring device의 Schedule mutation도 online에서만 허용합니다. Raw Schedule은 device-only, server에는 derived busy만 publish합니다. |
+| P0.3 local Event/participation 전이와 P0.2 Apple Calendar busy의 client hard-feasibility | Open Event의 join/leave와 record 부재 의미를 server command로 이전합니다. Capacity/waitlist server migration은 P1.1로 연기하고 P1 server Event는 `capacity=nil`, `waitlist=[]`로 제한합니다. Apple Calendar busy는 정상 client의 hard feasibility 입력으로 유지하되 server confirm의 강제 guard는 published Schedule busy에 한정합니다. |
+
+P0.1의 Substitute/대타를 P1에서 구현한다는 초기 약속은 open participation 모델에서 **obsolete**로 판정합니다. 필요한 근거가 생기면 별도 개념으로 재설계합니다. P1 Core는 account deletion을 포함하지 않으므로 local development/Ad Hoc 배포로 제한하며 TestFlight/App Store 배포 전에는 삭제·보존 계약을 별도 blocking scope로 해결합니다. A1–A3 순서, API/profile 세부 경계, 검증 3층과 유동적인 업무일 계획은 [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md)과 [Gate 0 결정 기록](P1_GATE_0_DRAFT.md)이 소유합니다.
+
 ### P1
 
-정확한 범위는 P0.4 UI/UX·사용자 검증 후 결정하며, 아래 항목은 후보입니다.
+아래 목록은 Gate 0 이전의 후보 기록입니다. 확정된 P1 Core 범위·연기 항목은 위 Gate 0 결정과 [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md)을 따릅니다.
 
 - 실제 인증과 그룹 생성·가입
 - Backend synchronization과 network repository

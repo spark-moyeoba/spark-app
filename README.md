@@ -1,6 +1,6 @@
 # Moyeoba
 
-Moyeoba는 그룹 활동의 참여자를 관리하고, 필요할 때 구성원의 시간표를 비교해 최적의 모임 시간을 찾아주는 앱입니다. 현재 구현 범위는 실제 로그인을 마친 사용자를 가정한 **P0.4 UI/UX Polish 단계의 local-first prototype**입니다.
+Moyeoba는 그룹 활동의 참여자를 관리하고, 필요할 때 구성원의 시간표를 비교해 최적의 모임 시간을 찾아주는 앱입니다. 현재 실행 앱은 실제 로그인을 마친 사용자를 가정한 **P0.4 local-first prototype**입니다. P1 Gate 0에서 실제 Apple 로그인과 Supabase 전환 방향을 확정했지만 production 앱에는 아직 연결하지 않았습니다.
 
 ## 현재 구현된 흐름
 
@@ -73,11 +73,11 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 - **P0.1:** InMemory 기반 일정 CRUD, 모임 생성·추천, 조회, RSVP·대기와 리마인드 UX 검증
 - **P0.2:** 당일 포함 추천 우선 scheduling과 검색 종료 상한, Event 수정·취소, single versioned JSON persistence와 recovery, 확장 waitlist, Apple Calendar busy 반영·one-way export와 품질 보강
 - **P0.3:** 그룹 역할·추천 policy, 활동 직접 생성과 열린 participation, 재개 가능한 일정 조율로 제품 모델 정렬
-- **P0.4:** 화면 책임 분리, 홈 3-섹션 재편, 활동·일정 흐름 정리와 실제 사용자 검증
-- **P1:** 실제 인증과 그룹 생성·가입, backend 동기화, 사용자별 기본 시간표, Calendar 연동 고도화, 반복 모임, 알림·초대 링크와 OCR import
+- **P0.4:** 화면 책임 분리, 홈 3-섹션 재편, 활동·일정 흐름 정리와 internal 관찰 반영. External participant validation은 합의에 따라 실행하지 않음
+- **P1 Core:** native Sign in with Apple·Supabase 계정, 그룹 생성·가입, 사용자별 시간표/busy와 server-authoritative 활동·일정 조율의 두 실계정 흐름 검증. Calendar 고도화, 반복 모임, 알림·OCR은 P1.x 후보
 - **P2:** 낯선 사용자 공강 matching, 고급 추천·개인화와 운영 분석
 
-현재 실행 순서와 완료 판정은 [P0.4 구현 계획](docs/P0_4_IMPLEMENTATION_PLAN.md)을 참고합니다.
+현재 P1 결정과 A1 착수 조건은 [Gate 0 결정 기록](docs/P1_GATE_0_DRAFT.md)과 [P1 구현 계획](docs/P1_IMPLEMENTATION_PLAN.md)을 참고합니다. P0.3의 실제 VoiceOver 확인은 별도 선행조건으로 남아 있습니다.
 
 ## Known limitations
 
@@ -86,8 +86,8 @@ Pull Request CI는 SchedulingEngine test, clean app build와 unit test를 실행
 - 일정 조율은 `전원 / 운영진 전원 / 최대 참석` 추천 기준 중 하나를 사용하며 사람별 필수 지정이나 별도 최소 인원을 두지 않습니다.
 - Apple Calendar 연동은 현재 사용자의 busy-only 입력과 사용자 주도 one-way copy입니다. Export한 복사본을 모임 수정·취소 시 자동 갱신·삭제하지 않으며 managed link, background sync와 durable busy cache가 없습니다.
 - Export한 Calendar 복사본은 reschedule 후보에서 self-conflict가 될 수 있어 현재 시간 baseline은 별도로 유지합니다.
-- V3 migration, 실제 알림·초대/deep link, OCR 입력, 반복 모임은 구현되어 있지 않습니다. E에서 V2를 고정했으므로 향후 durable shape 변경은 V3와 명시적 migration을 전제로 합니다.
+- V3, 실제 알림·초대/deep link, OCR 입력, 반복 모임은 구현되어 있지 않습니다. P1에서 미배포 demo V2는 실제 계정으로 import하지 않고 default discard하기로 결정했으며, 현재 앱의 frozen V2 wire는 변경하지 않습니다.
 
 ## Contributing
 
-작은 commit으로 구현 과정을 남기되, 사용자에게 확인 가능한 수직 흐름 단위로 통합 PR을 만듭니다. 자세한 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md), [작업 workflow](docs/WORKFLOW.md), 완료된 [P0.1](docs/P0_1_IMPLEMENTATION_PLAN.md)·[P0.2](docs/P0_2_IMPLEMENTATION_PLAN.md)·[P0.3 계획](docs/P0_3_IMPLEMENTATION_PLAN.md)과 현재 [P0.4 계획](docs/P0_4_IMPLEMENTATION_PLAN.md)을 따릅니다.
+작은 commit으로 구현 과정을 남기되, 사용자에게 확인 가능한 수직 흐름 단위로 통합 PR을 만듭니다. 자세한 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md), [작업 workflow](docs/WORKFLOW.md), [P0.1](docs/P0_1_IMPLEMENTATION_PLAN.md)·[P0.2](docs/P0_2_IMPLEMENTATION_PLAN.md)·[P0.3](docs/P0_3_IMPLEMENTATION_PLAN.md)·[P0.4](docs/P0_4_IMPLEMENTATION_PLAN.md)의 기록과 [P1 구현 계획](docs/P1_IMPLEMENTATION_PLAN.md)을 따릅니다.

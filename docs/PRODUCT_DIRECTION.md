@@ -395,7 +395,7 @@ P0.3에서는 새 기능을 대량 추가하기보다 **기존 구현을 제품 
 
 ---
 
-### 현재: P0.4 — UI/UX Polish
+### P0.4 — UI/UX Polish (현재 실행 앱의 UI baseline)
 
 Product model이 정리된 뒤 화면을 다시 구성한다.
 
@@ -433,7 +433,7 @@ Product model이 정리된 뒤 화면을 다시 구성한다.
 
 ### P1
 
-P1에서는 실제 서비스에 필요한 확장 기능을 붙인다. 정확한 범위는 P0.4 UI/UX Polish 결과와 실제 사용자 검증을 바탕으로 다시 결정하며, 후보는 다음과 같다.
+P1 Gate 0에서 실제 Apple 계정과 Supabase를 이용한 두 multi-user vertical slice의 correctness를 우선 범위로 확정했다. 아래는 Gate 0 이전 후보 기록이며, 실제 포함·연기 범위는 [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md)을 따른다. P0.4 external participant validation은 실행하지 않았으므로 제품 사용성 근거를 확보한 것으로 간주하지 않는다.
 
 - 실제 인증과 그룹 생성/가입
 - backend synchronization

@@ -1,0 +1,2 @@
+-- S4 creates random local Auth users and scoped proof data through service-only helpers.
+-- Keeping seed empty makes the caller matrix independent of durable credentials or identities.
