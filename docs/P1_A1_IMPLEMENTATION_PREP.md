@@ -415,7 +415,7 @@ Targeted review는 최소 세 번 수행합니다.
 이 문서 작성으로 다음 blocker가 닫히지는 않습니다.
 
 - P0.3 actual sign-off와 P0.4 internal handoff에 대한 세 core member 합의
-- Gate 0 문서 묶음의 PR/merge provenance와 최신 `main` 기준 정합 확인
+- Gate 0 문서 묶음이 반영된 최신 `main` 기준 재검토·link 정합 확인
 - 회의에서 범위를 정할 P0.4 기존 제품 UI 소규모 후속 수정(사용자 결정: Gate 0 뒤 다음 단계 전)
 
 이 A1 entry 조건이 모두 닫히기 전에는 root `supabase/`, production dependency/wiring, `feat/account-foundation` branch를 만들지 않습니다.

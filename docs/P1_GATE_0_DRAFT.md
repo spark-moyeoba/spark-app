@@ -1,15 +1,15 @@
 # Moyeoba P1 Gate 0 결정 기록
 
-> **상태: Gate 0 결정 확정(2026-09-24), repository PR/merge provenance 대기.** S1–S4의 최소 pass 근거와 backend backup 환경 재현을 기록했습니다. 이도향은 세 core member의 구두 합의를 확인했고, 업무일·review·handoff 기준은 고정 일정이 아닌 착수 시 조정 가능한 계획값으로 확정했습니다. 구두 합의는 각 구성원의 별도 서면 승인으로 표시하지 않습니다. P0.4 기존 제품 UI 후속 수정은 Gate 0 종료 조건이 아니며 다음 단계 전에 별도 처리합니다. **Gate 0 확정만으로 A1 production 착수를 승인하지 않습니다.**
+> **상태: Gate 0 결정 확정(2026-09-24), repository publication은 PR #33 소유.** S1–S4의 최소 pass 근거와 backend backup 환경 재현을 기록했습니다. 이도향은 세 core member의 구두 합의를 확인했고, 업무일·review·handoff 기준은 고정 일정이 아닌 착수 시 조정 가능한 계획값으로 확정했습니다. 구두 합의는 각 구성원의 별도 서면 승인으로 표시하지 않습니다. P0.4 기존 제품 UI 후속 수정은 Gate 0 종료 조건이 아니며 다음 단계 전에 별도 처리합니다. **Gate 0 확정만으로 A1 production 착수를 승인하지 않습니다.**
 
 이 문서는 [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md)의 Gate 0 item 1–11에 실제 선택값과 종료 조건을 배정합니다. 결과 계약은 provider 선택과 분리하고, Supabase 고유 구현은 아래 capability spike가 모두 통과할 때만 확정합니다.
 
 - 기준 main: `origin/main` `69ae90634c8b981edb7d739d910034438bdcccf1` (2026-09-03 확인, local `main`과 동일)
-- Gate 0 final provenance: 이 문서, [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md), [A1 구현 준비 계약](P1_A1_IMPLEMENTATION_PREP.md), [설계 supersede](DESIGN_DECISIONS.md), `Spikes/S1`–`S4` proof를 [PR #33](https://github.com/spark-moyeoba/spark-app/pull/33)에서 함께 review합니다. 최종 merge SHA는 merge 뒤 기록합니다.
+- Gate 0 final provenance: 이 문서, [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md), [A1 구현 준비 계약](P1_A1_IMPLEMENTATION_PREP.md), [설계 supersede](DESIGN_DECISIONS.md), `Spikes/S1`–`S4` proof를 [PR #33](https://github.com/spark-moyeoba/spark-app/pull/33)에서 함께 review합니다. 최종 merge SHA의 authoritative record는 해당 PR의 `mergeCommit` metadata입니다.
 - 제품·운영 입력: 2026-08-26 이도향 결정
 - Gate 0 완료: hosted Supabase project/ref/Seoul region, organization owner·billing 책임, S1–S4의 최소 pass 근거, Backend Gate의 pinned CLI·runner/runtime 구성요소·검증 순서·provenance 계약, A1–A3 계획 범위·review/handoff 기준, 2026-09-24 구두 합의 확인과 설계 supersede
-- Gate 0 후속 검증: S1의 만료 refresh·in-flight logout race·다른 기기 session은 이번 실기기 실행에서 미검증이며 A1 검증에 이월. PR URL과 merge SHA는 실제 publication 뒤 추가
-- A1 entry 미완료: P0.3 actual sign-off, P0.4 internal handoff 합의와 회의 후 UI 후속 범위, 이 문서 묶음의 PR/merge·최신 `main` 정합. 설계 supersede와 `AGENTS.md` 전환 cache는 이 changeset에서 갱신
+- Gate 0 후속 검증: S1의 만료 refresh·in-flight logout race·다른 기기 session은 이번 실기기 실행에서 미검증이며 A1 검증에 이월
+- A1 entry 미완료: P0.3 actual sign-off, P0.4 internal handoff 합의와 회의 후 UI 후속 범위, PR #33 반영 뒤 최신 `main` 정합. 설계 supersede와 `AGENTS.md` 전환 cache는 이 changeset에서 갱신
 - A1 merge 미완료: production root의 actual Backend Gate runner path/exact command와 원격 `backend-contract` 성공 provenance. 이는 Gate 0 종료 조건이 아니라 A1 merge condition입니다.
 - 로컬 Gate 0 재검토: CI outage cleanup actual main `69ae906` 기준으로 evidence 포함 범위, 링크, static syntax와 현재 실행 가능 검증을 재검토했습니다. 2026-09-24의 후속 S1 실기기·backend backup 재현은 아래에 별도 기록했습니다.
 - Merge 순서: 이 파일을 기준 P1 plan보다 먼저 단독 merge하지 않고 같은 P1 문서 변경에 포함
@@ -399,7 +399,7 @@ A2는 `AccountID = UUID` 계약만 사용하므로 entry gate 뒤 A1과 일부 �
 7. P1 계획의 authority/V2/profile/dependency supersede 항목을 [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)에 추가
 8. 아래 세 core member 구두 합의 기록과 기록 날짜 확인
 
-Secret이나 실제 개인 정보는 이 문서와 합의 기록에 남기지 않습니다. PR URL은 위에 기록했고 최종 merge SHA는 실제 merge 뒤 provenance 항목에 추가합니다.
+Secret이나 실제 개인 정보는 이 문서와 합의 기록에 남기지 않습니다. 이 문서는 PR URL을 기록하고 최종 merge SHA는 위 PR의 `mergeCommit` metadata로 확인합니다.
 
 ### 세 core member 합의 기록
 
