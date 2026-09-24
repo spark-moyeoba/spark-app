@@ -2,7 +2,7 @@
 
 이 파일은 구현·review 중 항상 적용하는 project-wide runtime contract의 single source of truth입니다. Branch·PR·협업·검증 절차는 [WORKFLOW.md](docs/WORKFLOW.md), 제품·architecture 결정과 이력은 [DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md), 현재 묶음의 범위와 순서는 해당 implementation plan이 소유합니다.
 
-Contract cache verified through: P0.4 final automated gate (`fa36a8a`); active bundle: P1 Gate 0 (provisional; External P0.4 E waived)
+Contract cache verified through: P0.4 final automated gate (`fa36a8a`); P1 Gate 0 decision recorded 2026-09-24; active bundle: A1 entry preparation (P0.3 actual sign-off and P0.4 handoff pending)
 
 ## Context loading
 
@@ -14,9 +14,9 @@ Contract cache verified through: P0.4 final automated gate (`fa36a8a`); active b
 
 - 날짜 계산은 `Asia/Seoul`, 월요일 시작, 주입 clock을 사용하고 View에 직접 결합하지 않습니다. Test는 fixed clock·Seoul calendar·deterministic UUID를 사용합니다. → `docs/DESIGN_DECISIONS.md` §6–7
 - Scheduling adapter는 Seoul 기준 같은 날짜의 range만 허용하고 자정을 넘는 candidate/Event를 거부하며 timezone 실패를 typed app error로 변환합니다. → `docs/DESIGN_DECISIONS.md` §11
-- P0.3의 persisted root는 배포 전 V2이며 A–D의 최종 shape를 E golden fixture로 고정합니다. E 이후 durable shape 변경은 V2를 덮어쓰지 않고 V3와 명시적 migration으로 처리합니다. 다른 유효 version은 번호를 보존한 `unsupportedVersion`이며, encode는 deterministic/canonical이고 commit은 atomic full-root replace입니다. → `docs/P0_3_IMPLEMENTATION_PLAN.md` “Persisted schema 전략”, `docs/DESIGN_DECISIONS.md` “P0.3 E — release gate와 V2 고정”
+- 현재 P0.3/P0.4 persisted root는 배포 전 V2이며 A–D의 최종 shape를 E golden fixture로 고정합니다. V2를 덮어쓰지 않고 다른 유효 version은 번호를 보존한 `unsupportedVersion`이며, encode는 deterministic/canonical이고 commit은 atomic full-root replace입니다. P1에서 **미배포 demo V2만** 실제 account로 import하지 않고 `DeviceAccountStoreV3`의 `discarded(sourceV2Digest)`로 default discard하는 예외를 Gate 0에서 확정했습니다. 그 외 미래 durable shape 변경은 명시적 migration/unsupported 계약을 따릅니다. → `docs/P0_3_IMPLEMENTATION_PLAN.md` “Persisted schema 전략”, `docs/DESIGN_DECISIONS.md` “P0.3 E — release gate와 V2 고정”, “P1 Gate 0 — 실계정과 server authority 전환”
 - Domain type은 `Codable`로 만들지 않습니다. Wire shape와 엄격한 mapping은 versioned persistence DTO/codec 경계에만 둡니다. → `Moyeoba/AppPersistence.swift`
-- Production durable state는 하나의 app snapshot이 authoritative하며 mutation 실패 시 snapshot과 revision을 바꾸지 않습니다. Repository command는 invariant가 성립한 새 root를 한 번만 commit합니다. → `docs/DESIGN_DECISIONS.md` §8, §10
+- 현재 P0.3/P0.4 production durable state는 하나의 app snapshot이 authoritative하며 mutation 실패 시 snapshot과 revision을 바꾸지 않습니다. Repository command는 invariant가 성립한 새 root를 한 번만 commit합니다. P1에서는 shared state를 server authoritative로 옮기고 device Schedule만 account-keyed V3에 durable하게 보존합니다. 전환 전까지 현행 snapshot 계약을 임의로 변경하지 않습니다. → `docs/DESIGN_DECISIONS.md` §8, §10 및 “P1 Gate 0 — 실계정과 server authority 전환”
 - `AttendancePolicy`와 engine required set은 Event에 저장하지 않습니다. Policy는 조율 입력이며 확정 Event 재조율 때 다시 선택합니다. → `docs/DESIGN_DECISIONS.md` “P0.3 B — 일정 추천 정책”
 - Participation status는 `attending`/`waitlisted`만 사용합니다. 미참여·참여 취소는 participant record 부재이며, 향후 RSVP·초대 응답은 별도 개념으로 검토합니다. → `docs/DESIGN_DECISIONS.md` “P0.3 C — 활동 생성과 participation 모델”
 - `SchedulingSession`에는 재개에 필요한 사용자 입력만 저장하고 추천 결과·materialization·선택 candidate는 저장하지 않습니다. 재개는 absolute deadline을 연장하지 않으며, 같은 Event에는 coordinating 재조율 세션을 하나만 허용합니다. Event 생성/재조율 확정과 세션 종결, Event 취소와 관련 재조율 세션 취소는 각각 하나의 root transaction입니다. → `docs/DESIGN_DECISIONS.md` “P0.3 D — 재개 가능한 일정 조율”

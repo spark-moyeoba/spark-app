@@ -8,7 +8,8 @@ Spark는 프로젝트 및 팀 이름이고, Moyeoba는 iOS 앱의 제품명입�
 - 완료된 P0.1 통합 PR 범위와 작업 체크리스트: [docs/P0_1_IMPLEMENTATION_PLAN.md](docs/P0_1_IMPLEMENTATION_PLAN.md)
 - 완료된 P0.2 통합 PR 범위와 완료 기준: [docs/P0_2_IMPLEMENTATION_PLAN.md](docs/P0_2_IMPLEMENTATION_PLAN.md)
 - 완료된 P0.3 묶음 범위와 잔여 sign-off: [docs/P0_3_IMPLEMENTATION_PLAN.md](docs/P0_3_IMPLEMENTATION_PLAN.md), [docs/P0_3_RELEASE_GATE.md](docs/P0_3_RELEASE_GATE.md)
-- 현재 P0.4 UI/UX Polish 범위와 완료 기준: [docs/P0_4_IMPLEMENTATION_PLAN.md](docs/P0_4_IMPLEMENTATION_PLAN.md)
+- P0.4 UI/UX Polish 범위와 완료 기준: [docs/P0_4_IMPLEMENTATION_PLAN.md](docs/P0_4_IMPLEMENTATION_PLAN.md)
+- 확정된 P1 Gate 0 결정과 A1–A3 실행 순서: [docs/P1_GATE_0_DRAFT.md](docs/P1_GATE_0_DRAFT.md), [docs/P1_IMPLEMENTATION_PLAN.md](docs/P1_IMPLEMENTATION_PLAN.md)
 - 제품·architecture·concurrency 결정과 보류 범위: [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md)
 
 ## 기본 작업 흐름
@@ -30,7 +31,7 @@ Issue 번호는 선택 사항입니다. 새로운 기능, domain·architecture �
 
 ### Commit과 PR 단위
 
-P0.1·P0.2·P0.3의 세부 책임과 순서는 완료 기록으로 유지하고, P0.4는 A~E 묶음을 기본 실행 단위로 사용합니다. 작업 항목을 GitHub PR과 기계적으로 1:1 대응시키지 않으며 독립적인 review 가치가 확인될 때만 묶음을 조정합니다. 이미 완료한 묶음은 각 구현 계획의 현황을 따르며 숫자를 맞추려고 history를 다시 만들지 않습니다.
+P0.1–P0.4의 세부 책임과 순서는 완료 기록으로 유지합니다. P1은 A1→A2→A3를 안전한 실행 단위로 나누되 작업 항목을 GitHub PR과 기계적으로 1:1 대응시키지 않습니다. 독립적인 review 가치가 확인될 때만 묶음을 조정하며, 이미 완료한 묶음은 각 구현 계획의 현황을 따릅니다.
 
 구현 과정은 되돌리거나 검토하기 쉬운 작은 local commit으로 남깁니다. 같은 수직 흐름의 구현과 test가 완료되면 한 번 push하고 하나의 PR을 만듭니다.
 
@@ -41,7 +42,7 @@ P0.1·P0.2·P0.3의 세부 책임과 순서는 완료 기록으로 유지하고,
 - 구현과 test를 함께 봐야 의미가 있는 변경
 - 독립적인 review 가치가 작고 같은 파일을 반복 수정하는 변경
 
-독립적으로 build·검증할 수 있는 architecture 변경이나 서로 관련 없는 기능은 별도 PR로 분리합니다. 현재 세부 묶음과 dependency는 [P0.4 구현 계획](docs/P0_4_IMPLEMENTATION_PLAN.md)을 따릅니다.
+독립적으로 build·검증할 수 있는 architecture 변경이나 서로 관련 없는 기능은 별도 PR로 분리합니다. P1 세부 묶음과 dependency는 [P1 구현 계획](docs/P1_IMPLEMENTATION_PLAN.md)을 따르며, A1 production 착수 전에는 [Gate 0 기록](docs/P1_GATE_0_DRAFT.md)의 별도 entry gate를 확인합니다.
 
 ## Pull Request
 

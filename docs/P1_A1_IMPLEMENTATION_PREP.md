@@ -1,6 +1,6 @@
 # Moyeoba P1 A1 구현 준비 계약
 
-> **상태: implementation preparation only.** 2026-08-28 기준 [P1 Gate 0 초안](P1_GATE_0_DRAFT.md)과 [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md)의 A1 계약을 DTO, 상태, migration, test와 task 단위로 내린 문서입니다. 이 문서는 Gate 0 확정이나 A1 production entry 승인이 아니며 production branch, migration 또는 app wiring을 선행하지 않습니다. 상위 문서와 충돌하면 상위 계약을 먼저 고치고 이 문서를 함께 갱신합니다.
+> **상태: implementation preparation only.** [P1 Gate 0 결정](P1_GATE_0_DRAFT.md)은 2026-09-24 확정됐지만 A1 production entry는 별개로 대기 중입니다. 이 문서는 A1 계약을 DTO, 상태, migration, test와 task 단위로 내리며 production branch, migration 또는 app wiring을 선행하지 않습니다. 상위 문서와 충돌하면 상위 계약을 먼저 고치고 이 문서를 함께 갱신합니다.
 
 ## 1. 범위와 안전한 종료 상태
 
@@ -271,7 +271,7 @@ Spike의 disposable schema/RPC를 production으로 복사하지 않습니다. A1
    - pgTAP은 같은 private core에 fixed logical time을 전달해 경계를 검증합니다. Production에 mutable test-clock table이나 test-clock RPC를 배포하지 않습니다.
 4. **P1 Ad Hoc campaign configuration**
    - Schema/function과 별도 순차 migration에서 `p1-adhoc-2026`을 server configuration으로 넣습니다.
-   - `activeFrom` literal은 Gate 0이 실제 확정된 instant를 기록한 뒤에만 작성합니다.
+   - `activeFrom` literal은 Gate 0에서 정한 `2026-09-24T00:00:00+09:00`을 사용합니다. 실제 grant 발급은 A1 backend 배포와 campaign 활성화 뒤 시작합니다.
    - `activeUntil`과 grant expiry는 `2027-01-01T00:00:00+09:00`, promotion lifetime grant는 금지합니다.
    - Disable은 이후 새 grant만 막고 기존 grant를 update/delete하지 않습니다.
 
@@ -410,16 +410,14 @@ Targeted review는 최소 세 번 수행합니다.
 
 ## 8. Production 시작 전 남은 blocker
 
-2026-09-03 local Gate 0 재검토에서 CI outage cleanup actual main `69ae906` 기준 정합, 폐기된 ledger link 제거, repository-contained S1–S4 proof와 local link/static syntax 검증을 완료했습니다. Gate 0 확정이나 production branch 생성은 수행하지 않았습니다.
+2026-09-03 local 재검토 이후 2026-09-24에 S1 실기기 proof, S3/S4 backup 환경 재현, 유동적인 A1–A3 계획 범위·review/handoff 기준과 설계 supersede를 Gate 0 기록에 추가했습니다. Gate 0 결정은 확정했지만 production branch는 생성하지 않았습니다.
 
 이 문서 작성으로 다음 blocker가 닫히지는 않습니다.
 
-- Gate 0 세 core member 합의와 S1 Apple provider/실기기 증거
-- A1–A3 업무일 추정, backend review 가능 시간, backup reproduction/handoff 기록
 - P0.3 actual sign-off와 P0.4 internal handoff에 대한 세 core member 합의
-- `DESIGN_DECISIONS.md` supersede와 root `AGENTS.md` P1 authority/cache 갱신
-- Gate 0 확정 instant를 사용한 `p1-adhoc-2026.activeFrom` literal
+- Gate 0 문서 묶음의 PR/merge provenance와 최신 `main` 기준 정합 확인
+- 회의에서 범위를 정할 P0.4 기존 제품 UI 소규모 후속 수정(사용자 결정: Gate 0 뒤 다음 단계 전)
 
-이 조건이 모두 닫히기 전에는 root `supabase/`, production dependency/wiring, `feat/account-foundation` branch를 만들지 않습니다.
+이 A1 entry 조건이 모두 닫히기 전에는 root `supabase/`, production dependency/wiring, `feat/account-foundation` branch를 만들지 않습니다.
 
 Production Backend Gate runner path/exact command와 원격 green provenance는 Gate 0 blocker가 아니라 위 Backend Gate 절의 **A1 merge blocker**입니다. Gate 0 proof의 S3/S4 runner를 production root로 복사했다고 가정하지 말고, A1 migration과 test surface가 확정된 뒤 필요한 부분만 이식·review합니다.
