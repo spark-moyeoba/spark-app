@@ -2,12 +2,107 @@ import CoreImage
 import XCTest
 
 final class MoyeobaUITests: XCTestCase {
+  @MainActor
+  func testScheduleMenuOpensExportAndShareSelection() {
+    let app = launch(scenario: "standard")
+    app.tabBars.buttons["시간표"].tap()
+    tap(app.buttons["schedule.add"], in: app)
+    tap(app.buttons["schedule.export"], in: app)
+    XCTAssertTrue(app.navigationBars["캘린더에 추가"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Apple 캘린더에 저장할 일정을 선택하세요"].exists)
+    let exportRow = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "schedule.export.")
+    ).firstMatch
+    XCTAssertTrue(exportRow.waitForExistence(timeout: 5))
+    exportRow.tap()
+    XCTAssertTrue(
+      app.textFields.matching(NSPredicate(format: "value == %@", "자료구조")).firstMatch
+        .waitForExistence(timeout: 5))
+    keepScreenshot(named: "Schedule Apple Calendar export editor", from: app)
+    app.terminate()
+    let reopened = launch(scenario: "standard")
+    reopened.tabBars.buttons["시간표"].tap()
+    tap(reopened.buttons["schedule.add"], in: reopened)
+    tap(reopened.buttons["schedule.share"], in: reopened)
+    XCTAssertTrue(reopened.navigationBars["일정 공유하기"].waitForExistence(timeout: 5))
+    XCTAssertTrue(reopened.staticTexts["공유할 일정을 선택하세요"].exists)
+    XCTAssertTrue(reopened.buttons.containing(.staticText, identifier: "자료구조").firstMatch.exists)
+  }
+
+  @MainActor
+  func testGroupSelectionScopesActivitiesAndPreservesSelectionAcrossTabs() {
+    let app = launch(scenario: "multiple-groups")
+    openDemoGroupDetail(in: app)
+    XCTAssertTrue(app.staticTexts["프로젝트 킥오프"].waitForExistence(timeout: 5))
+    tap(app.buttons["group.selector"], in: app)
+    tap(app.buttons["독서 모임"], in: app)
+    XCTAssertTrue(app.staticTexts["아직 확정된 활동이 없어요."].waitForExistence(timeout: 5))
+    assertDoesNotExist(app.staticTexts["프로젝트 킥오프"])
+    app.tabBars.buttons["홈"].tap()
+    app.tabBars.buttons["그룹"].tap()
+    XCTAssertTrue(app.navigationBars["독서 모임"].waitForExistence(timeout: 5))
+    tap(app.buttons["group.selector"], in: app)
+    tap(app.buttons["캠퍼스 프로젝트"], in: app)
+    XCTAssertTrue(app.staticTexts["프로젝트 킥오프"].waitForExistence(timeout: 5))
+    keepScreenshot(named: "Design alignment group selector", from: app)
+  }
+
+  @MainActor
+  func testRecurringScheduleMonthWeekAndRelaunch() {
+    let storeID = UUID().uuidString.lowercased()
+    let app = launchPersistence(scenario: "empty", storeID: storeID)
+    app.tabBars.buttons["시간표"].tap()
+    tap(app.buttons["schedule.add"], in: app)
+    XCTAssertTrue(app.buttons["schedule.export"].exists)
+    XCTAssertTrue(app.buttons["schedule.share"].exists)
+    tap(app.buttons["schedule.add.recurring"], in: app)
+    let title = "정기 수업 UI"
+    let field = app.textFields["schedule.form.title"]
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.tap()
+    field.typeText(title)
+    tap(app.buttons["schedule.form.save"], in: app)
+    XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5))
+    keepScreenshot(named: "Design alignment monthly calendar", from: app)
+    tap(app.segmentedControls.buttons["주간"], in: app)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["schedule.week.grid"].waitForExistence(timeout: 5))
+    keepScreenshot(named: "Design alignment weekly timetable", from: app)
+    tap(app.buttons["다음 주"], in: app)
+    XCTAssertTrue(app.buttons[title].firstMatch.waitForExistence(timeout: 5))
+    app.terminate()
+    let relaunched = launchPersistence(scenario: "standard", storeID: storeID)
+    relaunched.tabBars.buttons["시간표"].tap()
+    XCTAssertTrue(relaunched.buttons[title].waitForExistence(timeout: 5))
+    assertDoesNotExist(relaunched.buttons["자료구조"])
+    tap(relaunched.segmentedControls.buttons["주간"], in: relaunched)
+    tap(relaunched.buttons["다음 주"], in: relaunched)
+    XCTAssertTrue(relaunched.buttons[title].firstMatch.waitForExistence(timeout: 5))
+  }
+
+  @MainActor
+  func testWeekGridDragOpensEditableRecurringDraft() {
+    let app = launch(scenario: "empty")
+    app.tabBars.buttons["시간표"].tap()
+    tap(app.segmentedControls.buttons["주간"], in: app)
+    tap(app.switches["schedule.week.draw"], in: app)
+    let grid = app.descendants(matching: .any)["schedule.week.grid"]
+    XCTAssertTrue(grid.waitForExistence(timeout: 5))
+    let start = grid.coordinate(withNormalizedOffset: CGVector(dx: 0.23, dy: 0.35))
+    let end = grid.coordinate(withNormalizedOffset: CGVector(dx: 0.23, dy: 0.55))
+    start.press(forDuration: 0.1, thenDragTo: end)
+    XCTAssertTrue(app.textFields["schedule.form.title"].waitForExistence(timeout: 5))
+    scrollToHittable(app.switches["schedule.form.weekly"], in: app)
+    XCTAssertEqual(app.switches["schedule.form.weekly"].value as? String, "1")
+    tap(app.buttons["schedule.form.cancel"], in: app)
+  }
+
   override func setUpWithError() throws {
     continueAfterFailure = false
   }
 
   @MainActor
-  func testStandardFixtureShowsThreeTabsAndProfile() {
+  func testStandardFixtureShowsFourTabsAndProfile() {
     let app = launch(scenario: "standard")
 
     XCTAssertTrue(app.navigationBars["홈"].waitForExistence(timeout: 5))
@@ -15,15 +110,15 @@ final class MoyeobaUITests: XCTestCase {
       app.descendants(matching: .any)["home.content"]
         .waitForExistence(timeout: 5)
     )
-    XCTAssertEqual(app.tabBars.buttons.count, 3)
+    XCTAssertEqual(app.tabBars.buttons.count, 4)
     assertDoesNotExist(app.tabBars.buttons["모임"])
-    let homeGroup = app.buttons[
-      "home.group.00000000-0000-4000-8000-000000000010"
-    ]
-    XCTAssertTrue(homeGroup.waitForExistence(timeout: 5))
-    XCTAssertEqual(homeGroup.label, "캠퍼스 프로젝트 그룹")
+    XCTAssertTrue(app.tabBars.buttons["그룹"].exists)
+    XCTAssertTrue(app.descendants(matching: .any)["home.calendar"].exists)
+    XCTAssertEqual(
+      app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.calendar.day."))
+        .count, 7)
     keepScreenshot(
-      named: "P0.4 E home group discoverability",
+      named: "Design alignment home calendar",
       from: app
     )
 
@@ -87,11 +182,11 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertTrue(scheduleTab.isSelected)
     XCTAssertTrue(app.buttons["자료구조"].waitForExistence(timeout: 5))
 
-    let profileTab = app.tabBars.buttons["내 정보"]
+    let profileTab = app.tabBars.buttons["설정"]
     XCTAssertTrue(profileTab.exists)
     profileTab.tap()
     XCTAssertTrue(
-      app.navigationBars["내 정보"].waitForExistence(timeout: 5)
+      app.navigationBars["설정"].waitForExistence(timeout: 5)
     )
     XCTAssertTrue(profileTab.isSelected)
     XCTAssertTrue(app.staticTexts["김민서"].waitForExistence(timeout: 5))
@@ -126,6 +221,7 @@ final class MoyeobaUITests: XCTestCase {
       app.descendants(matching: .any)["home.upcoming.empty"],
       in: app
     )
+    tap(app.buttons["일정 조율 중"], in: app)
     scrollToHittable(
       app.descendants(matching: .any)["home.sessions.empty"],
       in: app
@@ -137,7 +233,7 @@ final class MoyeobaUITests: XCTestCase {
         .waitForExistence(timeout: 5)
     )
 
-    app.tabBars.buttons["내 정보"].tap()
+    app.tabBars.buttons["설정"].tap()
     XCTAssertTrue(app.staticTexts["김민서"].waitForExistence(timeout: 5))
     XCTAssertTrue(
       app.descendants(matching: .any)["profile.verified"]
@@ -160,6 +256,7 @@ final class MoyeobaUITests: XCTestCase {
   @MainActor
   func testHomeResumesCoordinatingSessionDirectly() {
     let app = launch(scenario: "coordinating-session")
+    tap(app.buttons["일정 조율 중"], in: app)
     let session = app.descendants(matching: .any)[
       "home.session.00000000-0000-4000-8000-000000000040"
     ]
@@ -284,6 +381,10 @@ final class MoyeobaUITests: XCTestCase {
         firstMember.waitForExistence(timeout: 5)
       )
       scrollToHittable(firstMember, in: app)
+      // A row can be hittable while its bottom is still behind the floating tab bar.
+      for _ in 0..<3 where firstMember.frame.maxY > app.tabBars.firstMatch.frame.minY {
+        app.swipeUp()
+      }
       let visibleTop = app.navigationBars.firstMatch.frame.maxY
       let visibleBottom = app.tabBars.firstMatch.frame.minY
       XCTAssertGreaterThanOrEqual(firstMember.frame.minY, visibleTop)
@@ -297,7 +398,7 @@ final class MoyeobaUITests: XCTestCase {
         from: app
       )
 
-      app.navigationBars["캠퍼스 프로젝트"].buttons["홈"].tap()
+      app.tabBars.buttons["홈"].tap()
       openDemoEventDetail(in: app)
       let participationAction = app.buttons[
         "event.detail.participation.leave"
@@ -657,6 +758,9 @@ final class MoyeobaUITests: XCTestCase {
     assertValue("승인 대기", for: firstEntry)
     assertValue("승인 대기", for: secondEntry)
 
+    // Bring the management section above the pinned participation controls.
+    // XCTest can report partially covered buttons as hittable.
+    app.scrollViews.firstMatch.swipeUp()
     tap(
       app.buttons["event.detail.waitlist.approve.\(firstParticipantID)"],
       in: app
@@ -939,7 +1043,7 @@ final class MoyeobaUITests: XCTestCase {
     XCTAssertTrue(eventsIdentifier.hasPrefix(eventsPrefix))
     let eventIDSuffix = String(eventsIdentifier.dropFirst(eventsPrefix.count))
 
-    app.navigationBars["캠퍼스 프로젝트"].buttons["홈"].tap()
+    app.tabBars.buttons["홈"].tap()
     XCTAssertTrue(app.navigationBars["홈"].waitForExistence(timeout: 5))
 
     let homeEvent = app.descendants(matching: .any)[
@@ -1319,6 +1423,7 @@ final class MoyeobaUITests: XCTestCase {
     let addButton = app.buttons["schedule.add"]
     XCTAssertTrue(addButton.waitForExistence(timeout: 5))
     addButton.tap()
+    app.buttons["schedule.add.single"].tap()
     XCTAssertTrue(
       app.navigationBars["일정 등록"].waitForExistence(timeout: 5)
     )
@@ -1382,6 +1487,7 @@ final class MoyeobaUITests: XCTestCase {
         .waitForExistence(timeout: 5)
     )
     tap(app.buttons["schedule.add"], in: app)
+    tap(app.buttons["schedule.add.single"], in: app)
 
     let titleField = app.textFields["schedule.form.title"]
     XCTAssertTrue(titleField.waitForExistence(timeout: 5))
@@ -1609,10 +1715,7 @@ final class MoyeobaUITests: XCTestCase {
 
   @MainActor
   private func openDemoGroupDetail(in app: XCUIApplication) {
-    let group = app.buttons[
-      "home.group.00000000-0000-4000-8000-000000000010"
-    ]
-    tap(group, in: app)
+    app.tabBars.buttons["그룹"].tap()
     XCTAssertTrue(
       app.descendants(matching: .any)["group.detail.content"]
         .waitForExistence(timeout: 5)

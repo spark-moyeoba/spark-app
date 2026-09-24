@@ -47,6 +47,55 @@ struct ScheduleEditorView: View {
           }
         }
 
+        if !isEditing {
+          Section {
+            Toggle(
+              "매주 반복",
+              isOn: Binding(
+                get: { model.draft.repeatUntil != nil },
+                set: { model.setWeeklyRepeat($0) }
+              )
+            )
+            .accessibilityIdentifier("schedule.form.weekly")
+            if model.draft.repeatUntil != nil {
+              DatePicker(
+                "반복 종료일",
+                selection: Binding(
+                  get: { model.draft.repeatUntil ?? model.draft.start },
+                  set: { model.draft.repeatUntil = $0 }
+                ), displayedComponents: .date
+              )
+              .accessibilityIdentifier("schedule.form.repeat-until")
+              ForEach(Array(zip([2, 3, 4, 5, 6, 7, 1], CalendarPage.weekdays)), id: \.0) {
+                weekday, title in
+                Toggle(
+                  "\(title)요일",
+                  isOn: Binding(
+                    get: { model.draft.weekdays.contains(weekday) },
+                    set: { selected in
+                      if selected {
+                        model.draft.weekdays.insert(weekday)
+                      } else {
+                        model.draft.weekdays.remove(weekday)
+                      }
+                    }
+                  )
+                )
+                .accessibilityIdentifier("schedule.form.weekday.\(weekday)")
+              }
+              if let error = model.validationError,
+                error != .emptyTitle, error != .invalidInterval
+              {
+                validationLabel(error)
+              }
+            }
+          } header: {
+            Text("정기 시간표")
+          } footer: {
+            Text("선택한 기간과 요일에 매주 등록해요. 각 날짜의 일정은 개별 수정·삭제할 수 있고, 다른 일정과 겹쳐도 괜찮아요.")
+          }
+        }
+
         if let mutationFailure = model.mutationFailure {
           Section {
             Label(
@@ -132,7 +181,7 @@ struct ScheduleEditorView: View {
   }
 
   private var navigationTitle: String {
-    isEditing ? "일정 수정" : "일정 등록"
+    isEditing ? "일정 수정" : (model.draft.repeatUntil != nil ? "정기 시간표 등록" : "일정 등록")
   }
 
   private func validationLabel(

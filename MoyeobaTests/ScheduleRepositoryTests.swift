@@ -5,6 +5,60 @@ import XCTest
 
 final class ScheduleRepositoryTests: XCTestCase {
   @MainActor
+  func testBatchFailurePreservesSchedulesAndGeneratedIDs() async throws {
+    let owner = DemoCatalog.standard.currentUser.id
+    let id = uuid(990)
+    let repository = try InMemoryScheduleRepository(
+      currentUserID: owner, uuidGenerator: .deterministic([id])
+    )
+    let start = MoyeobaTime.testReferenceDate
+    let valid = ScheduleBlockInput(title: "수업", start: start, end: start.addingTimeInterval(3600))
+    let invalid = ScheduleBlockInput(title: "", start: start, end: start.addingTimeInterval(3600))
+    await XCTAssertThrowsErrorAsync(
+      try await repository.createBatch([valid, invalid], actingUserID: owner)
+    ) {
+      XCTAssertEqual($0 as? ScheduleRepositoryError, .emptyTitle)
+    }
+    let afterInvalid = try await repository.snapshot()
+    XCTAssertTrue(afterInvalid.currentUserSchedules.isEmpty)
+    await XCTAssertThrowsErrorAsync(
+      try await repository.createBatch([valid], actingUserID: uuid(999))
+    ) {
+      XCTAssertEqual($0 as? ScheduleRepositoryError, .permissionDenied)
+    }
+    // Exhaustion after preparing the first occurrence must not consume that ID.
+    await XCTAssertThrowsErrorAsync(
+      try await repository.createBatch([valid, valid], actingUserID: owner)
+    ) {
+      XCTAssertEqual($0 as? UUIDGenerationError, .sequenceExhausted)
+    }
+    let created = try await repository.createBatch([valid], actingUserID: owner)
+    XCTAssertEqual(created.map(\.id), [id])
+  }
+
+  @MainActor
+  func testBatchRejectsDuplicateGeneratedIDsWithoutPartialInsert() async throws {
+    let owner = DemoCatalog.standard.currentUser.id
+    let id = uuid(991)
+    let repository = try InMemoryScheduleRepository(
+      currentUserID: owner, uuidGenerator: .deterministic([id, id])
+    )
+    let input = ScheduleBlockInput(
+      title: "겹치는 일정", start: MoyeobaTime.testReferenceDate,
+      end: MoyeobaTime.testReferenceDate.addingTimeInterval(3600)
+    )
+    await XCTAssertThrowsErrorAsync(
+      try await repository.createBatch([input, input], actingUserID: owner)
+    ) {
+      XCTAssertEqual($0 as? ScheduleRepositoryError, .generatedScheduleIDCollision(id))
+    }
+    let snapshot = try await repository.snapshot()
+    XCTAssertTrue(snapshot.currentUserSchedules.isEmpty)
+    let created = try await repository.create(input, actingUserID: owner)
+    XCTAssertEqual(created.id, id)
+  }
+
+  @MainActor
   func testSnapshotReturnsOnlyRequestedBusyIntervalsAndCurrentRawSchedules()
     async throws
   {
@@ -45,9 +99,11 @@ final class ScheduleRepositoryTests: XCTestCase {
       includingBusyIntervalsFor: [currentUserID, otherUsers[1].id]
     )
 
-    XCTAssertEqual(snapshot.currentUserSchedules.map(\.title), [
-      "Earlier", "Later",
-    ])
+    XCTAssertEqual(
+      snapshot.currentUserSchedules.map(\.title),
+      [
+        "Earlier", "Later",
+      ])
     XCTAssertEqual(
       snapshot.participantBusyIntervals.map(\.participantID),
       [currentUserID, otherUsers[1].id].sorted {
@@ -74,7 +130,7 @@ final class ScheduleRepositoryTests: XCTestCase {
         ParticipantBusyIntervals(
           participantID: knownParticipantID,
           intervals: []
-        ),
+        )
       ]
     )
 
@@ -87,7 +143,7 @@ final class ScheduleRepositoryTests: XCTestCase {
         ParticipantBusyIntervals(
           participantID: knownParticipantID,
           intervals: []
-        ),
+        )
       ]
     )
 
@@ -232,7 +288,7 @@ final class ScheduleRepositoryTests: XCTestCase {
           title: "Schedule",
           startHour: 9,
           endHour: 10
-        ),
+        )
       ]
     )
     let before = try await repository.snapshot()
@@ -274,7 +330,7 @@ final class ScheduleRepositoryTests: XCTestCase {
           title: "Schedule",
           startHour: 9,
           endHour: 10
-        ),
+        )
       ]
     )
 

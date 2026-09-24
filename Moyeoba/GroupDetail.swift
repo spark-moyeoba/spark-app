@@ -160,6 +160,61 @@ extension GroupDetailSchedulingSessionState {
 }
 
 @MainActor
+struct GroupTabRoot: View {
+  let environment: AppEnvironment
+  let isSelected: Bool
+  @State private var selectedGroupID: UUID?
+  @State private var reloadID = 0
+
+  init(environment: AppEnvironment, isSelected: Bool) {
+    self.environment = environment
+    self.isSelected = isSelected
+    _selectedGroupID = State(initialValue: environment.catalog.groups.first?.id)
+  }
+
+  var body: some View {
+    NavigationStack {
+      VStack(spacing: 0) {
+        if let selectedGroupID {
+          Picker("현재 그룹", selection: $selectedGroupID) {
+            ForEach(environment.catalog.groups) { group in
+              Text(group.name).tag(Optional(group.id))
+            }
+          }
+          .pickerStyle(.menu)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal)
+          .padding(.vertical, 8)
+          .accessibilityIdentifier("group.selector")
+
+          GroupDetailRoot(
+            environment: environment,
+            groupID: selectedGroupID,
+            isSelected: isSelected
+          )
+          .id("\(selectedGroupID)-\(reloadID)")
+        } else {
+          ContentUnavailableView(
+            "아직 소속된 그룹이 없어요", systemImage: "person.3",
+            description: Text("가입한 그룹의 활동과 일정을 여기에서 확인할 수 있어요.")
+          )
+          .accessibilityIdentifier("group.empty")
+          .navigationTitle("그룹")
+        }
+      }
+      .navigationDestination(for: EventBrowsingRoute.self) { route in
+        if case .detail(let eventID) = route {
+          EventDetailRoot(
+            environment: environment, eventID: eventID, isSelected: isSelected,
+            onEventChanged: { reloadID += 1 }
+          )
+        }
+      }
+    }
+  }
+}
+
+@MainActor
 struct GroupDetailRoot: View {
   private let environment: AppEnvironment
   private let group: Group?

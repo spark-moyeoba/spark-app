@@ -6,6 +6,124 @@ import XCTest
 @testable import Moyeoba
 
 final class ScheduleTabTests: XCTestCase {
+  func testRollingSevenDaysCrossesMonthAndWeekHoursExpandForEvents() throws {
+    let calendar = MoyeobaTime.seoulCalendar()
+    let today = calendar.date(from: DateComponents(year: 2026, month: 3, day: 30, hour: 23))!
+    let days = CalendarPage.nextSevenDays(from: today)
+    XCTAssertEqual(days.count, 7)
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(days.first!), "2026-03-30")
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(days.last!), "2026-04-05")
+    XCTAssertEqual(CalendarPage.visibleHours([], inWeekOf: today), 8..<18)
+    let early = try schedule(
+      id: uuid(901), ownerID: DemoCatalog.standard.currentUser.id,
+      title: "이른 일정", start: date(hour: 6, minute: 30), end: date(hour: 7))
+    let late = try schedule(
+      id: uuid(902), ownerID: DemoCatalog.standard.currentUser.id,
+      title: "늦은 일정", start: date(hour: 18), end: date(hour: 20, minute: 30))
+    XCTAssertEqual(CalendarPage.visibleHours([early, late], inWeekOf: date(hour: 9)), 6..<21)
+    XCTAssertEqual(CalendarPage.visibleHours([early, late], inWeekOf: today), 8..<18)
+    let export = CalendarExportDraft(schedule: early)
+    XCTAssertEqual(export.title, early.title)
+    XCTAssertEqual(export.start, early.start)
+    XCTAssertEqual(export.end, early.end)
+  }
+
+  func testCalendarUsesMondayWeeksAndHandlesLeapMonthAndSeoulMidnight() throws {
+    let calendar = MoyeobaTime.seoulCalendar()
+    let leapDay = try XCTUnwrap(calendar.date(from: DateComponents(year: 2028, month: 2, day: 29)))
+    let month = CalendarPage.monthDays(containing: leapDay)
+    XCTAssertEqual(month.compactMap { $0 }.count, 29)
+    XCTAssertEqual(month.prefix(while: { $0 == nil }).count, 1)
+    let week = CalendarPage.weekDays(containing: leapDay)
+    XCTAssertEqual(calendar.component(.weekday, from: week[0]), 2)
+    XCTAssertEqual(MoyeobaDateText.dateIdentifier(week[0]), "2028-02-28")
+    let midnight = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 3)))
+    XCTAssertFalse(
+      CalendarPage.overlapsDay(
+        start: midnight.addingTimeInterval(-3600), end: midnight, day: midnight))
+    XCTAssertTrue(
+      CalendarPage.overlapsDay(
+        start: midnight.addingTimeInterval(-3600), end: midnight.addingTimeInterval(1),
+        day: midnight))
+  }
+
+  func testWeeklyDraftExpandsSelectedDaysWithinInclusivePeriod() throws {
+    let start = date(hour: 9, minute: 30)  // Monday, Seoul
+    let until = CalendarPage.adding(.day, value: 9, to: start)  // Following Wednesday
+    let draft = ScheduleFormDraft(
+      title: "정기 수업", start: start, end: date(hour: 10, minute: 30),
+      repeatUntil: until, weekdays: [2, 4]
+    )
+    let inputs = try draft.repeatedInputs()
+    XCTAssertEqual(
+      inputs.map { MoyeobaDateText.dateIdentifier($0.start) },
+      [
+        "2026-03-02", "2026-03-04", "2026-03-09", "2026-03-11",
+      ])
+    XCTAssertTrue(inputs.allSatisfy { $0.end.timeIntervalSince($0.start) == 3600 })
+    XCTAssertTrue(
+      inputs.allSatisfy { MoyeobaTime.seoulCalendar().component(.hour, from: $0.start) == 9 })
+  }
+
+  func testWeeklyDraftRejectsEmptyWeekdaysInvalidRangeAndOvernightTimes() throws {
+    var draft = ScheduleFormDraft(
+      title: "수업", start: date(hour: 9), end: date(hour: 10),
+      repeatUntil: date(hour: 10), weekdays: []
+    )
+    XCTAssertThrowsError(try draft.repeatedInputs()) {
+      XCTAssertEqual($0 as? ScheduleFormValidationError, .noRepeatDays)
+    }
+    draft.weekdays = [3]  // Tuesday is outside the one-day Monday range.
+    XCTAssertThrowsError(try draft.repeatedInputs())
+    draft.weekdays = [2]
+    draft.repeatUntil = CalendarPage.adding(.day, value: 366, to: draft.start)
+    XCTAssertThrowsError(try draft.repeatedInputs()) {
+      XCTAssertEqual($0 as? ScheduleFormValidationError, .invalidRepeatRange)
+    }
+    draft.repeatUntil = draft.start.addingTimeInterval(-86400)
+    XCTAssertThrowsError(try draft.repeatedInputs())
+    draft.repeatUntil = draft.start
+    draft.end = draft.start.addingTimeInterval(86400)
+    XCTAssertThrowsError(try draft.repeatedInputs()) {
+      XCTAssertEqual($0 as? ScheduleFormValidationError, .invalidRepeatInterval)
+    }
+  }
+
+  @MainActor
+  func testRepeatedCreationPersistsOccurrencesAndAllowsOverlappingExtraSchedule() async throws {
+    let owner = DemoCatalog.standard.currentUser.id
+    let repository = try InMemoryScheduleRepository(
+      currentUserID: owner, uuidGenerator: .deterministic([uuid(951), uuid(952), uuid(953)])
+    )
+    let model = ScheduleTabModel(
+      currentUserID: owner, scheduleRepository: repository,
+      clock: .fixed(MoyeobaTime.testReferenceDate)
+    )
+    await model.reload()
+    model.presentCreate()
+    model.draft.title = "  정기 수업  "
+    model.setWeeklyRepeat(true)
+    model.draft.repeatUntil = CalendarPage.adding(.day, value: 7, to: model.draft.start)
+    await model.savePresentedSchedule()
+    XCTAssertNil(model.editorSelection)
+    var snapshot = try await repository.snapshot()
+    XCTAssertEqual(snapshot.currentUserSchedules.map(\.title), ["정기 수업", "정기 수업"])
+    let first = try XCTUnwrap(snapshot.currentUserSchedules.first)
+    model.presentCreate(at: first.start)
+    XCTAssertNil(model.draft.repeatUntil)
+    model.draft.title = "별도 일정"
+    await model.savePresentedSchedule()
+    snapshot = try await repository.snapshot()
+    XCTAssertEqual(snapshot.currentUserSchedules.count, 3)
+    let placements = ScheduleDayPlacement.layout(snapshot.currentUserSchedules, on: first.start)
+    XCTAssertEqual(Set(placements.map(\.lane)).count, 2)
+    model.presentEdit(scheduleID: first.id)
+    await model.deletePresentedSchedule()
+    snapshot = try await repository.snapshot()
+    XCTAssertEqual(snapshot.currentUserSchedules.count, 2)
+    XCTAssertEqual(snapshot.currentUserSchedules.filter { $0.title == "정기 수업" }.count, 1)
+  }
+
   @MainActor
   func testCRUDUsesCurrentUserAndReloadsEveryMutation() async throws {
     let currentUserID = DemoCatalog.standard.currentUser.id
@@ -414,6 +532,12 @@ private final class RecordingScheduleRepository: ScheduleRepository {
       throw ScheduleTabTestError.unsupported
     }
     return try snapshots.removeFirst().get()
+  }
+
+  func createBatch(
+    _ inputs: [ScheduleBlockInput], actingUserID: UUID
+  ) async throws -> [ScheduleBlock] {
+    throw ScheduleTabTestError.unsupported
   }
 
   func create(

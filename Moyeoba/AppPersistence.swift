@@ -1304,6 +1304,19 @@ final class PersistentScheduleRepository: ScheduleRepository {
     self.store = store
   }
 
+  func createBatch(
+    _ inputs: [ScheduleBlockInput], actingUserID: UUID
+  ) async throws -> [ScheduleBlock] {
+    try store.transaction { candidate in
+      let repository = try Self.candidateRepository(
+        snapshot: candidate.snapshot, uuidGenerator: candidate.scheduleUUIDGenerator
+      )
+      let created = try repository.createBatchSynchronously(inputs, actingUserID: actingUserID)
+      try Self.copyState(from: repository, to: &candidate)
+      return created
+    }
+  }
+
   func snapshot(
     includingBusyIntervalsFor participantIDs: Set<UUID> = []
   ) async throws -> ScheduleSnapshot {

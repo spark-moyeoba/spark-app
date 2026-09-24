@@ -6,7 +6,6 @@ import UIKit
 
 enum EventBrowsingRoute: Hashable {
   case detail(UUID)
-  case group(UUID)
 }
 
 enum EventPresentation {

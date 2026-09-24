@@ -312,6 +312,12 @@ struct CalendarExportDraft: Hashable, Sendable {
   let start: Date
   let end: Date
 
+  init(schedule: ScheduleBlock) {
+    title = schedule.title
+    start = schedule.start
+    end = schedule.end
+  }
+
   init(event: Event) {
     title = event.title
     start = event.start

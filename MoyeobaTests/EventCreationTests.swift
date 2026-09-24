@@ -1989,6 +1989,12 @@ private final class EventCreationScheduleRepositorySpy: ScheduleRepository {
     return snapshotValue
   }
 
+  func createBatch(
+    _ inputs: [ScheduleBlockInput], actingUserID: UUID
+  ) async throws -> [ScheduleBlock] {
+    throw EventCreationTestError.unsupported
+  }
+
   func create(
     _ input: ScheduleBlockInput,
     actingUserID: UUID

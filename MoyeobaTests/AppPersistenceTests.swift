@@ -594,6 +594,47 @@ final class AppPersistenceTests: XCTestCase {
   }
 
   @MainActor
+  func testScheduleBatchCommitsOneRootAndFailedWriteRollsBackAllOccurrences() async throws {
+    let initial = try snapshot(for: DemoScenarios.standard)
+    let persistence = RecordingSnapshotPersistence(outcome: .loaded(initial))
+    let ids = [
+      uuid("99999999-9999-4999-8999-999999999981"),
+      uuid("99999999-9999-4999-8999-999999999982"),
+    ]
+    let store = LocalAppStore(
+      snapshot: initial, persistence: persistence, scheduleUUIDGenerator: .deterministic(ids)
+    )
+    let repository = PersistentScheduleRepository(store: store)
+    let draft = ScheduleFormDraft(
+      title: "정기 수업", start: MoyeobaTime.testReferenceDate,
+      end: MoyeobaTime.testReferenceDate.addingTimeInterval(3600),
+      repeatUntil: CalendarPage.adding(.day, value: 7, to: MoyeobaTime.testReferenceDate),
+      weekdays: [2]
+    )
+    let inputs = try draft.repeatedInputs()
+    persistence.replaceError = AppSnapshotCommitError.atomicReplace
+    await XCTAssertThrowsErrorAsync(
+      try await repository.createBatch(inputs, actingUserID: initial.catalog.currentUser.id)
+    ) {
+      XCTAssertEqual($0 as? AppSnapshotCommitError, .atomicReplace)
+    }
+    XCTAssertEqual(store.committedSnapshot, initial)
+    XCTAssertEqual(store.revision, 0)
+    persistence.replaceError = nil
+    let created = try await repository.createBatch(
+      inputs, actingUserID: initial.catalog.currentUser.id)
+    XCTAssertEqual(created.map(\.id), ids)
+    XCTAssertEqual(store.revision, 1)
+    XCTAssertEqual(persistence.replacedSnapshots.count, 2)  // One failed attempt, one successful full-root write.
+    XCTAssertEqual(store.committedSnapshot.events, initial.events)
+    XCTAssertEqual(store.committedSnapshot.schedulingSessions, initial.schedulingSessions)
+    XCTAssertEqual(store.committedSnapshot.schedules.count, initial.schedules.count + 2)
+    let codec = AppSnapshotV2Codec()
+    let encoded = try codec.encode(store.committedSnapshot)
+    XCTAssertEqual(codec.decode(encoded), .loaded(store.committedSnapshot))
+  }
+
+  @MainActor
   func testPersistentJoinAndLeaveEachCommitExactlyOneRootTransaction()
     async throws
   {

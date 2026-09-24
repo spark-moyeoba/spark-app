@@ -3,6 +3,7 @@ import SwiftUI
 
 enum AppTab: Hashable {
   case home
+  case groups
   case schedule
   case profile
 }
@@ -42,6 +43,13 @@ struct AppShell: View {
       }
       .tag(AppTab.home)
 
+      GroupTabRoot(environment: environment, isSelected: selectedTab == .groups)
+        .tabItem {
+          Label("그룹", systemImage: "person.3")
+            .accessibilityIdentifier("tab.groups")
+        }
+        .tag(AppTab.groups)
+
       ScheduleTabRoot(
         environment: environment,
         isSelected: selectedTab == .schedule
@@ -57,7 +65,7 @@ struct AppShell: View {
         onResetRequest: onResetRequest
       )
       .tabItem {
-        Label("내 정보", systemImage: "person.crop.circle")
+        Label("설정", systemImage: "gearshape")
           .accessibilityIdentifier("tab.profile")
       }
       .tag(AppTab.profile)

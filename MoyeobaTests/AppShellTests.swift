@@ -178,6 +178,12 @@ private final class ShellScheduleRepositorySpy: ScheduleRepository {
     return snapshotValue
   }
 
+  func createBatch(
+    _ inputs: [ScheduleBlockInput], actingUserID: UUID
+  ) async throws -> [ScheduleBlock] {
+    throw ShellRepositorySpyError.unsupportedMutation
+  }
+
   func create(
     _ input: ScheduleBlockInput,
     actingUserID: UUID

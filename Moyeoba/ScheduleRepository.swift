@@ -42,6 +42,11 @@ protocol ScheduleRepository: AnyObject {
     actingUserID: UUID
   ) async throws -> ScheduleBlock
 
+  func createBatch(
+    _ inputs: [ScheduleBlockInput],
+    actingUserID: UUID
+  ) async throws -> [ScheduleBlock]
+
   @discardableResult
   func update(
     id: UUID,
@@ -82,10 +87,12 @@ final class InMemoryScheduleRepository: ScheduleRepository {
       guard participantBusyInterval.participantID != currentUserID else {
         throw ScheduleRepositoryError.currentUserBusyIntervalsMustBeDerived
       }
-      guard intervalsByParticipantID.updateValue(
-        participantBusyInterval.intervals,
-        forKey: participantBusyInterval.participantID
-      ) == nil else {
+      guard
+        intervalsByParticipantID.updateValue(
+          participantBusyInterval.intervals,
+          forKey: participantBusyInterval.participantID
+        ) == nil
+      else {
         throw ScheduleRepositoryError.duplicateParticipantBusyIntervals(
           participantBusyInterval.participantID
         )
@@ -173,6 +180,29 @@ final class InMemoryScheduleRepository: ScheduleRepository {
     return schedule
   }
 
+  func createBatch(
+    _ inputs: [ScheduleBlockInput], actingUserID: UUID
+  ) async throws -> [ScheduleBlock] {
+    try createBatchSynchronously(inputs, actingUserID: actingUserID)
+  }
+
+  func createBatchSynchronously(
+    _ inputs: [ScheduleBlockInput], actingUserID: UUID
+  ) throws -> [ScheduleBlock] {
+    try authorize(actingUserID)
+    let candidate = try InMemoryScheduleRepository(
+      currentUserID: currentUserID, schedules: schedules,
+      uuidGenerator: uuidGenerator
+    )
+    let created = try inputs.map {
+      try candidate.createSynchronously($0, actingUserID: actingUserID)
+    }
+    let state = candidate.persistentState()
+    schedules = state.schedules
+    uuidGenerator = state.uuidGenerator
+    return created
+  }
+
   @discardableResult
   func update(
     id: UUID,
@@ -258,9 +288,11 @@ final class InMemoryScheduleRepository: ScheduleRepository {
   }
 
   private static func validate(_ input: ScheduleBlockInput) throws {
-    guard !input.title.trimmingCharacters(
-      in: .whitespacesAndNewlines
-    ).isEmpty else {
+    guard
+      !input.title.trimmingCharacters(
+        in: .whitespacesAndNewlines
+      ).isEmpty
+    else {
       throw ScheduleRepositoryError.emptyTitle
     }
     guard input.start.timeIntervalSinceReferenceDate.isFinite,
