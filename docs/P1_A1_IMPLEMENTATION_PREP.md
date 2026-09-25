@@ -29,6 +29,8 @@ A1의 종료 상태는 demo root나 후속 bundle용 placeholder가 아닙니다
 
 ## 2. DTO와 domain 계약
 
+공통 fixture는 [Account API V1](../Contracts/AccountV1/README.md)이 소유합니다. A1-2 backend와 A1-5 client는 같은 wire/error case ID와 RPC semantic case를 소비합니다. Fixture 검사는 실제 app/backend 구현 검증과 구분합니다.
+
 ### Domain shape
 
 Domain type은 `Codable`로 만들지 않고 API wire DTO와 strict mapper만 `Encodable`/`Decodable`을 사용합니다. API DTO를 V2/V3 persistence DTO와 재사용하지 않습니다.
@@ -141,13 +143,15 @@ Reconcile 결과는 discriminator가 있는 두 shape 중 하나입니다.
 
 Completion 성공은 `ready` shape를 반환합니다. `email_address`와 `active_launch_promotion` key는 optional value일 때도 생략하지 않고 항상 `null` 또는 object/string으로 둡니다. Mapping은 다음을 강제합니다.
 
-- Object별 key set은 V1 shape와 정확히 일치해야 하며 `contract_version != 1`, 알 수 없는 key/`state`/`plan`, missing/wrong-type/duplicate semantic field는 contract failure입니다. `requires_display_name`은 `contract_version/state/account_id`, `ready`는 `contract_version/state/profile`만 가집니다.
+- Object별 key set은 V1 shape와 정확히 일치해야 하며 `contract_version`은 정수 토큰 `1`이어야 합니다. 알 수 없는 key/`state`/`plan`, missing/wrong-type/duplicate semantic field는 contract failure입니다. Escape 해제 뒤 같은 key도 중복입니다. `requires_display_name`은 `contract_version/state/account_id`, `ready`는 `contract_version/state/profile`만 가집니다.
 - UUID는 lowercase 8-4-4-4-12 hyphen form입니다.
-- Timestamp는 UTC RFC 3339 `yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'`로 고정합니다. PostgreSQL은 내부에서 `timestamptz`를 사용하고 response builder가 UTC 6자리 fraction text로 canonicalize하며 client는 offset 없음, 다른 fraction 자리수와 leap-second form을 거부합니다.
+- Timestamp는 UTC RFC 3339 `yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'`로 고정합니다. PostgreSQL은 내부에서 `timestamptz`를 사용하고 response builder가 UTC 6자리 fraction text로 canonicalize하며 client는 timezone suffix 누락, `Z` 이외 offset, 다른 fraction 자리수와 leap-second form을 거부합니다.
 - `requires_display_name.account_id`와 `ready.profile.member.account_id`는 현재 provider session AccountID와 정확히 같아야 합니다.
 - `ready`의 display name은 nonblank, email은 `nil` 또는 nonblank, promotion expiry는 유효한 timestamp여야 합니다.
 - Ready/private 응답에 raw grant, campaign ID, StoreKit product/original transaction ID, Apple subject, `isVerified`가 있으면 forbidden-key test가 실패합니다.
 - Incomplete profile은 정상 result state이며 transport/domain error로 만들지 않습니다.
+
+Nonblank 판정은 [Account API V1의 Unicode White_Space 집합](../Contracts/AccountV1/README.md#고정한-경계)을 Swift와 SQL에서 동일하게 사용합니다. 유효한 문자열은 trim/normalize하지 않습니다.
 
 ### Error taxonomy
 
@@ -165,6 +169,8 @@ Provider/PostgREST/PostgreSQL의 원문 error를 UI나 domain에 퍼뜨리지 �
 | backend configuration / invariant `MV004` / `MV005` | account recovery, typed diagnostic만 기록 | transaction rollback |
 
 `MV001`–`MV005`는 PostgreSQL custom SQLSTATE로 PostgREST error JSON의 stable `code`에 전달하며 client는 `message/details/hint` 원문으로 분기하지 않습니다. Unauthenticated는 provider/HTTP status와 standard authorization code로 분리합니다. Raw token, provider claim, private email과 backend response body는 error log에 넣지 않습니다.
+
+`MV004`는 configuration, `MV005`는 invariant failure입니다. HTTP 401을 먼저 처리하고, 그 외에는 알려진 custom code를 retryable HTTP fallback보다 우선합니다. Code가 없는 HTTP 500/502/503/504 및 transport failure는 연결 재시도로, 알 수 없는 non-retryable 응답은 contract failure로 처리합니다. Timeout·response loss는 서버 commit 여부를 단정하지 않으며 fresh reconcile로 확인합니다.
 
 ## 3. Auth/account bootstrap state
 
@@ -391,7 +397,7 @@ A1 PR이 `.github/workflows/backend-gate.yml`의 `backend-contract` job을 첫 p
 | Task | 결과 | Dependency / review |
 |---|---|---|
 | A1-0 entry 확인 | Gate 0·P0.4 자동 gate, 최신-main·link/authority 정합, exact campaign `activeFrom` 확인 | `e74658f`에서 branch 생성 시 확인 |
-| A1-1 contract freeze | 위 V1 JSON golden, DTO/error/privacy fixture와 RPC semantic test case | Backend/iOS 공통 출발점, 이도향 결정·정보라 consumer review |
+| A1-1 contract freeze | [Account API V1](../Contracts/AccountV1/README.md)의 golden·DTO/error/privacy fixture·RPC semantic case 고정, 2026-09-25 로컬 검사 통과 | Backend/iOS 공통 출발점; 정보라 consumer review는 별도 기록 |
 | A1-2 backend foundation | root `supabase/`, ordered migration, pgTAP/JWT harness, campaign config | A1-1 뒤; 김나현 primary·이도향 backup |
 | A1-3 Backend Gate | canonical runner와 `backend-contract` workflow | A1-2와 함께 도입, remote/local provenance |
 | A1-4 provider/session | SDK exact pin, runtime config, native SIWA, protected-storage negative, expired restore guard, provider-event/storage race fence와 `.local` logout | S1 proof를 production boundary로 이식; A1-1과 병렬 가능 |
@@ -413,3 +419,11 @@ Targeted review는 최소 세 번 수행합니다.
 2026-09-24에 S1 실기기 proof, S3/S4 backup 환경 재현, A1–A3 계획 범위·review/handoff 기준과 설계 supersede를 Gate 0 기록에 추가했습니다. P0.4 자동 gate와 PR #33·#35 반영 뒤 `main` `e74658f`의 계약·링크를 확인하고 `feat/account-foundation`을 생성했습니다. A1-1 contract freeze부터 production 구현을 진행할 수 있습니다.
 
 Production Backend Gate runner path/exact command와 원격 green provenance는 Gate 0 blocker가 아니라 위 Backend Gate 절의 **A1 merge blocker**입니다. Gate 0 proof의 S3/S4 runner를 production root로 복사했다고 가정하지 말고, A1 migration과 test surface가 확정된 뒤 필요한 부분만 이식·review합니다.
+
+## A1-1 산출물·검증 — 2026-09-25
+
+- `Contracts/AccountV1`에 wire fixture 90개(정상 16개·거부 74개), error fixture 19개, RPC semantic specification 27개를 고정했습니다. Normal golden은 mapping 기대값을 포함하고 모든 JSON은 합성 데이터입니다.
+- `python3 Contracts/AccountV1/verify.py`: wire 판정·mapping 기대값, error taxonomy, RPC reference/형식 검사 3개 통과. RPC 27개는 명세 참조만 검사했으며 DB·HTTP 동작을 실행하지 않았습니다.
+- 임시 사본에 null field 누락, mapping 기대값 변조, error 기대값 변조, 없는 RPC fixture 참조를 각각 주입했을 때 검사기가 4건 모두 실패로 검출했습니다. 문서 로컬 링크와 `git diff --check`도 통과했습니다.
+- Targeted integration self-review에서 API DTO와 persistence DTO의 분리, Unicode blank 판정, integer version/duplicate key, timestamp·session UUID, error 분기 우선순위와 timeout의 불확정 commit 의미를 확인했습니다. Persistence-only로 적힌 `AGENTS.md`의 wire 경계를 기존 P1 API 계획과 맞췄습니다.
+- Production app/SDK/DB 구현 변경이 없어 Xcode·engine·hosted 검증은 실행하지 않았습니다. A1-2는 RPC case를 실제 pgTAP/JWT/transaction test에, A1-5는 wire/error case를 실제 Swift mapper·transport test에 연결합니다. 정보라의 별도 consumer review는 이번 실행에 포함되지 않았습니다.

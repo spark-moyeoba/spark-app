@@ -1,0 +1,687 @@
+{
+  "contract": "account-v1",
+  "constants": {
+    "A": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+    "B": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
+    "campaign_id": "p1-adhoc-2026",
+    "active_from": "2026-09-23T15:00:00.000000Z",
+    "active_until": "2026-12-31T15:00:00.000000Z",
+    "grant_expiry": "2026-12-31T15:00:00.000000Z"
+  },
+  "cases": [
+    {
+      "id": "R01-new-account",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "application_rows": 0,
+        "provider_email": null,
+        "campaign": "active"
+      },
+      "when": [
+        "reconcile with name and email seeds"
+      ],
+      "then": {
+        "response": "ready-promotion with fixture email",
+        "rows_for_A": {
+          "accounts": 1,
+          "member_profiles": 1,
+          "account_private_profiles": 1,
+          "campaign_grants": 1
+        }
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "reconcile-seeds",
+        "ready-promotion",
+        "ready-email"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R02-incomplete-account",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "application_rows": 0,
+        "provider_email": null,
+        "campaign": "active"
+      },
+      "when": [
+        "reconcile with null seeds"
+      ],
+      "then": {
+        "response": "requires-name",
+        "stored_display_name": null,
+        "rows_for_A": {
+          "accounts": 1,
+          "member_profiles": 1,
+          "account_private_profiles": 1,
+          "campaign_grants": 1
+        }
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "reconcile-null",
+        "requires-name"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R03-provider-email-precedence",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "application_rows": 0,
+        "provider_email": "provider@example.invalid",
+        "campaign": "inactive"
+      },
+      "when": [
+        "reconcile with client email fixture@example.invalid"
+      ],
+      "then": {
+        "private_email": "provider@example.invalid",
+        "identity": "A from auth.uid(), independent of either email"
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "reconcile-seeds",
+        "ready-email"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R04-nil-non-overwrite",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "stored_name": "모여바",
+        "stored_email": "stored@example.invalid",
+        "campaign_grants": 1
+      },
+      "when": [
+        "reconcile with null seeds",
+        "reconcile with different nonblank seeds"
+      ],
+      "then": {
+        "stored_name": "모여바",
+        "stored_email": "stored@example.invalid",
+        "campaign_grants": 1
+      },
+      "mutation": "unchanged-on-replay",
+      "wire_refs": [
+        "reconcile-null",
+        "reconcile-seeds"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R05-fill-only-null",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "stored_name": null,
+        "stored_email": null,
+        "provider_email": null
+      },
+      "when": [
+        "reconcile with padded valid seeds"
+      ],
+      "then": {
+        "stored_name": " 모여바\t",
+        "stored_email": " fixture@example.invalid ",
+        "normalization": "none"
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "reconcile-preserves-spaces",
+        "ready-preserves-spaces"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R06-blank-name",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "application_rows": 0,
+        "campaign": "active"
+      },
+      "when": [
+        "reconcile with each empty or Unicode White_Space-only name"
+      ],
+      "then": {
+        "error": "MV001",
+        "application_rows": 0
+      },
+      "mutation": "none",
+      "wire_refs": [
+        "reconcile-name-blank"
+      ],
+      "error_refs": [
+        "MV001"
+      ]
+    },
+    {
+      "id": "R07-blank-email",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "application_rows": 0,
+        "provider_email": "provider@example.invalid",
+        "campaign": "active"
+      },
+      "when": [
+        "reconcile with valid name and whitespace-only client email"
+      ],
+      "then": {
+        "error": "MV002",
+        "application_rows": 0,
+        "validation": "reject invalid seed even if provider email could take precedence"
+      },
+      "mutation": "none",
+      "wire_refs": [
+        "reconcile-email-blank"
+      ],
+      "error_refs": [
+        "MV002"
+      ]
+    },
+    {
+      "id": "R08-completion",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "stored_name": null,
+        "campaign": "active",
+        "campaign_grants": 1
+      },
+      "when": [
+        "complete display name",
+        "repeat identical completion after simulated response loss"
+      ],
+      "then": {
+        "response": "ready",
+        "stored_name": "모여바",
+        "campaign_grants": 1,
+        "replay": "same stored name; no duplicate rows"
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "complete-name",
+        "completion-ready"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R09-completion-conflict",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "stored_name": "Existing"
+      },
+      "when": [
+        "complete with a different valid name"
+      ],
+      "then": {
+        "error": "MV003",
+        "stored_name": "Existing",
+        "client_next_action": "fresh reconcile"
+      },
+      "mutation": "none",
+      "wire_refs": [
+        "complete-name"
+      ],
+      "error_refs": [
+        "MV003"
+      ]
+    },
+    {
+      "id": "R10-completion-blank",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "stored_name": null
+      },
+      "when": [
+        "complete with empty or Unicode White_Space-only name"
+      ],
+      "then": {
+        "error": "MV001",
+        "stored_name": null,
+        "profile_and_grants": "unchanged"
+      },
+      "mutation": "none",
+      "wire_refs": [
+        "complete-blank"
+      ],
+      "error_refs": [
+        "MV001"
+      ]
+    },
+    {
+      "id": "R11-parallel-reconcile",
+      "layer": "database+http",
+      "given": {
+        "actor": "A",
+        "application_rows": 0,
+        "campaign": "active"
+      },
+      "when": [
+        "two independent transactions start reconcile concurrently with identical seeds",
+        "wait for both commits",
+        "repeat through two authenticated HTTP connections"
+      ],
+      "then": {
+        "both_responses": "same account A and ready profile",
+        "rows_for_A": {
+          "accounts": 1,
+          "member_profiles": 1,
+          "account_private_profiles": 1,
+          "campaign_grants": 1
+        },
+        "partial_commits": 0
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "reconcile-seeds",
+        "ready-promotion"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R12-response-loss",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "application_rows": 0,
+        "campaign": "active"
+      },
+      "when": [
+        "commit reconcile but discard response",
+        "retry with null seeds"
+      ],
+      "then": {
+        "identity": "same A",
+        "retained_initial_name_and_email": true,
+        "campaign_grants": 1
+      },
+      "mutation": "unknown-until-reconcile",
+      "wire_refs": [
+        "reconcile-seeds",
+        "reconcile-null",
+        "ready-promotion"
+      ],
+      "error_refs": [
+        "timeout"
+      ]
+    },
+    {
+      "id": "R13-grant-failure-rollback",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "application_rows": 0,
+        "campaign": "active"
+      },
+      "when": [
+        "inject grant insert failure in test transaction after profile writes",
+        "reconcile",
+        "inspect all application tables after rejection"
+      ],
+      "then": {
+        "application_rows": 0,
+        "account_and_profile_partial_writes": 0,
+        "error": "MV005 mapped by production boundary"
+      },
+      "mutation": "rollback",
+      "wire_refs": [],
+      "error_refs": [
+        "MV005"
+      ]
+    },
+    {
+      "id": "R14-campaign-start-boundary",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "application_rows": 0,
+        "campaign": "enabled"
+      },
+      "when": [
+        "reconcile at 2026-09-23T14:59:59.999999Z",
+        "reconcile at 2026-09-23T15:00:00.000000Z"
+      ],
+      "then": {
+        "first": "free with zero campaign grants",
+        "second": "pro with exactly one grant expiring 2026-12-31T15:00:00.000000Z"
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "ready-free",
+        "ready-promotion"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R15-campaign-end-boundary",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "application_rows": 0,
+        "campaign": "enabled"
+      },
+      "when": [
+        "in isolated fixtures reconcile immediately before expiry and exactly at 2026-12-31T15:00:00.000000Z"
+      ],
+      "then": {
+        "before": "one grant, pro",
+        "at_expiry": "no new grant, free"
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "ready-free",
+        "ready-promotion"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R16-existing-account-promotion",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "stored_name": "모여바",
+        "campaign_grants": 0,
+        "created_when_campaign": "inactive"
+      },
+      "when": [
+        "reconcile during active campaign",
+        "repeat reconcile"
+      ],
+      "then": {
+        "campaign_grants": 1,
+        "plan": "pro",
+        "account_creation_date_affects_eligibility": false
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "reconcile-null",
+        "ready-promotion"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R17-disable-not-revoke",
+      "layer": "database",
+      "given": {
+        "actors": [
+          "A",
+          "B"
+        ],
+        "A_existing_active_grant": true,
+        "B_campaign_grants": 0,
+        "campaign": "disabled"
+      },
+      "when": [
+        "reconcile as A",
+        "reconcile as B"
+      ],
+      "then": {
+        "A": "existing grant retained and pro until expiry",
+        "B": "no new grant and free",
+        "grant_deletes": 0
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "ready-promotion",
+        "ready-free"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R18-grant-time-and-revoke",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "campaign": "disabled",
+        "isolated_grants": [
+          "future",
+          "active-expiring",
+          "expired",
+          "revoked",
+          "lifetime-subscription"
+        ]
+      },
+      "when": [
+        "evaluate effective entitlement at startsAt-1us, startsAt, expiresAt-1us and expiresAt where applicable"
+      ],
+      "then": {
+        "active_interval": "[startsAt, expiresAt)",
+        "future_expired_revoked": "free without another active grant",
+        "lifetime_subscription": "pro with null promotion",
+        "client_clock_input": false
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "ready-free",
+        "ready-pro"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R19-no-lifetime-promotion",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "campaign": "invalid null expiry"
+      },
+      "when": [
+        "inject invalid P1 campaign configuration with null grant expiry in isolated test boundary",
+        "invoke reconcile"
+      ],
+      "then": {
+        "error": "MV004",
+        "application_writes": 0,
+        "lifetime_promotion_rows": 0
+      },
+      "mutation": "rollback",
+      "wire_refs": [],
+      "error_refs": [
+        "MV004"
+      ]
+    },
+    {
+      "id": "R20-subscription-global-unique",
+      "layer": "database",
+      "given": {
+        "actors": [
+          "A",
+          "B"
+        ],
+        "existing_subscription_owner": "A",
+        "synthetic_original_transaction_id": "test-lineage-1"
+      },
+      "when": [
+        "service-only fixture attempts same lineage for B"
+      ],
+      "then": {
+        "constraint": "global uniqueness across accounts",
+        "owner_after": "A",
+        "B_grants": 0
+      },
+      "mutation": "rollback",
+      "wire_refs": [],
+      "error_refs": []
+    },
+    {
+      "id": "R21-anonymous-denial",
+      "layer": "http",
+      "given": {
+        "caller": "anon",
+        "application_rows": 0
+      },
+      "when": [
+        "invoke each public account wrapper"
+      ],
+      "then": {
+        "result": "denied",
+        "application_rows": 0
+      },
+      "mutation": "none",
+      "wire_refs": [],
+      "error_refs": []
+    },
+    {
+      "id": "R22-no-forged-context",
+      "layer": "database+http",
+      "given": {
+        "caller": "authenticated A"
+      },
+      "when": [
+        "inspect both wrapper signatures",
+        "call with extra actor/account/time/campaign parameters"
+      ],
+      "then": {
+        "signature": "only defined seed or display_name parameters",
+        "extra_parameters": "rejected",
+        "mutation": 0
+      },
+      "mutation": "none",
+      "wire_refs": [
+        "request-forbidden-acting_user_id",
+        "request-forbidden-logical_time",
+        "request-forbidden-campaign_id"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R23-private-data-isolation",
+      "layer": "database+http",
+      "given": {
+        "actors": [
+          "A",
+          "B"
+        ],
+        "private_emails": "distinct synthetic values"
+      },
+      "when": [
+        "reconcile as A",
+        "attempt direct private profile/base-table read as A and anon"
+      ],
+      "then": {
+        "own_response": "A only",
+        "B_private_data": "never returned",
+        "direct_read": "denied",
+        "member_keys": [
+          "account_id",
+          "display_name"
+        ]
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "ready-email",
+        "member-summary",
+        "member-forbidden-email_address"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R24-private-core-and-dml",
+      "layer": "database+http",
+      "given": {
+        "callers": [
+          "anon",
+          "authenticated"
+        ],
+        "objects": "all A1 private tables and core functions"
+      },
+      "when": [
+        "attempt SELECT/INSERT/UPDATE/DELETE and private core execute",
+        "attempt logical-clock control"
+      ],
+      "then": {
+        "base_access": "denied",
+        "core_execute": "denied",
+        "mutable_test_clock_surface": false,
+        "wrapper": "SECURITY DEFINER, empty search_path, qualified references"
+      },
+      "mutation": "none",
+      "wire_refs": [],
+      "error_refs": []
+    },
+    {
+      "id": "R25-wrapper-core-parity",
+      "layer": "database",
+      "given": {
+        "actor": "A",
+        "fixed_logical_time": "2026-10-01T00:00:00.000000Z"
+      },
+      "when": [
+        "run private core with fixed time in pgTAP",
+        "run wrapper in equivalent campaign interval in fresh fixture"
+      ],
+      "then": {
+        "result_shape_and_atomicity": "same",
+        "production_time_source": "transaction_timestamp()",
+        "application_time_input": false
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "ready-promotion"
+      ],
+      "error_refs": []
+    },
+    {
+      "id": "R26-parallel-name-completion",
+      "layer": "database+http",
+      "given": {
+        "actor": "A",
+        "stored_name": null
+      },
+      "when": [
+        "two independent transactions complete with different valid names concurrently"
+      ],
+      "then": {
+        "winner": "one ready response",
+        "loser": "MV003",
+        "stored_name": "exactly the winning value; never overwritten",
+        "partial_writes": 0
+      },
+      "mutation": "atomic",
+      "wire_refs": [
+        "complete-name",
+        "completion-ready"
+      ],
+      "error_refs": [
+        "MV003"
+      ]
+    },
+    {
+      "id": "R27-provider-rejection-no-provision",
+      "layer": "http",
+      "given": {
+        "application_rows": 0,
+        "provider_inputs": [
+          "invalid signature",
+          "issuer",
+          "audience",
+          "expiry",
+          "nonce"
+        ]
+      },
+      "when": [
+        "provider rejects credential before account RPC"
+      ],
+      "then": {
+        "provider_session_issued": false,
+        "account_rpc_calls": 0,
+        "application_rows": 0
+      },
+      "mutation": "none",
+      "wire_refs": [],
+      "error_refs": [
+        "provider_rejected"
+      ]
+    }
+  ]
+}
