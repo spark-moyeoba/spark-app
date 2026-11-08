@@ -273,7 +273,11 @@ final class ScheduleTabModel {
       switch editorSelection {
       case .create:
         if let repeatingInputs {
-          _ = try await scheduleRepository.createBatch(repeatingInputs, actingUserID: currentUserID)
+          let seriesID = scheduleRepository is any ScheduleBatchDeleting ? UUID() : nil
+          let linked = repeatingInputs.map { input in
+            ScheduleBlockInput(title: input.title, start: input.start, end: input.end, seriesID: seriesID)
+          }
+          _ = try await scheduleRepository.createBatch(linked, actingUserID: currentUserID)
         } else {
           _ = try await scheduleRepository.create(input, actingUserID: currentUserID)
         }
@@ -297,7 +301,21 @@ final class ScheduleTabModel {
     }
   }
 
-  func deletePresentedSchedule() async {
+  var relatedSchedules: [ScheduleBlock] {
+    guard scheduleRepository is any ScheduleBatchDeleting,
+      case .edit(let id) = editorSelection, case .loaded(let all) = phase,
+      let selected = all.first(where: { $0.id == id }) else { return [] }
+    return ScheduleSeries.related(to: selected, in: all)
+  }
+  var inferredSeries: Bool {
+    guard case .edit(let id) = editorSelection else { return false }
+    return relatedSchedules.first { $0.id == id }?.seriesID == nil
+  }
+  func deletionCount(_ scope: ScheduleDeleteScope) -> Int {
+    ScheduleSeries.selected(relatedSchedules, date: draft.start, scope: scope).count
+  }
+
+  func deletePresentedSchedule(scope: ScheduleDeleteScope = .single) async {
     guard case .edit(let scheduleID) = editorSelection,
       !isMutating
     else {
@@ -311,10 +329,12 @@ final class ScheduleTabModel {
 
     do {
       try Task.checkCancellation()
-      try await scheduleRepository.delete(
-        id: scheduleID,
-        actingUserID: currentUserID
-      )
+      if scope != .single, let repository = scheduleRepository as? any ScheduleBatchDeleting {
+        let ids = Set(ScheduleSeries.selected(relatedSchedules, date: draft.start, scope: scope).map(\.id))
+        try await repository.deleteBatch(ids: ids, actingUserID: currentUserID)
+      } else {
+        try await scheduleRepository.delete(id: scheduleID, actingUserID: currentUserID)
+      }
       editorSelection = nil
       await reload(acceptCancelledResult: true)
       mutationPhase = .idle
@@ -418,6 +438,7 @@ final class ScheduleTabModel {
 
 @MainActor
 struct ScheduleTabRoot: View {
+  private var reloadRevision: UInt64 = 0
   private let isSelected: Bool
   private let editingAllowed: Bool
   @State private var model: ScheduleTabModel
@@ -436,14 +457,15 @@ struct ScheduleTabRoot: View {
     )
   }
 
-  init(accountID: UUID, repository: any ScheduleRepository, clock: AppClock, isSelected: Bool, editingAllowed: Bool) {
-    self.isSelected = isSelected; self.editingAllowed = editingAllowed
+  init(accountID: UUID, repository: any ScheduleRepository, clock: AppClock, isSelected: Bool, reloadRevision: UInt64 = 0, editingAllowed: Bool) {
+    self.isSelected = isSelected; self.editingAllowed = editingAllowed; self.reloadRevision = reloadRevision
     _model = State(initialValue: ScheduleTabModel(currentUserID: accountID, scheduleRepository: repository, clock: clock))
   }
 
   var body: some View {
     NavigationStack {
       ScheduleTabContent(model: model)
+        .onChange(of: reloadRevision) { _, _ in if !model.isMutating { Task { await model.reload() } } }
         .navigationTitle("시간표")
         .toolbar {
           ToolbarItem(placement: .primaryAction) {
@@ -557,7 +579,7 @@ struct ScheduleTabContent: View {
           )
           .font(.caption).foregroundStyle(.secondary)
           WeekScheduleView(
-            selectedDate: model.selectedDate, schedules: schedules, drawing: drawing,
+            selectedDate: model.selectedDate, schedules: schedules, drawing: drawing, today: model.today,
             onEdit: { model.presentEdit(scheduleID: $0) },
             onDraw: { start, end in
               model.presentCreate(at: start)

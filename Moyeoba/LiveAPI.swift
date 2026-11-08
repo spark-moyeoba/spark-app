@@ -19,6 +19,7 @@ struct LiveGroup: Identifiable, Hashable, Sendable {
   let group: Group
   let members: [MemberSummary]
   let revision: Int64
+  var requiresApproval: Bool = false
   var id: UUID { group.id }
 }
 
@@ -27,6 +28,7 @@ struct LiveEvent: Identifiable, Hashable, Sendable {
   let creator: MemberSummary
   let participants: [MemberSummary]
   let revision: Int64
+  var seriesID: UUID? = nil
   var id: UUID { event.id }
 }
 
@@ -205,6 +207,7 @@ struct GroupDTO: Decodable, Sendable {
   let name: String
   let revision: Int64
   let members: [Membership]
+  let requires_approval: Bool?
   func domain(actor: UUID) throws -> LiveGroup {
     guard revision > 0, members.contains(where: { $0.account_id == actor }) else {
       throw LiveError.invalidResponse
@@ -216,7 +219,7 @@ struct GroupDTO: Decodable, Sendable {
       guard ["organizer", "member"].contains(member.role) else { throw LiveError.invalidResponse }
       return GroupMember(userID: member.account_id, role: member.role == "organizer" ? .organizer : .member)
     }
-    return try LiveGroup(group: Group(id: id, name: name, members: memberships), members: identities, revision: revision)
+    return try LiveGroup(group: Group(id: id, name: name, members: memberships), members: identities, revision: revision, requiresApproval: requires_approval ?? false)
   }
 }
 struct GroupsDTO: Decodable, Sendable { let groups: [GroupDTO] }
@@ -233,6 +236,7 @@ struct EventDTO: Decodable, Sendable {
   let revision: Int64
   let creator: MemberDTO
   let participants: [MemberDTO]
+  let series_id: UUID?
 
   func domain(groupID: UUID) throws -> LiveEvent {
     guard group_id == groupID, creator.account_id == creator_id, revision > 0,
@@ -244,7 +248,7 @@ struct EventDTO: Decodable, Sendable {
       lifecycle: cancelled ? .cancelled : .active, title: title, location: location,
       start: Date(timeIntervalSince1970: start), end: Date(timeIntervalSince1970: end), capacity: nil,
       participants: identities.map { EventParticipant(userID: $0.id, status: .attending) })
-    return try LiveEvent(event: event, creator: creator.domain(), participants: identities, revision: revision)
+    return try LiveEvent(event: event, creator: creator.domain(), participants: identities, revision: revision, seriesID: series_id)
   }
 }
 struct GroupEventsDTO: Decodable, Sendable { let group: GroupDTO; let events: [EventDTO] }
@@ -351,3 +355,14 @@ struct SchedulingAvailabilityDTO: Decodable, Sendable {
   }
   let session: SessionDTO; let token: String; let participants: [Participant]
 }
+
+struct EventSeriesDTO: Decodable, Sendable { let events: [EventDTO] }
+struct JoinResultDTO: Decodable, Sendable { let state: String? }
+struct JoinRequestsDTO: Decodable, Sendable {
+  struct Request: Decodable, Sendable, Identifiable {
+    let group_id: UUID; let group_name: String; let status: String
+    var id: UUID { group_id }
+  }
+  let requests: [Request]
+}
+struct GroupJoinRequestsDTO: Decodable, Sendable { let requests: [MemberDTO] }

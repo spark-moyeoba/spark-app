@@ -54,10 +54,13 @@
 		000000000000000000000303 /* AccountSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000302 /* AccountSession.swift */; };
 		000000000000000000000305 /* DeviceAccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000304 /* DeviceAccountStore.swift */; };
 		000000000000000000000307 /* LiveWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000306 /* LiveWorkspace.swift */; };
+		000000000000000000000403 /* AppleCalendarSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000402 /* AppleCalendarSync.swift */; };
+		000000000000000000000401 /* BetaFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000400 /* BetaFeedback.swift */; };
 		000000000000000000000309 /* LiveAppViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000308 /* LiveAppViews.swift */; };
 		000000000000000000000311 /* LiveSchedulingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000310 /* LiveSchedulingView.swift */; };
 		000000000000000000000320 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000321 /* Supabase */; };
 		000000000000000000000331 /* LiveAccountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000330 /* LiveAccountTests.swift */; };
+		000000000000000000000405 /* BetaFeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000404 /* BetaFeedbackTests.swift */; };
 		000000000000000000000341 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000340; };
 		000000000000000000000343 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000342; };
 /* End PBXBuildFile section */
@@ -130,10 +133,13 @@
 		000000000000000000000302 /* AccountSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSession.swift; sourceTree = "<group>"; };
 		000000000000000000000304 /* DeviceAccountStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceAccountStore.swift; sourceTree = "<group>"; };
 		000000000000000000000306 /* LiveWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveWorkspace.swift; sourceTree = "<group>"; };
+		000000000000000000000402 /* AppleCalendarSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCalendarSync.swift; sourceTree = "<group>"; };
+		000000000000000000000400 /* BetaFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BetaFeedback.swift; sourceTree = "<group>"; };
 		000000000000000000000308 /* LiveAppViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAppViews.swift; sourceTree = "<group>"; };
 		000000000000000000000310 /* LiveSchedulingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSchedulingView.swift; sourceTree = "<group>"; };
 		000000000000000000000323 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/App.xcconfig; sourceTree = SOURCE_ROOT; };
 		000000000000000000000330 /* LiveAccountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAccountTests.swift; sourceTree = "<group>"; };
+		000000000000000000000404 /* BetaFeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BetaFeedbackTests.swift; sourceTree = "<group>"; };
 		000000000000000000000340 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		000000000000000000000342 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -193,6 +199,8 @@
 				000000000000000000000302 /* AccountSession.swift */,
 				000000000000000000000304 /* DeviceAccountStore.swift */,
 				000000000000000000000306 /* LiveWorkspace.swift */,
+				000000000000000000000402 /* AppleCalendarSync.swift */,
+				000000000000000000000400 /* BetaFeedback.swift */,
 				000000000000000000000308 /* LiveAppViews.swift */,
 				000000000000000000000340 /* Assets.xcassets */,
 				000000000000000000000342 /* PrivacyInfo.xcprivacy */,
@@ -230,6 +238,7 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000330 /* LiveAccountTests.swift */,
+				000000000000000000000404 /* BetaFeedbackTests.swift */,
 				000000000000000000000011 /* MoyeobaTests.swift */,
 				000000000000000000000103 /* DomainAndRuntimeTests.swift */,
 				000000000000000000000105 /* ScheduleRepositoryTests.swift */,
@@ -393,6 +402,8 @@
 				000000000000000000000303 /* AccountSession.swift in Sources */,
 				000000000000000000000305 /* DeviceAccountStore.swift in Sources */,
 				000000000000000000000307 /* LiveWorkspace.swift in Sources */,
+				000000000000000000000403 /* AppleCalendarSync.swift in Sources */,
+				000000000000000000000401 /* BetaFeedback.swift in Sources */,
 				000000000000000000000309 /* LiveAppViews.swift in Sources */,
 				000000000000000000000311 /* LiveSchedulingView.swift in Sources */,
 				000000000000000000000020 /* MoyeobaApp.swift in Sources */,
@@ -428,6 +439,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				000000000000000000000331 /* LiveAccountTests.swift in Sources */,
+				000000000000000000000405 /* BetaFeedbackTests.swift in Sources */,
 				000000000000000000000021 /* MoyeobaTests.swift in Sources */,
 				000000000000000000000113 /* DomainAndRuntimeTests.swift in Sources */,
 				000000000000000000000115 /* ScheduleRepositoryTests.swift in Sources */,
@@ -503,13 +515,13 @@
 			baseConfigurationReference = 000000000000000000000323 /* App.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 6;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "가능한 모임 시간을 찾을 때 내 Calendar의 바쁜 시간만 반영합니다.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "전용 캘린더와 개인 일정을 양방향으로 반영하고, 참여한 활동을 캘린더에 표시하며 가능한 모임 시간을 찾습니다.";
 				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "확정한 모임을 Apple Calendar 편집기에 추가합니다.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -537,13 +549,13 @@
 			baseConfigurationReference = 000000000000000000000323 /* App.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 6;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "가능한 모임 시간을 찾을 때 내 Calendar의 바쁜 시간만 반영합니다.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "전용 캘린더와 개인 일정을 양방향으로 반영하고, 참여한 활동을 캘린더에 표시하며 가능한 모임 시간을 찾습니다.";
 				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "확정한 모임을 Apple Calendar 편집기에 추가합니다.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;

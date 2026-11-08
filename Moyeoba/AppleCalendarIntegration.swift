@@ -158,7 +158,11 @@ private actor AppleCalendarEventQueryActor {
         end: queryRange.end,
         calendars: nil
       )
-      let projections = eventStore.events(matching: predicate).map { event in
+      let projections = eventStore.events(matching: predicate).filter { event in
+        // App-owned mirrors are already represented by local schedules/server
+        // attendance. Including them here would block an event's own reschedule.
+        !(event.url?.scheme == "moyeoba" && event.url?.host == "calendar")
+      }.map { event in
         AppleCalendarEventProjection(
           start: event.startDate,
           end: event.endDate,

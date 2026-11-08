@@ -10,6 +10,7 @@ struct LiveAccountRoot: View {
   @State private var loginError: String?
   @State private var showingPrivacy = false
   @State private var showingUsernameLogin = false
+  @State private var confirmingLogout = false
 
   var body: some View {
     SwiftUI.Group {
@@ -49,7 +50,7 @@ struct LiveAccountRoot: View {
       case .restoring, .authenticating, .loading:
         VStack(spacing: 20) {
           ProgressView("계정을 확인하고 있습니다")
-          Button("로그아웃", role: .destructive) { Task { await model.logout() } }
+          Button("로그아웃", role: .destructive) { confirmingLogout = true }
         }
       case .needsName:
         NavigationStack {
@@ -58,7 +59,7 @@ struct LiveAccountRoot: View {
             Button("계속") { Task { await model.completeName(name) } }
               .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
               .accessibilityIdentifier("account.complete-name")
-            Button("로그아웃", role: .destructive) { Task { await model.logout() } }
+            Button("로그아웃", role: .destructive) { confirmingLogout = true }
           }.navigationTitle("이름 입력")
         }
       case .ready:
@@ -69,10 +70,14 @@ struct LiveAccountRoot: View {
           Label("계정을 확인해 주세요", systemImage: "person.crop.circle.badge.exclamationmark")
         } description: { Text(error.message) } actions: {
           Button("다시 시도") { Task { await model.retry() } }
-          Button("로그아웃", role: .destructive) { Task { await model.logout() } }
+          Button("로그아웃", role: .destructive) { confirmingLogout = true }
         }
       }
     }
+    .confirmationDialog("로그아웃할까요?", isPresented: $confirmingLogout, titleVisibility: .visible) {
+      Button("로그아웃", role: .destructive) { Task { await model.logout() } }
+      Button("취소", role: .cancel) {}
+    } message: { Text("이 기기의 시간표는 보관되며 같은 계정으로 다시 로그인하면 볼 수 있습니다.") }
     .task { await model.start() }
     .sheet(isPresented: $showingPrivacy) { PrivacyNoticeView() }
     .sheet(isPresented: $showingUsernameLogin) { UsernameAccountLoginView(model: model) }
@@ -163,22 +168,33 @@ struct LiveAppShell: View {
   @State private var showingTutorial = false
   @State private var showingDeletion = false
   @State private var showingPrivacy = false
+  @State private var confirmingLogout = false
+  @State private var changingName = false
+  @AppStorage("moyeoba.home.range") private var homeRange = HomeCalendarRange.week.rawValue
   @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     TabView(selection: $tab) {
       LiveHomeView(workspace: workspace).tabItem { Label("홈", systemImage: "house") }.tag(0)
-      LiveGroupsView(workspace: workspace).tabItem { Label("그룹", systemImage: "person.3") }.tag(1)
+      LiveGroupsView(workspace: workspace).tabItem { Label("그룹", systemImage: "person.3") }.tag(1).badge(workspace.unreadGroupCount)
       scheduleTab.tabItem { Label("시간표", systemImage: "calendar") }.tag(2)
       NavigationStack {
         Form {
           Section("내 계정") {
-            LabeledContent("이름", value: workspace.profile.member.displayName)
+            Button { changingName = true } label: {
+              LabeledContent("이름 변경", value: workspace.profile.member.displayName)
+            }
             if let username = UsernameAccount.username(from: workspace.profile.emailAddress) {
               LabeledContent("아이디", value: username)
             } else if let email = workspace.profile.emailAddress { LabeledContent("이메일", value: email) }
           }
           Section { Text("개인 시간표는 이 기기에만 저장됩니다. 다른 멤버에게는 바쁜 시간만 공유됩니다.") }
+          Section("홈 캘린더") {
+            Picker("표시 범위", selection: $homeRange) {
+              ForEach(HomeCalendarRange.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }
+            }
+          }
+          if let sync = workspace.calendarSync { CalendarSyncSettings(sync: sync, workspace: workspace) }
           Section("도움말") {
             Button("사용 방법 다시 보기") { showingTutorial = true }
               .accessibilityIdentifier("tutorial.replay")
@@ -186,7 +202,7 @@ struct LiveAppShell: View {
             Text("베타 피드백은 TestFlight의 ‘베타 피드백 보내기’를 이용해 주세요.").font(.footnote)
           }
           Button("로그아웃", role: .destructive) {
-            workspace.deactivate(); Task { await account.logout() }
+            confirmingLogout = true
           }.accessibilityIdentifier("account.logout")
           Button("계정 삭제", role: .destructive) { showingDeletion = true }
             .accessibilityIdentifier("account.delete")
@@ -197,20 +213,29 @@ struct LiveAppShell: View {
     .environment(\.timeZone, MoyeobaTime.seoulCalendar().timeZone)
     .task {
       showingTutorial = !tutorialCompleted
-      await workspace.refresh(); await workspace.schedules?.synchronize()
+      await workspace.refresh(); await workspace.schedules?.synchronize(); await workspace.synchronizeCalendar()
     }
     .fullScreenCover(isPresented: $showingTutorial) {
       MoyeobaTutorialView {
         tutorialCompleted = true; tab = 1; showingTutorial = false
       }
     }
+    .sheet(isPresented: $changingName) { DisplayNameEditor(workspace: workspace) }
+    .confirmationDialog("로그아웃할까요?", isPresented: $confirmingLogout, titleVisibility: .visible) {
+      Button("로그아웃", role: .destructive) { workspace.deactivate(); Task { await account.logout() } }
+      Button("취소", role: .cancel) {}
+    } message: { Text("시간표는 이 기기에 보관됩니다. Apple 캘린더 자동 반영은 다시 로그인할 때까지 멈춥니다.") }
+    .onReceive(NotificationCenter.default.publisher(for: SystemAppleCalendarBusyProvider.storeChangedNotification)) { _ in
+      Task { await workspace.synchronizeCalendar() }
+    }
+    .onChange(of: workspace.schedules?.contentRevision) { _, _ in Task { await workspace.synchronizeCalendar() } }
     .sheet(isPresented: $showingDeletion) { AccountDeletionView(workspace: workspace, account: account) }
     .sheet(isPresented: $showingPrivacy) { PrivacyNoticeView() }
     .onChange(of: scenePhase) { _, phase in
-      if phase == .active { Task { await workspace.refresh(); await workspace.schedules?.synchronize() } }
+      if phase == .active { Task { await workspace.refresh(); await workspace.schedules?.synchronize(); await workspace.synchronizeCalendar() } }
     }
     .onChange(of: tab) { _, value in
-      Task { if value == 2 { await workspace.schedules?.synchronize() } else { await workspace.refresh() } }
+      Task { if value == 2 { await workspace.schedules?.synchronize() } else { await workspace.refresh() }; await workspace.synchronizeCalendar() }
     }
     .confirmationDialog("이 기기로 시간표 작성을 변경할까요?", isPresented: $takeover, titleVisibility: .visible) {
       Button("이 기기의 시간표로 변경") { Task { await workspace.schedules?.synchronize(takeover: true) } }
@@ -230,7 +255,7 @@ struct LiveAppShell: View {
           }.frame(maxWidth: .infinity, alignment: .leading).padding()
         }
         ScheduleTabRoot(accountID: workspace.profile.member.id, repository: repository, clock: workspace.clock,
-          isSelected: tab == 2, editingAllowed: repository.syncState == .synced || repository.syncState == .pending)
+          isSelected: tab == 2, reloadRevision: repository.contentRevision, editingAllowed: repository.syncState == .synced || repository.syncState == .pending)
       }
     } else {
       ContentUnavailableView("시간표를 열 수 없습니다", systemImage: "calendar.badge.exclamationmark", description: Text(workspace.scheduleStorageError ?? "앱을 다시 실행해 주세요."))
@@ -242,33 +267,70 @@ struct LiveAppShell: View {
 private struct LiveHomeView: View {
   @Bindable var workspace: LiveWorkspace
   @State private var selectedDate: Date
+  @AppStorage("moyeoba.home.range") private var rangeValue = HomeCalendarRange.week.rawValue
   init(workspace: LiveWorkspace) { self.workspace = workspace; _selectedDate = State(initialValue: workspace.clock.now()) }
-  private var activities: [LiveEvent] {
-    workspace.events.values.flatMap { $0 }.filter {
-      $0.event.lifecycle == .active && $0.participants.contains(where: { $0.id == workspace.profile.member.id })
-        && MoyeobaTime.seoulCalendar().isDate($0.event.start, inSameDayAs: selectedDate)
-    }.sorted { $0.event.start < $1.event.start }
+  private var range: HomeCalendarRange { HomeCalendarRange(rawValue: rangeValue) ?? .week }
+  private var allItems: [HomeAgendaItem] {
+    let personal = workspace.personalSchedules.map { HomeAgendaItem(id: "schedule-" + $0.id.uuidString, title: $0.title, start: $0.start, end: $0.end, event: nil) }
+    let activities = workspace.events.values.flatMap { $0 }.filter {
+      $0.event.lifecycle == .active && $0.participants.contains { $0.id == workspace.profile.member.id }
+    }.map { HomeAgendaItem(id: "event-" + $0.id.uuidString, title: $0.event.title, start: $0.event.start, end: $0.event.end, event: $0) }
+    return (personal + activities).sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
+  }
+  private var visible: [HomeAgendaItem] {
+    let interval = range.interval(containing: selectedDate, now: workspace.clock.now())
+    return allItems.filter { $0.start < interval.end && $0.end > interval.start }
   }
   var body: some View {
     NavigationStack {
       List {
-        DatePicker("날짜", selection: $selectedDate, displayedComponents: .date)
+        if range != .today {
+          MonthCalendarView(selectedDate: $selectedDate, today: { workspace.clock.now() },
+            markedDates: Set(visible.map { MoyeobaTime.seoulCalendar().startOfDay(for: $0.start) }),
+            identifier: "live.home.calendar", rollingWeek: range == .week)
+          .listRowInsets(EdgeInsets())
+        }
         if let message = workspace.errorMessage { LiveErrorRow(message: message) { await workspace.refresh() } }
-        Section("내 활동") {
-          ForEach(activities) { event in
-            NavigationLink { LiveEventView(workspace: workspace, groupID: event.event.groupID, eventID: event.id) } label: { LiveEventRow(activity: event) }
+        Section(range == .today ? "오늘 일정" : MoyeobaDateText.dateIdentifier(selectedDate) + " 일정") {
+          let day = range == .today ? workspace.clock.now() : selectedDate
+          let selected = visible.filter { CalendarPage.overlapsDay(start: $0.start, end: $0.end, day: day) }
+          ForEach(selected) { item in agendaRow(item) }
+          if selected.isEmpty { Text("이 날짜에 일정이 없습니다.").foregroundStyle(.secondary) }
+        }
+        Section(range == .month ? "이번 달 다가오는 일정" : "다가오는 일정") {
+          let upcoming = (range == .month ? visible : allItems).filter {
+            $0.start >= CalendarPage.adding(.day, value: 1, to: MoyeobaTime.seoulCalendar().startOfDay(for: workspace.clock.now()))
           }
-          if activities.isEmpty { Text("선택한 날짜에 참여 중인 활동이 없습니다.").foregroundStyle(.secondary) }
+          ForEach(Array(upcoming.prefix(30))) { item in agendaRow(item) }
+          if upcoming.isEmpty { Text("다가오는 일정이 없습니다.").foregroundStyle(.secondary) }
         }
         Section("내 그룹") {
           ForEach(workspace.groups) { group in
-            NavigationLink(group.group.name) { LiveGroupView(workspace: workspace, groupID: group.id) }
+            NavigationLink { LiveGroupView(workspace: workspace, groupID: group.id) } label: {
+              HStack { Text(group.group.name); if workspace.hasUnreadChanges(group) { UnreadGroupDot() } }
+            }
           }
           if workspace.groups.isEmpty { Text("그룹 탭에서 모임을 만들거나 초대 코드로 가입해 보세요.").foregroundStyle(.secondary) }
         }
-      }.navigationTitle("홈").refreshable { await workspace.refresh() }
+      }.navigationTitle("홈").refreshable { await workspace.refresh(); await workspace.synchronizeCalendar() }
+        .onChange(of: rangeValue) { _, _ in selectedDate = workspace.clock.now() }
     }
   }
+  @ViewBuilder private func agendaRow(_ item: HomeAgendaItem) -> some View {
+    if let event = item.event {
+      NavigationLink { LiveEventView(workspace: workspace, groupID: event.event.groupID, eventID: event.id) } label: { LiveEventRow(activity: event) }
+    } else {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(item.title)
+        Text(MoyeobaDateText.dateAndTime(item.start) + " – " + MoyeobaDateText.time(item.end)).font(.caption)
+        Text("개인 일정 · 시간표에서 수정").font(.caption).foregroundStyle(.secondary)
+      }
+    }
+  }
+}
+
+private struct UnreadGroupDot: View {
+  var body: some View { Circle().fill(Color.accentColor).frame(width: 7, height: 7).accessibilityLabel("새 변경 사항") }
 }
 
 @MainActor
@@ -281,7 +343,20 @@ private struct LiveGroupsView: View {
         if let message = workspace.errorMessage { LiveErrorRow(message: message) { await workspace.refresh() } }
         ForEach(workspace.groups) { group in
           NavigationLink { LiveGroupView(workspace: workspace, groupID: group.id) } label: {
-            VStack(alignment: .leading) { Text(group.group.name); Text("멤버 \(group.members.count)명").font(.caption).foregroundStyle(.secondary) }
+            VStack(alignment: .leading) { HStack { Text(group.group.name); if workspace.hasUnreadChanges(group) { UnreadGroupDot() } }; Text("멤버 \(group.members.count)명").font(.caption).foregroundStyle(.secondary) }
+          }
+        }
+        if !workspace.joinRequests.isEmpty {
+          Section("가입 신청") {
+            ForEach(workspace.joinRequests) { request in
+              VStack(alignment: .leading, spacing: 6) {
+                Text(request.group_name)
+                Text(request.status == "pending" ? "운영자 승인 대기 중" : "가입 신청이 거절되었습니다.").font(.caption).foregroundStyle(.secondary)
+                Button(request.status == "pending" ? "신청 취소" : "닫기", role: .destructive) {
+                  Task { let _: EmptyResponseDTO? = try? await workspace.command("cancel_join_request", ["group_id": .uuid(request.group_id)]) }
+                }
+              }
+            }
           }
         }
         if workspace.groups.isEmpty, !workspace.loading {
@@ -311,6 +386,7 @@ private enum GroupEntryMode: String, Identifiable { case create, join; var id: S
 private struct GroupEntryForm: View {
   let workspace: LiveWorkspace; let mode: GroupEntryMode
   @State private var value = ""
+  @State private var requiresApproval = false
   @State private var key = UUID()
   @State private var saving = false
   @State private var error: String?
@@ -321,6 +397,7 @@ private struct GroupEntryForm: View {
         TextField(mode == .create ? "그룹 이름" : "초대 코드", text: $value)
           .textInputAutocapitalization(mode == .join ? .characters : .never).autocorrectionDisabled()
           .accessibilityIdentifier("live.group-entry.value")
+        if mode == .create { Toggle("가입 시 운영자 승인 필요", isOn: $requiresApproval) }
         if let error { Text(error).foregroundStyle(.red) }
       }.disabled(saving).navigationTitle(mode == .create ? "그룹 만들기" : "코드로 가입")
         .toolbar {
@@ -336,8 +413,8 @@ private struct GroupEntryForm: View {
   private func submit() async {
     saving = true; defer { saving = false }
     do {
-      let _: GroupDTO = try await workspace.command(mode == .create ? "create_group" : "join_group",
-        mode == .create ? ["name": .string(value), "operation_key": .uuid(key)] : ["code": .string(value)])
+      let _: JoinResultDTO = try await workspace.command(mode == .create ? "create_group" : "join_group",
+        mode == .create ? ["name": .string(value), "operation_key": .uuid(key), "requires_approval": .bool(requiresApproval)] : ["code": .string(value)])
       dismiss()
     } catch { self.error = LiveError.message(for: error) }
   }
@@ -351,6 +428,7 @@ private struct LiveGroupView: View {
   @State private var scheduling: LiveSchedulingModel?
   @State private var invitation: InvitationDTO.Invitation?
   @State private var leaving = false
+  @State private var requests: [MemberSummary] = []
   @State private var busy = false
   @Environment(\.dismiss) private var dismiss
   private var group: LiveGroup? { workspace.groups.first { $0.id == groupID } }
@@ -391,6 +469,21 @@ private struct LiveGroupView: View {
           }
         }
         if organizer {
+          Section("가입 승인") {
+            Toggle("운영자 승인 필요", isOn: Binding(get: { group.requiresApproval }, set: { enabled in
+              Task {
+                let _: GroupDTO? = try? await workspace.command("set_group_approval", ["group_id": .uuid(groupID), "requires_approval": .bool(enabled)], groupID: groupID)
+              }
+            }))
+            Text("코드가 있어도 승인 전에는 그룹에 접근할 수 없습니다. 설정을 꺼도 기존 신청은 직접 처리해 주세요.").font(.caption).foregroundStyle(.secondary)
+            ForEach(requests) { member in
+              HStack {
+                Text(member.displayName); Spacer()
+                Button("승인") { Task { await reviewJoin(member.id, approve: true) } }.buttonStyle(.bordered)
+                Button("거절", role: .destructive) { Task { await reviewJoin(member.id, approve: false) } }.buttonStyle(.bordered)
+              }
+            }
+          }
           Section("초대 코드") {
             if let invitation {
               Text(invitation.code).font(.title3.monospaced()).textSelection(.enabled)
@@ -406,8 +499,9 @@ private struct LiveGroupView: View {
     }
     .disabled(busy)
     .navigationTitle(group?.group.name ?? "그룹")
-    .task { await workspace.refreshGroup(groupID); if organizer { await invite("read") } }
-    .refreshable { await workspace.refreshGroup(groupID) }
+    .task { await reload() }
+    .refreshable { await reload() }
+    .onDisappear { workspace.markGroupRead(groupID) }
     .sheet(isPresented: $createActivity) { LiveActivityForm(workspace: workspace, groupID: groupID) }
     .sheet(isPresented: Binding(get: { scheduling != nil }, set: { if !$0 { scheduling = nil } })) {
       if let scheduling { LiveSchedulingView(model: scheduling) }
@@ -415,6 +509,23 @@ private struct LiveGroupView: View {
     .confirmationDialog("그룹에서 나갈까요?", isPresented: $leaving, titleVisibility: .visible) {
       Button("그룹 나가기", role: .destructive) { Task { await leave() } }
     } message: { Text("앞으로의 활동 참여는 취소됩니다. 종료된 활동의 참여 기록은 남습니다.") }
+  }
+  private func reload() async {
+    await workspace.refreshGroup(groupID)
+    if organizer {
+      await invite("read")
+      do { let response: GroupJoinRequestsDTO = try await workspace.api.request("group_join_requests", ["group_id": .uuid(groupID)]); requests = try response.requests.map { try $0.domain() } }
+      catch { workspace.errorMessage = LiveError.message(for: error) }
+    }
+    workspace.markGroupRead(groupID)
+  }
+  private func reviewJoin(_ id: UUID, approve: Bool) async {
+    busy = true
+    do {
+      let _: GroupDTO = try await workspace.command("review_group_join", ["group_id": .uuid(groupID), "account_id": .uuid(id), "approve": .bool(approve)], groupID: groupID)
+      requests.removeAll { $0.id == id }
+    } catch { workspace.errorMessage = LiveError.message(for: error) }
+    busy = false
   }
   private func invite(_ action: String) async {
     busy = true; defer { busy = false }
@@ -437,6 +548,7 @@ private struct LiveEventRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(activity.event.title)
+      if activity.seriesID != nil { Label("정기 활동", systemImage: "repeat").font(.caption).foregroundStyle(.secondary) }
       Text(MoyeobaDateText.dateAndTime(activity.event.start)).font(.caption)
       Text(activity.event.lifecycle == .cancelled ? "취소됨" : "참여 \(activity.participants.count)명").font(.caption).foregroundStyle(.secondary)
     }
@@ -486,8 +598,16 @@ private struct LiveEventView: View {
       .sheet(isPresented: $editing) { if let activity { LiveActivityForm(workspace: workspace, groupID: groupID, editing: activity) } }
       .sheet(isPresented: Binding(get: { scheduling != nil }, set: { if !$0 { scheduling = nil } })) { if let scheduling { LiveSchedulingView(model: scheduling) } }
       .confirmationDialog("활동을 취소할까요?", isPresented: $cancel, titleVisibility: .visible) {
-        Button("활동 취소", role: .destructive) { Task { await cancelActivity() } }
+        Button("이번 활동만 취소", role: .destructive) { Task { await cancelActivity() } }
+        if activity?.seriesID != nil {
+          Button("이번 주의 정기 활동 취소", role: .destructive) { Task { await cancelSeries("week") } }
+          Button("앞으로의 정기 활동 전부 취소", role: .destructive) { Task { await cancelSeries("all") } }
+        }
       }
+  }
+  private func cancelSeries(_ scope: String) async {
+    busy = true; defer { busy = false }
+    let _: EmptyResponseDTO? = try? await workspace.command("cancel_event_series", ["event_id": .uuid(eventID), "scope": .string(scope)], groupID: groupID)
   }
   private func participation(_ attending: Bool) async {
     busy = true; defer { busy = false }
@@ -506,6 +626,9 @@ private struct LiveActivityForm: View {
   @State private var key = UUID()
   @State private var saving = false
   @State private var error: String?
+  @State private var repeating = false
+  @State private var weekdays: Set<Int> = []
+  @State private var repeatUntil: Date = .distantPast
   @Environment(\.dismiss) private var dismiss
   init(workspace: LiveWorkspace, groupID: UUID, editing: LiveEvent? = nil) {
     self.workspace = workspace; self.groupID = groupID; self.editing = editing
@@ -518,13 +641,37 @@ private struct LiveActivityForm: View {
       Form {
         TextField("활동 이름", text: $draft.title).accessibilityIdentifier("live.activity.title")
         TextField("장소 (선택)", text: $draft.location)
-        if editing == nil { DatePicker("시작", selection: $draft.start); DatePicker("종료", selection: $draft.end) }
+        if editing == nil {
+          DatePicker("시작", selection: Binding(get: { draft.start }, set: { value in
+            draft.start = value; draft.end = value.addingTimeInterval(3600)
+          }))
+          DatePicker("종료", selection: $draft.end)
+          Text("시작을 바꾸면 종료를 1시간 뒤로 맞춥니다. 종료 시간을 조정한 뒤 저장해 주세요.").font(.caption).foregroundStyle(.secondary)
+          Section("정기 활동") {
+            Toggle("매주 반복", isOn: $repeating)
+            if repeating {
+              DatePicker("반복 종료일", selection: $repeatUntil, in: draft.start..., displayedComponents: .date)
+              ForEach(Array(zip([2,3,4,5,6,7,1], CalendarPage.weekdays)), id: \.0) { day, name in
+                Toggle(name + "요일", isOn: Binding(get: { weekdays.contains(day) }, set: { enabled in
+                  if enabled { weekdays.insert(day) } else { weekdays.remove(day) }
+                }))
+              }
+              Text("선택한 기간의 회차를 한 번에 만듭니다. 참여 여부는 회차별로 정할 수 있습니다.").font(.caption).foregroundStyle(.secondary)
+            }
+          }
+        }
         if let error { Text(error).foregroundStyle(.red) }
       }.disabled(saving).navigationTitle(editing == nil ? "활동 만들기" : "활동 수정")
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() }.disabled(saving) }
           ToolbarItem(placement: .confirmationAction) { Button("저장") { Task { await save() } }.disabled(saving || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
         }
+        .onChange(of: repeating) { _, enabled in
+          if enabled { weekdays = [MoyeobaTime.seoulCalendar().component(.weekday, from: draft.start)]; repeatUntil = CalendarPage.adding(.day, value: 83, to: draft.start) }
+          key = UUID()
+        }
+        .onChange(of: weekdays) { _, _ in key = UUID() }
+        .onChange(of: repeatUntil) { _, _ in key = UUID() }
         .onChange(of: draft) { _, _ in key = UUID(); error = nil }
     }.interactiveDismissDisabled(saving)
       .environment(\.calendar, MoyeobaTime.seoulCalendar()).environment(\.timeZone, MoyeobaTime.seoulCalendar().timeZone)
@@ -535,7 +682,16 @@ private struct LiveActivityForm: View {
     var payload: [String: APIValue] = ["title": .string(draft.title), "location": .text(location.isEmpty ? nil : location)]
     if let editing { payload["event_id"] = .uuid(editing.id); payload["revision"] = .integer(editing.revision) }
     else { payload["group_id"] = .uuid(groupID); payload["operation_key"] = .uuid(key); payload["start"] = .date(draft.start); payload["end"] = .date(draft.end) }
-    do { let _: EventDTO = try await workspace.command(editing == nil ? "create_event" : "update_event_details", payload, groupID: groupID); dismiss() }
+    do {
+      if editing == nil, repeating {
+        let repeatDraft = ScheduleFormDraft(title: draft.title, start: draft.start, end: draft.end, repeatUntil: repeatUntil, weekdays: weekdays)
+        let occurrences = try repeatDraft.repeatedInputs()
+        payload.removeValue(forKey: "start"); payload.removeValue(forKey: "end")
+        payload["occurrences"] = .array(occurrences.map { .object(["start": .date($0.start), "end": .date($0.end)]) })
+        let _: EventSeriesDTO = try await workspace.command("create_event_series", payload, groupID: groupID)
+      } else { let _: EventDTO = try await workspace.command(editing == nil ? "create_event" : "update_event_details", payload, groupID: groupID) }
+      dismiss()
+    } catch let validation as ScheduleFormValidationError { self.error = validation.message }
     catch { self.error = LiveError.message(for: error) }
   }
 }
@@ -606,7 +762,7 @@ private struct AccountDeletionView: View {
         Section("삭제되는 정보") {
           Text("계정·프로필·바쁜 시간·참여 기록과 내가 작성한 활동·조율이 삭제됩니다. 이 기기의 개인 시간표도 먼저 삭제되며 복구할 수 없습니다.")
           Text("다른 멤버가 있는 그룹은 남습니다. 내가 만든 그룹의 이름은 ‘모임’으로 바뀌고, 마지막 운영자라면 남은 멤버에게 운영권을 넘깁니다. 관련 초대 코드는 폐기됩니다.")
-          Text("다른 기기에 저장한 시간표는 그 기기에서 앱을 삭제해 정리해 주세요. 모델 개선용으로 데이터를 보관하지 않습니다.")
+          Text("다른 기기에 저장한 시간표는 그 기기에서 앱을 삭제해 정리해 주세요. 연결한 전용 Apple 캘린더도 삭제합니다. 캘린더 권한을 철회했다면 남은 사본은 Apple 캘린더에서 직접 삭제해 주세요. 모델 개선용으로 데이터를 보관하지 않습니다.")
         }
         if account.requiresAppleRevocation { Section {
           Text("같은 Apple 계정으로 본인을 확인한 뒤 삭제를 확정합니다.")
@@ -668,7 +824,7 @@ private struct AccountDeletionView: View {
     defer { deleting = false; self.authorizationCode = nil; self.nonce = nil }
     do {
       guard let schedules = workspace.schedules else { throw LiveError.storage }
-      try schedules.clearForAccountDeletion(); localCleared = true
+      try await workspace.calendarSync?.removeAccountCalendar(); try schedules.clearForAccountDeletion(); workspace.clearPreferences(); localCleared = true
       let _: EmptyResponseDTO = try await workspace.api.request("delete_account", input)
       workspace.deactivate()
       await account.logout()
@@ -683,7 +839,7 @@ private struct PrivacyNoticeView: View {
       List {
         Section("베타 데이터 처리 안내") {
           Text("모여바 아이디 또는 Apple 계정 식별자·모임에서 사용할 이름과 그룹·활동·참여·조율 정보를 서버에 저장합니다. 자체 계정의 비밀번호는 Supabase Auth가 해시로 보관합니다. Apple이 제공한 이메일은 다른 멤버에게 공개하지 않습니다.")
-          Text("개인 시간표 원문은 기기에 저장하고, 조율을 위해 바쁜 시간과 작성 기기 식별자만 서버에 게시합니다. 허용한 Apple Calendar 정보는 기기에서만 계산합니다.")
+          Text("개인 시간표 원문은 기기에 저장하고, 조율을 위해 바쁜 시간과 작성 기기 식별자만 서버에 게시합니다. Apple 캘린더 자동 반영을 켜면 전용 캘린더의 개인 일정 제목·시간이 양방향으로 반영됩니다. 참여한 그룹 활동도 Apple 캘린더에 표시됩니다. 원문은 기기와 선택한 캘린더 계정에 보관하고 조율용 바쁜 시간만 서버에 게시합니다.")
         }
         Section("사용 목적") {
           Text("로그인, 그룹과 활동 공유, 일정 추천에만 사용합니다. 이번 베타에는 모델 개선용 수집·광고 추적·행동 분석 SDK·A/B 테스트가 없습니다.")
@@ -702,5 +858,32 @@ private struct PrivacyNoticeView: View {
       .navigationTitle("개인정보 처리 안내").navigationBarTitleDisplayMode(.inline)
       .toolbar { ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } } }
     }
+  }
+}
+
+@MainActor
+private struct DisplayNameEditor: View {
+  let workspace: LiveWorkspace
+  @Environment(\.dismiss) private var dismiss
+  @State private var name = ""
+  @State private var saving = false
+  @State private var error: String?
+  var body: some View {
+    NavigationStack {
+      Form {
+        TextField("이름", text: $name)
+        if let error { Text(error).foregroundStyle(.red) }
+      }.navigationTitle("이름 변경").disabled(saving)
+        .onAppear { name = workspace.profile.member.displayName }
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() }.disabled(saving) }
+          ToolbarItem(placement: .confirmationAction) {
+            Button("저장") {
+              saving = true
+              Task { do { try await workspace.updateName(name); dismiss() } catch { self.error = LiveError.message(for: error) }; saving = false }
+            }.disabled(saving || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.count > 80)
+          }
+        }
+    }.interactiveDismissDisabled(saving)
   }
 }

@@ -5,30 +5,43 @@ import SchedulingEngine
 @MainActor
 @Observable
 final class LiveWorkspace {
-  let profile: PrivateAccountProfile
+  private(set) var profile: PrivateAccountProfile
   let api: any LiveAPI
   let schedules: DeviceScheduleRepository?
   let scheduleStorageError: String?
   let clock: AppClock
+  let calendarSync: AppleCalendarSync?
+  private(set) var personalSchedules: [ScheduleBlock] = []
+  private(set) var joinRequests: [JoinRequestsDTO.Request] = []
+  private(set) var seenRevisions: [String: Int64] = [:]
+  @ObservationIgnored private var loadedRevisions: [UUID: Int64] = [:]
+  @ObservationIgnored private let preferences: UserDefaults
+  private var readKey: String { "moyeoba.groups.seen." + profile.member.id.uuidString }
+  var unreadGroupCount: Int { groups.filter { hasUnreadChanges($0) }.count }
+
   private(set) var groups: [LiveGroup] = []
   private(set) var events: [UUID: [LiveEvent]] = [:]
   private(set) var sessions: [UUID: [LiveSession]] = [:]
   private(set) var loading = false
   var errorMessage: String?
   @ObservationIgnored private var active = true
+  @ObservationIgnored private var groupsLoaded = false
   @ObservationIgnored private var groupsRequest = 0
   @ObservationIgnored private var groupRequests: [UUID: Int] = [:]
   @ObservationIgnored private let authenticationFailed: () async -> Void
 
   init(profile: PrivateAccountProfile, api: any LiveAPI, schedules: DeviceScheduleRepository?, scheduleStorageError: String? = nil,
-       clock: AppClock = .system(), authenticationFailed: @escaping () async -> Void) {
+       clock: AppClock = .system(), preferences: UserDefaults = .standard, authenticationFailed: @escaping () async -> Void) {
     self.profile = profile; self.api = api; self.schedules = schedules; self.scheduleStorageError = scheduleStorageError
     self.clock = clock; self.authenticationFailed = authenticationFailed
+    self.preferences = preferences
+    self.calendarSync = schedules.map { AppleCalendarSync(repository: $0, clock: clock) }
+    self.seenRevisions = (preferences.dictionary(forKey: "moyeoba.groups.seen." + profile.member.id.uuidString) ?? [:]).compactMapValues { ($0 as? NSNumber)?.int64Value }
   }
 
   func deactivate() {
     active = false; groupsRequest += 1
-    schedules?.deactivate(); groups = []; events = [:]; sessions = [:]
+    calendarSync?.deactivate(); schedules?.deactivate(); groups = []; events = [:]; sessions = [:]; personalSchedules = []; joinRequests = []
   }
 
   func refresh() async {
@@ -40,10 +53,14 @@ final class LiveWorkspace {
       guard active, request == groupsRequest else { return }
       let updated = try response.groups.map { try $0.domain(actor: profile.member.id) }
       guard Set(updated.map(\.id)).count == updated.count else { throw LiveError.invalidResponse }
-      groups = updated
+      groups = updated; groupsLoaded = true
       let ids = Set(updated.map(\.id))
       events = events.filter { ids.contains($0.key) }; sessions = sessions.filter { ids.contains($0.key) }
       errorMessage = nil; loading = false
+      let requests: JoinRequestsDTO = try await api.request("my_join_requests")
+      guard active, request == groupsRequest else { return }
+      joinRequests = requests.requests
+      await refreshPersonalSchedules()
       for group in updated {
         guard active, request == groupsRequest else { return }
         await refreshGroup(group.id)
@@ -73,6 +90,7 @@ final class LiveWorkspace {
       let coordinating = try sessionResponse.sessions.map { try $0.domain(groupID: id) }
       guard Set(coordinating.map(\.id)).count == coordinating.count else { throw LiveError.invalidResponse }
       sessions[id] = coordinating
+      loadedRevisions[id] = group.revision
     } catch {
       guard active, groupRequests[id] == request else { return }
       if error as? LiveError == .rejected("42501") { events[id] = nil; sessions[id] = nil; groups.removeAll { $0.id == id } }
@@ -94,6 +112,32 @@ final class LiveWorkspace {
       if active { await failed(error) }
       throw error
     }
+  }
+
+  func hasUnreadChanges(_ group: LiveGroup) -> Bool {
+    group.revision > (seenRevisions[group.id.uuidString] ?? 0)
+  }
+  func markGroupRead(_ id: UUID) {
+    guard active, let revision = loadedRevisions[id] else { return }
+    seenRevisions[id.uuidString] = max(revision, seenRevisions[id.uuidString] ?? 0)
+    preferences.set(seenRevisions, forKey: readKey)
+  }
+  func clearPreferences() { preferences.removeObject(forKey: readKey) }
+  func refreshPersonalSchedules() async {
+    guard active, let schedules else { return }
+    if let snapshot = try? await schedules.snapshot(), active { personalSchedules = snapshot.currentUserSchedules }
+  }
+  func synchronizeCalendar() async {
+    guard active else { return }
+    await calendarSync?.synchronize(activities: groupsLoaded && groups.allSatisfy({ loadedRevisions[$0.id] != nil }) ? events.values.flatMap { $0 } : nil, accountID: profile.member.id)
+    await refreshPersonalSchedules()
+  }
+  func updateName(_ value: String) async throws {
+    guard active else { throw LiveError.authenticationRequired }
+    let result: AccountResultDTO = try await api.request("update_display_name", ["display_name": .string(value)])
+    guard active, case .ready(let updated) = try result.domain(expectedAccountID: profile.member.id) else { throw LiveError.accountMismatch }
+    profile = updated
+    await refresh()
   }
 
   private func failed(_ error: any Error) async {

@@ -186,9 +186,9 @@ final class LiveAccountTests: XCTestCase {
     XCTAssertEqual(Set(object.keys), ["version", "installationID", "legacy", "accounts"])
     XCTAssertThrowsError(try second.replace([block()], for: b))
     let before = try Data(contentsOf: url)
-    let unknown = Data(String(decoding: before, as: UTF8.self).replacingOccurrences(of: "\"version\":3", with: "\"version\":4").utf8)
+    let unknown = Data(String(decoding: before, as: UTF8.self).replacingOccurrences(of: "\"version\":4", with: "\"version\":99").utf8)
     try unknown.write(to: url)
-    XCTAssertThrowsError(try DeviceAccountStore(fileURL: url, legacyURL: nil, accountID: a)) { XCTAssertEqual($0 as? DeviceStoreError, .unsupportedVersion(4)) }
+    XCTAssertThrowsError(try DeviceAccountStore(fileURL: url, legacyURL: nil, accountID: a)) { XCTAssertEqual($0 as? DeviceStoreError, .unsupportedVersion(99)) }
     XCTAssertEqual(try Data(contentsOf: url), unknown)
     let futureLegacy = Data("{\"schemaVersion\":99}".utf8)
     try futureLegacy.write(to: legacy)
