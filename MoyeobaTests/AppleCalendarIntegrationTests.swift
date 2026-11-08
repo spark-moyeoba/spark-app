@@ -775,7 +775,7 @@ private final class SuspendedCalendarSaveEventRepository: EventRepository {
   }
 
   func snapshot() async throws -> EventSnapshot {
-    throw AppleCalendarTestError.fetchFailed
+    EventSnapshot(events: [])
   }
 
   func create(

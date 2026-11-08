@@ -50,6 +50,16 @@
 		000000000000000000000218 /* EventSchedulingFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000221 /* EventSchedulingFlow.swift */; };
 		000000000000000000000023 /* SchedulingEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000090 /* SchedulingEngine */; };
 		000000000000000000000241 /* CalendarViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000240 /* CalendarViews.swift */; };
+		000000000000000000000301 /* LiveAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000300 /* LiveAPI.swift */; };
+		000000000000000000000303 /* AccountSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000302 /* AccountSession.swift */; };
+		000000000000000000000305 /* DeviceAccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000304 /* DeviceAccountStore.swift */; };
+		000000000000000000000307 /* LiveWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000306 /* LiveWorkspace.swift */; };
+		000000000000000000000309 /* LiveAppViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000308 /* LiveAppViews.swift */; };
+		000000000000000000000311 /* LiveSchedulingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000310 /* LiveSchedulingView.swift */; };
+		000000000000000000000320 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000321 /* Supabase */; };
+		000000000000000000000331 /* LiveAccountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000330 /* LiveAccountTests.swift */; };
+		000000000000000000000341 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000340; };
+		000000000000000000000343 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000342; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -116,6 +126,16 @@
 		000000000000000000000219 /* HomeTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTab.swift; sourceTree = "<group>"; };
 		000000000000000000000221 /* EventSchedulingFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventSchedulingFlow.swift; sourceTree = "<group>"; };
 		000000000000000000000240 /* CalendarViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarViews.swift; sourceTree = "<group>"; };
+		000000000000000000000300 /* LiveAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAPI.swift; sourceTree = "<group>"; };
+		000000000000000000000302 /* AccountSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSession.swift; sourceTree = "<group>"; };
+		000000000000000000000304 /* DeviceAccountStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceAccountStore.swift; sourceTree = "<group>"; };
+		000000000000000000000306 /* LiveWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveWorkspace.swift; sourceTree = "<group>"; };
+		000000000000000000000308 /* LiveAppViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAppViews.swift; sourceTree = "<group>"; };
+		000000000000000000000310 /* LiveSchedulingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSchedulingView.swift; sourceTree = "<group>"; };
+		000000000000000000000323 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/App.xcconfig; sourceTree = SOURCE_ROOT; };
+		000000000000000000000330 /* LiveAccountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAccountTests.swift; sourceTree = "<group>"; };
+		000000000000000000000340 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		000000000000000000000342 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -124,6 +144,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				000000000000000000000023 /* SchedulingEngine in Frameworks */,
+				000000000000000000000320 /* Supabase in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -168,6 +189,14 @@
 		000000000000000000000004 /* Moyeoba */ = {
 			isa = PBXGroup;
 			children = (
+				000000000000000000000300 /* LiveAPI.swift */,
+				000000000000000000000302 /* AccountSession.swift */,
+				000000000000000000000304 /* DeviceAccountStore.swift */,
+				000000000000000000000306 /* LiveWorkspace.swift */,
+				000000000000000000000308 /* LiveAppViews.swift */,
+				000000000000000000000340 /* Assets.xcassets */,
+				000000000000000000000342 /* PrivacyInfo.xcprivacy */,
+				000000000000000000000310 /* LiveSchedulingView.swift */,
 				000000000000000000000010 /* MoyeobaApp.swift */,
 				000000000000000000000100 /* DomainModels.swift */,
 				000000000000000000000101 /* RuntimeSupport.swift */,
@@ -200,6 +229,7 @@
 		000000000000000000000005 /* MoyeobaTests */ = {
 			isa = PBXGroup;
 			children = (
+				000000000000000000000330 /* LiveAccountTests.swift */,
 				000000000000000000000011 /* MoyeobaTests.swift */,
 				000000000000000000000103 /* DomainAndRuntimeTests.swift */,
 				000000000000000000000105 /* ScheduleRepositoryTests.swift */,
@@ -245,6 +275,7 @@
 			);
 			name = Moyeoba;
 			packageProductDependencies = (
+				000000000000000000000321 /* Supabase */,
 				000000000000000000000090 /* SchedulingEngine */,
 			);
 			productName = Moyeoba;
@@ -313,6 +344,7 @@
 			);
 			mainGroup = 000000000000000000000002;
 			packageReferences = (
+				000000000000000000000322 /* supabase-swift */,
 				000000000000000000000080 /* XCLocalSwiftPackageReference "Packages/SchedulingEngine" */,
 			);
 			productRefGroup = 000000000000000000000003 /* Products */;
@@ -331,6 +363,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				000000000000000000000341 /* Assets.xcassets in Resources */,
+				000000000000000000000343 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -355,6 +389,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				000000000000000000000301 /* LiveAPI.swift in Sources */,
+				000000000000000000000303 /* AccountSession.swift in Sources */,
+				000000000000000000000305 /* DeviceAccountStore.swift in Sources */,
+				000000000000000000000307 /* LiveWorkspace.swift in Sources */,
+				000000000000000000000309 /* LiveAppViews.swift in Sources */,
+				000000000000000000000311 /* LiveSchedulingView.swift in Sources */,
 				000000000000000000000020 /* MoyeobaApp.swift in Sources */,
 				000000000000000000000110 /* DomainModels.swift in Sources */,
 				000000000000000000000111 /* RuntimeSupport.swift in Sources */,
@@ -387,6 +427,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				000000000000000000000331 /* LiveAccountTests.swift in Sources */,
 				000000000000000000000021 /* MoyeobaTests.swift in Sources */,
 				000000000000000000000113 /* DomainAndRuntimeTests.swift in Sources */,
 				000000000000000000000115 /* ScheduleRepositoryTests.swift in Sources */,
@@ -459,9 +500,11 @@
 		};
 		000000000000000000000072 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 000000000000000000000323 /* App.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -491,9 +534,11 @@
 		};
 		000000000000000000000073 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 000000000000000000000323 /* App.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -660,6 +705,10 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		000000000000000000000322 /* supabase-swift */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/supabase/supabase-swift"; requirement = {kind = exactVersion; version = 2.54.1; }; };
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCLocalSwiftPackageReference section */
 		000000000000000000000080 /* XCLocalSwiftPackageReference "Packages/SchedulingEngine" */ = {
 			isa = XCLocalSwiftPackageReference;
@@ -673,6 +722,7 @@
 			package = 000000000000000000000080 /* XCLocalSwiftPackageReference "Packages/SchedulingEngine" */;
 			productName = SchedulingEngine;
 		};
+		000000000000000000000321 /* Supabase */ = {isa = XCSwiftPackageProductDependency; package = 000000000000000000000322 /* supabase-swift */; productName = Supabase; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 000000000000000000000001 /* Project object */;

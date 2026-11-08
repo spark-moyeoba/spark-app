@@ -445,7 +445,7 @@ P0.4 당시 화면은 홈 3섹션과 3탭이었다. 2026-09-24 사용자 스케�
 
 ### P1
 
-P1 Gate 0에서 실제 Apple 계정과 Supabase를 이용한 두 multi-user vertical slice의 correctness를 우선 범위로 확정했다. 아래는 Gate 0 이전 후보 기록이며, 실제 포함·연기 범위는 [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md)을 따른다. P0.4 external participant validation은 실행하지 않았으므로 제품 사용성 근거를 확보한 것으로 간주하지 않는다.
+2026-11-08 점검 반영으로 **최소 계정 → 그룹 생성·가입 → 활동 참여·취소 → 실제 사용자 관찰 → 시간표·busy → 자동 조율** 순서로 진행한다. Pro 기반과 전체 시간표 전환은 첫 참여 흐름의 선행 조건이 아니다. 현재 범위·완료 조건은 [P1 실행 계획](P1_IMPLEMENTATION_PLAN.md)이 소유한다. P0.4 external validation은 미실행이며, 첫 실사용 흐름이 완성되면 과업 관찰을 수행한다. 아래는 과거 후보 기록이다.
 
 - 실제 인증과 그룹 생성/가입
 - backend synchronization

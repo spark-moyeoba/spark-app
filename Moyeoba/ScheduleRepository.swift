@@ -10,6 +10,27 @@ struct ScheduleSnapshot: Hashable, Sendable {
   let currentUserID: UUID
   let currentUserSchedules: [ScheduleBlock]
   let participantBusyIntervals: [ParticipantBusyIntervals]
+
+  // Event attendance is a derived source, never a duplicate stored Schedule.
+  func includingEvents(_ events: [Event], excluding eventID: UUID? = nil) -> Self {
+    let activeEvents = events.filter { $0.lifecycle == .active && $0.id != eventID }
+    return Self(
+      currentUserID: currentUserID,
+      currentUserSchedules: currentUserSchedules,
+      participantBusyIntervals: participantBusyIntervals.map { record in
+        let intervals = activeEvents.compactMap { event -> BusyInterval? in
+          guard event.participants.contains(where: {
+            $0.userID == record.participantID && $0.status == .attending
+          }) else { return nil }
+          return try? BusyInterval(start: event.start, end: event.end)
+        }
+        return ParticipantBusyIntervals(
+          participantID: record.participantID,
+          intervals: record.intervals + intervals
+        )
+      }
+    )
+  }
 }
 
 enum ScheduleRepositoryError: Error, Equatable, Sendable {

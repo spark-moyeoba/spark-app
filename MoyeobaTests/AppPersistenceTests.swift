@@ -433,6 +433,27 @@ final class AppPersistenceTests: XCTestCase {
     )
   }
 
+  @MainActor
+  func testOversizedCommitPreservesFileRootAndRevision() throws {
+    let oldSnapshot = try minimalSnapshot()
+    let newSnapshot = try lifecycleSnapshot()
+    let target = URL(fileURLWithPath: "/virtual/app.json")
+    let oldData = try AppSnapshotV2Codec().encode(oldSnapshot)
+    let fileSystem = PersistenceFileSystemSpy(files: [target: oldData])
+    let persistence = AtomicAppSnapshotPersistence(
+      fileURL: target, codec: OversizedSnapshotCodec(), fileSystem: fileSystem
+    )
+    let store = LocalAppStore(snapshot: oldSnapshot, persistence: persistence)
+    XCTAssertThrowsError(try store.transaction { $0.snapshot = newSnapshot }) {
+      XCTAssertEqual($0 as? AppSnapshotCommitError, .oversizedSnapshot)
+    }
+    XCTAssertEqual(store.committedSnapshot, oldSnapshot)
+    XCTAssertEqual(store.revision, 0)
+    XCTAssertEqual(fileSystem.files[target], oldData)
+    XCTAssertEqual(fileSystem.writeCallCount, 0)
+    XCTAssertEqual(persistence.load(), .loaded(oldSnapshot))
+  }
+
   func testTemporaryNameCannotAliasOrEscapeAuthoritativeTarget() throws {
     let snapshot = try minimalSnapshot()
     let codec = AppSnapshotV2Codec()
@@ -1013,6 +1034,15 @@ final class AppPersistenceTests: XCTestCase {
 private enum TestFailure: Error {
   case injected
   case unexpectedOutcome
+}
+
+private struct OversizedSnapshotCodec: AppSnapshotCoding {
+  func encode(_ snapshot: AppDomainSnapshot) throws -> Data {
+    Data(count: AtomicAppSnapshotPersistence.maximumSnapshotByteCount + 1)
+  }
+  func decode(_ data: Data) -> AppSnapshotDecodingOutcome {
+    AppSnapshotV2Codec().decode(data)
+  }
 }
 
 private struct FailingSnapshotCodec: AppSnapshotCoding {

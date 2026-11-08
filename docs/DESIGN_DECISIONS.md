@@ -1,6 +1,6 @@
 # Spark / Moyeoba 설계 결정
 
-이 문서는 구현 전에 확정한 제품 범위, architecture, domain, concurrency와 협업 결정 및 그 이유를 기록합니다. 새로운 기능 제안서가 아니며 변경이 필요한 경우 팀 합의와 Issue/PR 기록을 거쳐 갱신합니다.
+이 문서는 제품·architecture 결정과 변경 이유를 기록합니다. 현재 사용자 지시와 최신 supersede가 과거 결정에 우선합니다. 실행 상태는 [P1 계획](P1_IMPLEMENTATION_PLAN.md), 단독 개발 방식은 [WORKFLOW](WORKFLOW.md)가 소유합니다.
 
 - 작업과 coding agent 규칙: [WORKFLOW.md](WORKFLOW.md)
 - P0.1 통합 PR과 작업 체크리스트: [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md)
@@ -8,6 +8,29 @@
 - P0.3 제품 모델 정렬과 완료 기준: [P0_3_IMPLEMENTATION_PLAN.md](P0_3_IMPLEMENTATION_PLAN.md)
 - P0.4 UI/UX Polish 범위와 완료 기준: [P0_4_IMPLEMENTATION_PLAN.md](P0_4_IMPLEMENTATION_PLAN.md)
 - 빠른 참여 규범: [../CONTRIBUTING.md](../CONTRIBUTING.md)
+
+## 2026-11-08 — 참여 우선과 단독 개발
+
+종합 점검을 반영해 실행 계획을 수정하고 불필요한 자료를 정리하라는 사용자 지시로 다음을 결정했습니다. 사용자가 전부 개발하므로 과거 세 core member 합의·담당자 인계·필수 Issue/PR·묶음별 merge 대기는 현재 요구가 아닙니다. 아래는 계획·계약 변경이며 해당 production 기능이 구현됐다는 기록은 아닙니다.
+
+| 이전 결정 | 현재 결정 |
+|---|---|
+| A1→A2→A3→B→C→D1→D2a와 E 분리 | 최소 계정→그룹 생성/코드 가입→활동 생성/join/leave를 먼저 완결. 시간표·추천은 뒤에 구현 |
+| A1의 entitlement·launch promotion·StoreKit lineage 기반 | 실제 유료 혜택을 구현할 때 도입. 계정 API와 migration에서 제외 |
+| server runtime에도 전체 legacy root 합성 선행 | 실제 feature에 필요한 일관된 read model을 연결. 가짜 demo profile·빈 placeholder root는 만들지 않음 |
+| 모든 과거 Event/session 참여자도 현재 member여야 함 | server의 과거 identity와 현재 membership 권한을 분리. P1-2부터 최소 나가기 제공, 이후 단계에서 진행 중 자원 정리와 연결 |
+| API lowercase UUID·timestamp 고정 표기·응답 exact key set | 필수 타입/state/계정 의미는 검증; UUID 대소문자·안전한 additive 응답은 허용. request actor/role 위조·privacy 노출은 계속 차단 |
+| Schedule만 앱 내부 busy 원천 | active·attending Event도 파생 busy에 포함. waitlisted/cancelled와 재조율 대상 자신은 제외 |
+| local transaction의 실패 무변경을 publish 전체에도 적용하는 표현 | local 검증/write 실패는 무변경; local commit 후 publish 실패는 보존·sync pending·self-read/retry |
+| 선행 merge 후 다음 작업 착수, 필요한 abstraction도 중단 후 보고 | 실제 의존성만 지킴. 승인 범위 안의 국소 추출·후속 작업은 계속 진행 |
+
+Legacy V2 codec/golden과 기존 local root의 동작은 회귀 보존합니다. 새로운 membership lifecycle은 server model에서 구현하며 기존 frozen V2를 조용히 바꾸지 않습니다. 미배포 demo default discard는 V3 시간표를 도입할 P1-4가 소유하고, 그 전의 실제 계정 경로는 V2를 읽지 않습니다.
+
+유지: native SIWA·Supabase, protected storage, 서버 actor/권한 검증, private/member 분리, account/generation fencing, atomic mutation, Seoul 날짜·주입 clock, strict concurrency와 실제 검증 기록. 과거 S1–S4 proof는 재사용하되 production 완료로 승계하지 않습니다.
+
+배포 범위는 현재 local/Ad Hoc 실험을 유지합니다. 외부 배포 시 계정 삭제·보존 정책과 당시 요건을 별도로 확인합니다. 첫 두 계정 참여가 동작하면 실제 과업 관찰을 수행하며, 이전 external validation 생략을 성공으로 바꾸지 않습니다.
+
+상세 범위·순서·완료 조건은 [P1 실행 계획](P1_IMPLEMENTATION_PLAN.md) 한 곳에서 관리합니다. 아래의 P0와 Gate 0 문구는 이 절이 대체한 항목에 한해 과거 기록입니다.
 
 ## 1. 이름과 제품 관계
 
@@ -370,7 +393,7 @@ Repository API는 일관되게 `async throws`입니다. InMemory 구현은 즉�
 
 ### 이유
 
-Repository 교체 가능성과 domain testability는 유지하되 prototype보다 복잡한 architecture를 먼저 고정하지 않기 위함입니다. 구체적인 파일·folder 판단은 [WORKFLOW.md](WORKFLOW.md#파일폴더-구성-원칙)가 소유합니다.
+Repository 교체 가능성과 domain testability는 유지하되 prototype보다 복잡한 architecture를 먼저 고정하지 않기 위함입니다. 구체적인 파일·folder 판단은 [WORKFLOW.md](WORKFLOW.md#코드-구조의-자율성)가 소유합니다.
 
 ## 6. Swift Concurrency
 
@@ -756,7 +779,7 @@ GitHub 규칙의 목적은 팀원 통제가 아니라 명백한 실수 방지입
 
 구체적인 Swift 파일 배치는 책임, 탐색성과 이해 가능성을 기준으로 agent가 결정합니다. 모든 View에 model을 만들지 않고 여러 화면 상태를 관리하거나 repository 작업과 사용자 action을 조정하는 stateful feature에만 `@Observable` model을 사용합니다.
 
-상세 생성·통합·test helper·folder 기준은 [WORKFLOW.md](WORKFLOW.md#파일폴더-구성-원칙)가 유일한 소유 문서입니다.
+상세 생성·통합·test helper·folder 기준은 [WORKFLOW.md](WORKFLOW.md#코드-구조의-자율성)가 유일한 소유 문서입니다.
 
 ## 17. P0.1 완료 조건
 
@@ -769,3 +792,25 @@ GitHub 규칙의 목적은 팀원 통제가 아니라 명백한 실수 방지입
 README에는 앱 재실행 시 data가 초기화되고 reminder가 실제 알림이 아니며 인증, OCR, AI, backend, push와 persistence가 구현되지 않았음을 명시합니다.
 
 상세 gate와 작업별 verification은 [P0_1_IMPLEMENTATION_PLAN.md](P0_1_IMPLEMENTATION_PLAN.md#p01-완료-판정)가 소유합니다.
+
+
+## 2026-11-08 — P1 서버·기기 경계 구현
+
+- 기본 앱은 `LiveAccountRoot`에서 시작하고 실제 계정을 demo `AppDomainSnapshot`에 합성하지 않는다. 공유 화면은 feature별 서버 projection을 메모리에 보관하며 계정 generation·요청 순서·group revision으로 오래된 응답을 차단한다.
+- 실제 책임에 맞춰 계정/transport, 기기 저장, 공유 화면 상태, 화면을 분리했다. 기존 Schedule UI와 SchedulingEngine은 재사용한다. Account API와 V3 persistence DTO는 별개이며 도메인은 Codable이 아니다.
+- Supabase 2.54.1의 Keychain adapter는 `errSecItemNotFound`를 내부 오류로 던진다. 앱의 작은 protected-storage adapter가 missing read를 nil, 반복 delete를 성공으로 처리한다. 실제 접근·쓰기 오류는 보존하며 SDK가 세션 형식·갱신을 계속 소유한다. 최초 실기기 확인에서 발견한 오류를 실제 Keychain 회귀로 고정했다.
+- V3는 account별 원본 시간표만 저장한다. raw 날짜 정밀도는 기기에 보존하고, 게시 busy는 시작을 내림·종료를 올림한 초 단위로 보내 Postgres 정밀도 차이로 동기화 완료가 오판되지 않도록 한다.
+- 미배포 demo V2는 버전 header를 확인하고 digest와 빈 account Schedule을 atomic commit한 후 동일 파일만 best-effort 삭제한다. 다른 유효 버전·알 수 없는 파일을 이 예외로 삭제하지 않는다.
+- DB의 account lock과 group lock으로 busy 게시·참여·조율 확정을 직렬화한다. confirmation token은 session/group/account busy revision에서 도출하며 성공 결과만 session에 원자 기록한다. 범용 command journal은 도입하지 않았다.
+- API schema는 명시적 RPC만 노출한다. local config는 서버의 기존 Apple provider 설정에 덮어쓰지 않는다. 비용·플랜 변경 없이 재개된 기존 프로젝트에 migration을 적용했다.
+- 실제 iPhone 한 대에서 Apple 로그인과 네 탭 진입은 확인했다. 두 실제 계정의 참여·조율과 사용자 과업 관찰은 별도 미완료로 유지한다. 상태와 검사 결과는 [P1 구현 보고서](P1_IMPLEMENTATION_REPORT.md)가 소유한다.
+
+## 2026-11-08 — 소규모 TestFlight와 최소 계정 삭제
+
+사용자가 튜토리얼 3장과 TestFlight 배포를 승인했다. 기존 local/Ad Hoc 한정 범위는 이번 베타에서 대체한다. 모델 개선용 수집·탈퇴 데이터 가명 보관·선택 동의 설계·A/B 테스트는 별도 후속 계획이다. 이번 버전은 해당 수집을 하지 않는다.
+
+토큰 철회는 계정 삭제의 일부이며 계정·관련 데이터 삭제를 대체하지 않는다. 별도 삭제 관리 시스템을 만들지 않고 Supabase Auth admin hard delete와 DB trigger로 정리한다. 다른 멤버가 있는 그룹은 작성자 연결과 이름을 제거한 공유 공간으로 남기고 필요하면 운영권을 넘긴다. 본인 작성 활동·조율·참여·busy·프로필은 삭제한다. 다른 작성자의 조율에서는 삭제된 대상을 제거하고 진행 중 상태를 취소한다. 기존 그룹 나가기의 역사 보존 규칙은 그대로이며 계정 삭제는 별도 개인정보 lifecycle이다.
+
+현재 기기의 계정별 시간표 원문·식별자는 사용자 확인 후 서버 요청 전에 atomic write로 제거한다. 서버 실패를 삭제 완료로 표시하지 않으며 재인증 후 재시도하거나 로그아웃할 수 있다. 다른 기기만의 원문을 원격 삭제했다고 주장하지 않는다. Apple 재확인·토큰 교환·철회는 서버에서 처리하고 provider token을 기기·앱 로그·DB에 보관하지 않는다.
+
+공개 운영자·문의 이메일은 사용자가 미정으로 두었다. 개인정보 안내 페이지는 비공개 초안이며 현재 빌드는 TestFlight 내부 테스트 전용이다. 외부 심사·지인 초대는 최종 공개 방침과 문의 경로 확정 후 진행한다.

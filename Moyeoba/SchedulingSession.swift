@@ -280,6 +280,7 @@ enum SchedulingSessionRepositoryError: Error, Equatable, Sendable {
   case confirmationCrossesSeoulDate
   case confirmationDurationMismatch(expectedMinutes: Int)
   case confirmationOutsideSchedulingScope
+  case availabilityChanged
   case sessionDeadlineExpired(UUID)
 }
 
@@ -463,6 +464,7 @@ final class PersistentSchedulingSessionRepository:
         now: now
       )
       try validate(confirmation, for: session, now: now)
+      try validateAvailability(confirmation, session: session, snapshot: candidate.snapshot, now: now)
       let eventRepository = try InMemoryEventRepository(
         currentUserID: candidate.snapshot.catalog.currentUser.id,
         groups: candidate.snapshot.catalog.groups,
@@ -694,6 +696,39 @@ final class PersistentSchedulingSessionRepository:
       })
     else {
       throw SchedulingSessionRepositoryError.confirmationOutsideSchedulingScope
+    }
+  }
+
+  private func validateAvailability(
+    _ confirmation: SchedulingSessionConfirmation,
+    session: SchedulingSession,
+    snapshot: AppDomainSnapshot,
+    now: Date
+  ) throws {
+    let schedules = try InMemoryScheduleRepository(
+      currentUserID: snapshot.catalog.currentUser.id,
+      schedules: snapshot.schedules,
+      participantBusyIntervals: snapshot.participantBusyIntervals
+    )
+    let availability = try schedules.snapshotSynchronously(
+      includingBusyIntervalsFor: Set(session.targetParticipantIDs)
+    ).includingEvents(snapshot.events, excluding: session.rescheduleOf)
+    let materialization = try EventSchedulingScopeMaterializer(calendar: calendar).materialize(
+      session.schedulingScope, evaluationNow: now
+    )
+    let request = try EventSchedulingAdapter(calendar: calendar).feasibilityRequest(
+      draft: EventCreationModel.resumedDraft(for: session),
+      catalog: snapshot.catalog,
+      creatorID: session.creatorID,
+      requiresCreatorInTargetSet: session.rescheduleOf == nil,
+      scheduleSnapshot: availability,
+      materialization: materialization
+    )
+    let result = try SchedulingEngine().feasibleCandidates(for: request)
+    guard result.selectableCandidates.contains(where: {
+      $0.interval.start == confirmation.start && $0.interval.end == confirmation.end
+    }) else {
+      throw SchedulingSessionRepositoryError.availabilityChanged
     }
   }
 

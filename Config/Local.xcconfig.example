@@ -1,0 +1,3 @@
+// Copy to Local.xcconfig. Use only the public client key, never service_role.
+MOYEOBA_SUPABASE_URL = https:/$()/YOUR_PROJECT.supabase.co
+MOYEOBA_SUPABASE_PUBLISHABLE_KEY = sb_publishable_REPLACE_ME

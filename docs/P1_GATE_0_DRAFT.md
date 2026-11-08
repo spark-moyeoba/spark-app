@@ -1,5 +1,7 @@
 # Moyeoba P1 Gate 0 결정 기록
 
+> **과거 결정·검증 증거(2026-09-24).** 현재 실행 계약은 [2026-11-08 P1 계획](P1_IMPLEMENTATION_PLAN.md)과 [최신 설계 결정](DESIGN_DECISIONS.md#2026-11-08--참여-우선과-단독-개발)입니다. 아래의 팀 승인·담당자 인계·A1–A3 순서·entitlement 선행·전체 root 선행·원격 gate merge 조건은 현행 요구가 아닙니다. SIWA/SDK/DB 선택과 실제 S1–S4 실행 증거는 재사용합니다. 이 기록을 새 착수 gate로 반복 실행하지 않습니다.
+
 > **상태: Gate 0 결정 확정(2026-09-24), PR #33으로 `main` 반영.** S1–S4의 최소 pass 근거와 backend backup 환경 재현을 기록했습니다. 이도향은 세 core member의 Gate 0 구두 합의를 확인했고, 업무일·review·handoff 기준은 착수 시 조정 가능한 계획값으로 확정했습니다. 구두 합의를 각 구성원의 별도 서면 승인으로 표시하지 않습니다. A1은 최신 `main`의 계약을 확인한 뒤 시작합니다.
 
 이 문서는 [P1 구현 계획](P1_IMPLEMENTATION_PLAN.md)의 Gate 0 item 1–11에 실제 선택값과 종료 조건을 배정합니다. 결과 계약은 provider 선택과 분리하고, Supabase 고유 구현은 아래 capability spike가 모두 통과할 때만 확정합니다.

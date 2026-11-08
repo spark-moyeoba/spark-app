@@ -2057,7 +2057,7 @@ private final class EventCreationEventRepositorySpy: EventRepository {
   }
 
   func snapshot() async throws -> EventSnapshot {
-    throw EventCreationTestError.unsupported
+    EventSnapshot(events: [])
   }
 
   func create(

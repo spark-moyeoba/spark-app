@@ -101,6 +101,20 @@ final class ScheduleTabTests: XCTestCase {
   }
 
   @MainActor
+  func testIndependentOverlapClustersUseTheirOwnWidth() throws {
+    let owner = DemoCatalog.standard.currentUser.id
+    let blocks = try [(9, 11), (10, 12), (15, 16)].enumerated().map { index, hours in
+      try ScheduleBlock(
+        id: uuid(980 + index), ownerID: owner, title: "일정",
+        start: date(hour: hours.0, minute: 0), end: date(hour: hours.1, minute: 0)
+      )
+    }
+    let placements = ScheduleDayPlacement.layout(blocks, on: blocks[0].start)
+    XCTAssertEqual(placements.map(\.laneCount), [2, 2, 1])
+    XCTAssertEqual(placements.map(\.lane), [0, 1, 0])
+  }
+
+  @MainActor
   func testRepeatedCreationPersistsOccurrencesAndAllowsOverlappingExtraSchedule() async throws {
     let owner = DemoCatalog.standard.currentUser.id
     let repository = try InMemoryScheduleRepository(
