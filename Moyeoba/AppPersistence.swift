@@ -293,6 +293,7 @@ enum AppSnapshotLoadOutcome: Equatable, Sendable {
 
 enum AppSnapshotCommitError: Error, Equatable, Sendable {
   case encoding
+  case oversizedSnapshot
   case temporaryWrite
   case atomicReplace
 }
@@ -1170,6 +1171,10 @@ final class AtomicAppSnapshotPersistence: AppSnapshotPersistence {
       data = try codec.encode(snapshot)
     } catch {
       throw AppSnapshotCommitError.encoding
+    }
+
+    guard data.count <= Self.maximumSnapshotByteCount else {
+      throw AppSnapshotCommitError.oversizedSnapshot
     }
 
     let name = temporaryName()

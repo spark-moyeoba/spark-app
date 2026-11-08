@@ -1,0 +1,4 @@
+DEVELOPMENT_TEAM = LAR83DZM89
+CODE_SIGN_ENTITLEMENTS = Moyeoba/Moyeoba.entitlements
+INFOPLIST_FILE = Moyeoba/Info.plist
+#include? "Local.xcconfig"

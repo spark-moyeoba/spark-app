@@ -9,7 +9,6 @@
 - 최초 actual-main full run #33698725410은 test 실패가 아니라 기존 30분 job timeout으로 취소되어 통과로 간주하지 않았습니다. PR #30에서 제한을 45분으로 조정한 actual main `fa36a8a`의 후속 full run #33701558197가 engine 32/32와 clean 전체 test plan을 통과했습니다.
 - Actions 사용량 소진 기간의 local 결과는 `local-preverified`이며 원격 Quick/Xcode Gate를 대체하지 않습니다.
 - P0.2 release gate의 Calendar 실기기·Data Protection·backup 항목(L51–56)은 P1 F가 소유합니다. P0.4는 최대 Dynamic Type, light/dark와 Product UX 항목(L58–69)을 승계합니다.
-- 실제 VoiceOver 수동 검증(L57)은 2026-08-25 사용자 결정으로 생략합니다. 이 결정은 자동 accessibility audit의 label·value·hint·trait assertion을 완화하지 않으며, D 완료를 막지 않습니다.
 - External P0.4 E는 2026-08-25 사용자 결정으로 생략했습니다. 최소 3명 검증 acceptance는 충족되지 않았고 external 성공 결과는 없으며, 이 예외를 수용해 P1 Gate 0로 이동합니다.
 
 ## P0.3 제품 흐름 의미 매핑
@@ -60,7 +59,7 @@ P0.3 release gate의 오래된 route·test 이름을 이 표의 현재 경로에
 
 ## visual·Product UX matrix
 
-실제 VoiceOver 순차 탐색은 사용자 결정으로 생략했습니다. 아래 결과는 exact code SHA `6bafe30`, iPhone 17 Pro Simulator · iOS 26.5에서 수행한 자동 접근성 의미 assertion과 사람이 직접 확인한 screenshot 기반 visual hierarchy를 구분해 기록합니다.
+아래 결과는 exact code SHA `6bafe30`, iPhone 17 Pro Simulator · iOS 26.5에서 수행한 자동 접근성 의미 assertion과 사람이 직접 확인한 screenshot 기반 visual hierarchy를 구분해 기록합니다.
 
 | 화면·상태 | 확인할 순서와 의미 | 결과 |
 |---|---|---|

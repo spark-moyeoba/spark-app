@@ -11,6 +11,7 @@ struct MoyeobaApp: App {
   private let testingEnvironment: AppEnvironment?
   private let preferredColorScheme: ColorScheme?
   @State private var bootstrapModel: AppBootstrapModel?
+  @State private var accountModel: AccountSessionModel?
 
   init() {
     let clock = Self.launchClock()
@@ -28,7 +29,7 @@ struct MoyeobaApp: App {
           "Failed to create the UI testing environment: \(error)"
         )
       }
-    } else {
+    } else if Self.isPersistenceUITesting {
       testingEnvironment = nil
       let storeURL =
         Self.isPersistenceUITesting
@@ -67,6 +68,13 @@ struct MoyeobaApp: App {
         }
       )
       _bootstrapModel = State(initialValue: model)
+    } else {
+      testingEnvironment = nil
+      _bootstrapModel = State(initialValue: nil)
+      if let configuration = LiveConfiguration.load() {
+        let gateway = SupabaseAccountGateway(configuration: configuration)
+        _accountModel = State(initialValue: AccountSessionModel(gateway: gateway, api: gateway))
+      }
     }
   }
 
@@ -77,9 +85,11 @@ struct MoyeobaApp: App {
           AppShell(environment: testingEnvironment)
         } else if let bootstrapModel {
           AppBootstrapRootView(model: bootstrapModel)
+        } else if let accountModel {
+          LiveAccountRoot(model: accountModel)
         } else {
-          ProgressView("앱을 준비하는 중")
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          ContentUnavailableView("서버 연결 설정이 필요합니다", systemImage: "network",
+            description: Text("앱 설정을 확인한 뒤 다시 실행해 주세요."))
         }
       }
       .preferredColorScheme(preferredColorScheme)

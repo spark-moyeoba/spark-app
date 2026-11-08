@@ -92,7 +92,15 @@ struct ScheduleDayPlacement: Identifiable {
     }
     var placements: [Self] = []
     var laneEnds: [Date] = []
+    var clusterStart = 0
     for schedule in visible {
+      if !laneEnds.isEmpty, laneEnds.allSatisfy({ $0 <= schedule.start }) {
+        for index in clusterStart..<placements.count {
+          placements[index].laneCount = laneEnds.count
+        }
+        clusterStart = placements.count
+        laneEnds.removeAll(keepingCapacity: true)
+      }
       let lane = laneEnds.firstIndex(where: { $0 <= schedule.start }) ?? laneEnds.count
       if lane == laneEnds.count {
         laneEnds.append(schedule.end)
@@ -107,7 +115,9 @@ struct ScheduleDayPlacement: Identifiable {
           lane: lane, laneCount: 1
         ))
     }
-    for index in placements.indices { placements[index].laneCount = laneEnds.count }
+    for index in clusterStart..<placements.count {
+      placements[index].laneCount = laneEnds.count
+    }
     return placements
   }
 }

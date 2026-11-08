@@ -108,7 +108,7 @@ enum MoyeobaDateText {
     return String(format: "%04d-%02d-%02d", year, month, day)
   }
 
-  private static func time(_ date: Date) -> String {
+  static func time(_ date: Date) -> String {
     timeFormatter.string(from: date)
   }
 

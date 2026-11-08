@@ -68,18 +68,26 @@ struct EventSchedulingAdapter: Sendable {
     scheduleSnapshot: ScheduleSnapshot,
     materialization: EventSchedulingMaterialization
   ) throws -> FeasibilityRequest {
-    let requiredParticipantIDs = try validateDraft(
-      draft,
-      catalog: catalog,
+    guard let group = catalog.groups.first(where: { $0.id == draft.groupID }) else {
+      throw EventCreationInputError.unknownGroup(draft.groupID)
+    }
+    return try feasibilityRequest(draft: draft, group: group, creatorID: creatorID,
+      requiresCreatorInTargetSet: requiresCreatorInTargetSet,
+      scheduleSnapshot: scheduleSnapshot, materialization: materialization)
+  }
+
+  func feasibilityRequest(
+    draft: EventCreationDraft, group: Group, creatorID: UUID,
+    requiresCreatorInTargetSet: Bool = true,
+    scheduleSnapshot: ScheduleSnapshot, materialization: EventSchedulingMaterialization
+  ) throws -> FeasibilityRequest {
+    let requiredParticipantIDs = try validate(
+      draft: draft,
+      group: group,
       creatorID: creatorID,
       requiresCreatorInTargetSet: requiresCreatorInTargetSet
     )
-    let participantIDs = orderedParticipantIDs(
-      for: draft,
-      catalog: catalog,
-      creatorID: creatorID,
-      requiresCreatorInTargetSet: requiresCreatorInTargetSet
-    )
+    let participantIDs = group.memberIDs.filter { draft.participantIDs.contains($0) }
     let currentUserAvailabilityOverrides =
       participantIDs.contains(creatorID)
       ? ParticipantAvailabilityOverrides(
@@ -133,6 +141,10 @@ struct EventSchedulingAdapter: Sendable {
     else {
       throw EventCreationInputError.unknownGroup(draft.groupID)
     }
+    return try requiredParticipantIDs(for: draft, group: group)
+  }
+
+  func requiredParticipantIDs(for draft: EventCreationDraft, group: Group) throws -> Set<UUID> {
     let selectedParticipantIDs = Set(draft.participantIDs)
     switch draft.attendancePolicy {
     case .everyone:
@@ -254,16 +266,20 @@ struct EventSchedulingAdapter: Sendable {
     creatorID: UUID,
     requiresCreatorInTargetSet: Bool
   ) throws -> Set<UUID> {
-    guard
-      !draft.title.trimmingCharacters(
-        in: .whitespacesAndNewlines
-      ).isEmpty
-    else {
-      throw EventCreationInputError.emptyTitle
-    }
     guard let group = catalog.groups.first(where: { $0.id == draft.groupID })
     else {
       throw EventCreationInputError.unknownGroup(draft.groupID)
+    }
+    return try validate(draft: draft, group: group, creatorID: creatorID,
+      requiresCreatorInTargetSet: requiresCreatorInTargetSet)
+  }
+
+  private func validate(
+    draft: EventCreationDraft, group: Group, creatorID: UUID, requiresCreatorInTargetSet: Bool
+  ) throws -> Set<UUID> {
+    guard group.id == draft.groupID else { throw EventCreationInputError.unknownGroup(draft.groupID) }
+    guard !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      throw EventCreationInputError.emptyTitle
     }
     guard group.memberIDs.contains(creatorID) else {
       throw EventCreationInputError.creatorNotInGroup
@@ -290,7 +306,7 @@ struct EventSchedulingAdapter: Sendable {
     }
     let requiredParticipantIDs = try requiredParticipantIDs(
       for: draft,
-      catalog: catalog
+      group: group
     )
     if let capacity = draft.capacity, capacity <= 0 {
       throw EventCreationInputError.invalidCapacity(capacity)
@@ -786,6 +802,8 @@ final class EventCreationModel {
       var snapshot = try await scheduleRepository.snapshot(
         includingBusyIntervalsFor: Set(requestedDraft.participantIDs)
       )
+      let events = try await eventRepository.snapshot()
+      snapshot = snapshot.includingEvents(events.events, excluding: baselineEvent?.id)
       guard requestedRevision == draftRevision else { return }
       if includesAppleCalendar {
         let authorization = appleCalendarBusyProvider.authorizationStatus()

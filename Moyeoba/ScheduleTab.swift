@@ -155,9 +155,10 @@ final class ScheduleTabModel {
     mutationPhase != .idle
   }
 
+  var editingAllowed = true
   var canPresentEditor: Bool {
     guard case .loaded = phase else { return false }
-    return !isMutating
+    return !isMutating && editingAllowed
   }
 
   init(
@@ -418,12 +419,14 @@ final class ScheduleTabModel {
 @MainActor
 struct ScheduleTabRoot: View {
   private let isSelected: Bool
+  private let editingAllowed: Bool
   @State private var model: ScheduleTabModel
   @State private var action: ScheduleMenuAction?
   @Environment(\.scenePhase) private var scenePhase
 
   init(environment: AppEnvironment, isSelected: Bool) {
     self.isSelected = isSelected
+    editingAllowed = true
     _model = State(
       initialValue: ScheduleTabModel(
         currentUserID: environment.catalog.currentUser.id,
@@ -431,6 +434,11 @@ struct ScheduleTabRoot: View {
         clock: environment.clock
       )
     )
+  }
+
+  init(accountID: UUID, repository: any ScheduleRepository, clock: AppClock, isSelected: Bool, editingAllowed: Bool) {
+    self.isSelected = isSelected; self.editingAllowed = editingAllowed
+    _model = State(initialValue: ScheduleTabModel(currentUserID: accountID, scheduleRepository: repository, clock: clock))
   }
 
   var body: some View {
@@ -474,8 +482,13 @@ struct ScheduleTabRoot: View {
       ScheduleEditorView(model: model)
     }
     .task(id: isSelected) {
+      model.editingAllowed = editingAllowed
       guard isSelected else { return }
       await model.reload()
+    }
+    .onChange(of: editingAllowed) { _, allowed in
+      model.editingAllowed = allowed
+      if !allowed { model.dismissEditor() }
     }
   }
 

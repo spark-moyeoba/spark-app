@@ -1049,6 +1049,41 @@ final class SchedulingSessionTests: XCTestCase {
     )
   }
 
+  @MainActor
+  func testConfirmationRejectsNewBusyAtomicallyAndCanRecover() async throws {
+    let initial = try baseSnapshot()
+    let actor = initial.catalog.currentUser.id
+    let store = LocalAppStore(snapshot: initial,
+      scheduleUUIDGenerator: .deterministic([uuid(980)]),
+      eventUUIDGenerator: .deterministic([uuid(981)]),
+      schedulingSessionUUIDGenerator: .deterministic([uuid(982)]))
+    let sessions = PersistentSchedulingSessionRepository(store: store, clock: .fixed(MoyeobaTime.testReferenceDate))
+    let schedules = PersistentScheduleRepository(store: store)
+    let session = try await sessions.create(sessionInput(), actingUserID: actor)
+    let start = MoyeobaTime.testReferenceDate.addingTimeInterval(2 * 86400)
+    let end = start.addingTimeInterval(3600)
+    let busy = try await schedules.create(.init(title: "새 일정", start: start, end: end), actingUserID: actor)
+    let before = store.committedSnapshot
+    let revision = store.revision
+    do {
+      _ = try await sessions.confirm(sessionID: session.id, confirmation: .init(start: start, end: end), actingUserID: actor)
+      XCTFail("A candidate overlapping freshly saved busy must be rejected")
+    } catch {
+      XCTAssertEqual(error as? SchedulingSessionRepositoryError, .availabilityChanged)
+    }
+    XCTAssertEqual(store.committedSnapshot, before)
+    XCTAssertEqual(store.revision, revision)
+    try await schedules.delete(id: busy.id, actingUserID: actor)
+    let event = try await sessions.confirm(sessionID: session.id, confirmation: .init(start: start, end: end), actingUserID: actor)
+    let availability = try await schedules.snapshot(includingBusyIntervalsFor: [actor])
+    let derived = availability.includingEvents([event])
+    XCTAssertTrue(derived.participantBusyIntervals[0].intervals.contains(try BusyInterval(start: start, end: end)))
+    XCTAssertEqual(availability.includingEvents([event], excluding: event.id), availability)
+    let events = PersistentEventRepository(store: store, clock: .fixed(MoyeobaTime.testReferenceDate))
+    _ = try await events.cancel(eventID: event.id, actingUserID: actor)
+    XCTAssertEqual(availability.includingEvents(store.committedSnapshot.events.filter { $0.id == event.id }), availability)
+  }
+
   private func baseSnapshot() throws -> AppDomainSnapshot {
     let scenario = DemoScenarios.standard
     return try AppDomainSnapshot(

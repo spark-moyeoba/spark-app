@@ -28,6 +28,8 @@ venv/
 # Node.js
 node_modules/
 dist/
+!sites/moyeoba-privacy/dist/
+!sites/moyeoba-privacy/dist/index.html
 build/
 .next/
 coverage/
@@ -43,3 +45,8 @@ xcuserdata/
 *.sqlite3
 tmp/
 temp/
+
+# Local public backend configuration
+Config/Local.xcconfig
+Config/Secrets/
+*.p8

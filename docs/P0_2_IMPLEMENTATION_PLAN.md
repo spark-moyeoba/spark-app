@@ -559,7 +559,7 @@ G는 새 product rule을 만드는 PR이 아니라 A~F 계약의 일치와 기�
 - Calendar permission/fetch fake를 사용한 deterministic feature test
 - 실기기 또는 적절한 실제 환경의 Calendar 허용·거부·변경·system editor 저장/취소 확인
 - Recommendation-first 정보 구조, primary/secondary action과 한 화면 정보량 점검
-- Dynamic Type, VoiceOver, color-independent 상태, light/dark 확인
+- Dynamic Type, 자동 접근성 label·hint·trait, color-independent 상태, light/dark 확인
 - Privacy fixture, log, screenshot, share와 accessibility text 검수
 - README, roadmap, known limitations와 설계 문서를 실제 구현 상태에 맞게 갱신
 
