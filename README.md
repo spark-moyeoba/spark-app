@@ -11,10 +11,15 @@
 - 개인 시간표의 busy만 서버에 게시, 동기화 대기·재시도·작성 기기 변경
 - 전원 / 운영진 전원 / 최대 참석 기준 추천, 날짜별 시간 범위와 내 가능 시간 지정
 - 저장한 조율 재개·취소, 최신 일정으로 확정·재조율, 선택적인 Apple Calendar 반영
+- 첫 실행 안내 3장·설정에서 다시 보기, 개인정보처리방침·문의, 앱 내 계정 삭제와 Apple 연결 해제
 
 공유 상태는 서버가 관리하고, 개인 일정의 제목과 원문은 기기에만 보관합니다. 다른 기기에서는 그룹·활동을 사용할 수 있지만 개인 시간표 작성 기기는 계정당 한 대입니다. 실기기 Apple 로그인은 확인했습니다. 두 실제 계정의 참여·조율 관찰은 아직 하지 못했습니다.
 
 [한눈에 보는 실행 계획](docs/P1_IMPLEMENTATION_PLAN.md) · [구현 결과·검증·남은 항목](docs/P1_IMPLEMENTATION_REPORT.md)
+
+[TestFlight 베타 상태](docs/TESTFLIGHT_BETA_PLAN.md) · [개인정보처리방침](https://moyeoba-beta-privacy.flourishingtulip.chatgpt.site)
+
+1.0(3)은 본인 내부 그룹에서 테스트할 수 있습니다. [외부 베타 초대 링크](https://testflight.apple.com/join/aw8EY7WW)는 발급했지만 심사용 로그인 수단과 Apple 베타 심사가 남아 있어 아직 외부 설치가 열리지 않았습니다.
 
 ## 실행
 
@@ -63,5 +68,5 @@ Engine 자체를 수정할 때는 `Packages/SchedulingEngine`에서 `swift test`
 
 - 시간표 편집은 온라인·한 작성 기기 기준입니다. 다른 기기로 변경해도 원본 시간표가 전송되거나 병합되지는 않습니다.
 - 조율의 Apple Calendar는 기기에서만 검사합니다. 서버가 Calendar 충돌까지 검증하지 않습니다.
-- 서버 활동은 정원 없는 참여 방식입니다. 대기 명단·구독·Pro·push·OCR·계정 삭제·공개 App Store 배포는 이번 범위가 아닙니다.
+- 서버 활동은 정원 없는 참여 방식입니다. 대기 명단·구독·Pro·push·OCR·공개 App Store 배포는 이번 범위가 아닙니다.
 - 두 실제 Apple 계정·기기로 가입·참여·조율을 관찰하는 확인이 남아 있습니다. 로컬 다계정 HTTP 검증을 그 결과로 대신 표시하지 않습니다.
