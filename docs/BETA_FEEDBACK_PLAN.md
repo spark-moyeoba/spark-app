@@ -28,3 +28,7 @@
 - 실기기의 EventKit 권한·iCloud 왕복과 새 화면 조작은 자동 테스트와 별도다. 업데이트 후 기존 데이터 유지, 전용 캘린더에서 일정 하나의 수정·삭제 왕복을 확인한다.
 
 - 1.0(5) 업로드 분석 단계에서 마지막 순서 비교 보정을 위해 업로드를 중지했다. 내부·외부 테스터에 연결하지 않았다. 최종 후보는 1.0(6)이다.
+
+- 최종 1.0(6) Release archive·업로드 성공. 2026-11-09 03:01 KST 업로드, Apple VALID 처리 후 기존 ‘본인 기기 확인’ 그룹에 연결하여 IN_BETA_TESTING 확인. 테스트 안내도 App Store Connect에 저장했다. 기존 앱 삭제 없이 업데이트할 수 있다.
+- 외부 그룹 연결 API는 Developer 키 권한으로 403을 반환했다. Codex 안의 App Store Connect에서도 1.0(4)의 심사 대기 때문에 1.0(6) 선택과 추가 버튼이 비활성임을 확인했다. 1.0(6)은 READY_FOR_BETA_SUBMISSION이며 외부 그룹에 아직 추가되지 않았다. [Apple 안내](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)에 따라 기존 버전 심사 완료 뒤 추가할 수 있다. 본인 내부 배포는 이 제한과 무관하게 완료했다.
+- 사용자에게 업데이트 후 기존 데이터, 반복 삭제 선택지, 임시 개인 일정의 Apple→모여바 수정 왕복 확인을 요청했다. 아직 확인 답변을 받지 않았으며 실기기 성공으로 기록하지 않는다.
