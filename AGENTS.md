@@ -2,7 +2,7 @@
 
 이 파일은 구현·review 중 항상 적용하는 project-wide runtime contract의 single source of truth입니다. 단독 작업·검증 절차는 [WORKFLOW.md](docs/WORKFLOW.md), 제품·architecture 결정과 이력은 [DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md), 현재 범위와 순서는 해당 implementation plan이 소유합니다.
 
-현재 실행 기준: [2026-11-08 P1 개정 계획](docs/P1_IMPLEMENTATION_PLAN.md)과 사용자가 추가 승인한 [TestFlight 베타](docs/TESTFLIGHT_BETA_PLAN.md). P1-0~5, 튜토리얼, 계정 삭제 코드와 서버 migration이 반영되어 있습니다. 실제 로그인은 확인했고 두 실제 계정의 참여·조율 관찰은 남아 있습니다. 사용자가 전체 개발을 진행하므로 과거 팀 합의·담당자 승인·필수 Issue/PR·선행 merge 대기는 적용하지 않습니다. P0.4 gate와 Gate 0는 과거 검증 증거이며 새 착수 gate가 아닙니다.
+현재 실행 기준: [2026-11-08 P1 개정 계획](docs/P1_IMPLEMENTATION_PLAN.md)과 사용자가 추가 승인한 [TestFlight 베타](docs/TESTFLIGHT_BETA_PLAN.md). P1-0~5, 튜토리얼, 계정 삭제 코드와 서버 migration이 반영되어 있습니다. 실제 Apple 로그인은 확인했고 자체 아이디·비밀번호 가입/로그인/삭제를 추가한 1.0(4)은 외부 베타 심사에 제출했습니다. 두 실제 계정의 참여·조율 관찰은 남아 있습니다. 사용자가 전체 개발을 진행하므로 과거 팀 합의·담당자 승인·필수 Issue/PR·선행 merge 대기는 적용하지 않습니다. P0.4 gate와 Gate 0는 과거 검증 증거이며 새 착수 gate가 아닙니다.
 
 ## Context loading
 

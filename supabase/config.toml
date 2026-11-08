@@ -33,10 +33,16 @@ enable_signup = false
 enable_anonymous_sign_ins = false
 
 [auth.email]
-# Only the local integration runner creates password users; the app uses Apple.
+# Local integration fixtures create password users. Hosted username signup uses
+# its dedicated endpoint; do not push these local confirmation settings.
 enable_signup = true
 enable_confirmations = false
 
 [functions.delete-account]
 # This function verifies the JWT using Auth /user itself (also supports new keys).
+verify_jwt = false
+
+[functions.username-signup]
+# Public account registration; the handler accepts only reserved usernames and
+# claims a server-only hourly signup budget before invoking Auth admin creation.
 verify_jwt = false

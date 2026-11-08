@@ -56,3 +56,11 @@ python3 supabase/tests/deletion_concurrency.py
 ```
 
 테스트는 localhost만 허용하고 임시 계정을 정리한다. 실제 Apple 연결 해제의 종단 검증은 데이터 삭제에 동의한 테스트 계정에서만 진행한다. 기존 실제 사용자 계정을 자동 테스트 대상으로 지우지 않는다.
+
+## 자체 아이디 계정 (2026-11-09)
+
+`username-signup` Edge Function은 `{username,password}`만 받고 정해진 내부 식별자 `username@accounts.moyeoba.invalid`의 Auth 계정을 생성한다. 실제 이메일 주소, role, metadata, 임의 대상 ID는 받지 않는다. 기존 이메일 확인과 Apple 설정을 바꾸거나 `config push`하지 않는다. 로그인·세션·비밀번호 해시는 Supabase Auth가 담당하고 앱은 일반 password grant로 로그인한다. 이메일 인증·SMTP·비밀번호 자동 복구는 현재 범위에 없다.
+
+서버 전용 `api.claim_username_signup()`는 전체 소규모 베타의 시간당 생성 시도를 30건으로 제한한다. 원문 IP를 수집하지 않으며 한도 기록은 요청 시 1일 이전 자료를 정리한다. `service_role`만 함수를 호출할 수 있다. 계정 삭제 함수는 서버에서 확인한 Apple identity가 있으면 Apple 철회를 유지하고, 자체 계정은 일반 Auth 삭제와 기존 trigger로 정리한다.
+
+집중 검사: `deno test --allow-env --no-lock supabase/functions/username-signup/handler_test.ts supabase/functions/delete-account/handler_test.ts`. HTTP를 대체한 함수 경계 검사이며 실제 Auth·DB 검증은 배포 기록과 구분한다. 심사 계정 암호와 API 키는 source·로그·앱 bundle에 넣지 않는다.
