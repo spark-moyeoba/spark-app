@@ -48,6 +48,12 @@ enum LiveError: Error, Equatable, Sendable {
     case .connection: "서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요."
     case .rejected(let code):
       switch code {
+      case "invalid_credentials": "아이디와 비밀번호를 확인해 주세요."
+      case "invalid_username": "아이디는 영문 소문자·숫자·밑줄 4~24자로 입력해 주세요."
+      case "invalid_password": "비밀번호를 8자 이상, UTF-8 기준 72바이트 이하로 입력해 주세요."
+      case "username_taken": "이미 사용 중인 아이디입니다. 다른 아이디를 입력하거나 로그인해 주세요."
+      case "signup_rate_limited": "가입 요청이 많습니다. 잠시 후 다시 시도해 주세요."
+      case "signup_unavailable": "가입을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요."
       case "MV001": "이름을 1~80자로 입력해 주세요."
       case "MV003": "이름이 이미 저장되었습니다. 계정 정보를 다시 불러와 주세요."
       case "MV010": "이미 처리된 요청입니다. 목록을 새로고침해 주세요."
@@ -68,7 +74,9 @@ enum LiveError: Error, Equatable, Sendable {
       case "deletion_unavailable": "계정 삭제 서비스를 준비 중입니다. 잠시 후 다시 시도해 주세요."
       case "apple_account_mismatch": "현재 모여바 계정과 같은 Apple 계정으로 확인해 주세요."
       case "apple_reauthentication_required", "apple_identity_required": "Apple 계정 확인을 다시 진행해 주세요."
-      case "apple_revocation_failed", "deletion_retry_required": "서버 계정 삭제 완료를 확인하지 못했습니다. Apple 계정을 다시 확인해 재시도해 주세요."
+      case "apple_revocation_failed": "Apple 연결 해제를 완료하지 못했습니다. Apple 계정을 다시 확인해 재시도해 주세요."
+      case "deletion_retry_required": "서버 계정 삭제 완료를 확인하지 못했습니다. 다시 시도해 주세요."
+      case "identity_required": "로그인 정보를 확인하지 못했습니다. 다시 로그인한 뒤 계정을 삭제해 주세요."
       default: "요청을 완료하지 못했습니다. 새로고침한 뒤 다시 시도해 주세요."
       }
     }

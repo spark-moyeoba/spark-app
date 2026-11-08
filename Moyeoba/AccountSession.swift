@@ -9,6 +9,9 @@ import Synchronization
 
 struct AccountAuthSession: Equatable, Sendable {
   let accountID: UUID
+  var providers: Set<String> = ["apple"]
+  var displayName: String?
+  var email: String?
 }
 enum AccountAuthEvent: Sendable {
   case initial, session(AccountAuthSession), signedOut, storageFailure
@@ -19,6 +22,8 @@ protocol AccountAuthGateway: AnyObject {
   func events() -> AsyncStream<AccountAuthEvent>
   func restore() async throws -> AccountAuthSession?
   func signIn(idToken: String, nonce: String) async throws -> AccountAuthSession
+  func signIn(username: String, password: String) async throws -> AccountAuthSession
+  func signUp(username: String, password: String) async throws -> AccountAuthSession
   func signOut() async throws
 }
 
@@ -126,7 +131,7 @@ final class SupabaseAccountGateway: AccountAuthGateway, LiveAPI {
           case .initialSession: continuation.yield(.initial)
           case .signedOut, .userDeleted: continuation.yield(.signedOut)
           case .signedIn, .tokenRefreshed:
-            if let session = change.session { continuation.yield(.session(.init(accountID: session.user.id))) }
+            if let session = change.session { continuation.yield(.session(Self.accountSession(session))) }
           default: break
           }
         }
@@ -143,7 +148,7 @@ final class SupabaseAccountGateway: AccountAuthGateway, LiveAPI {
       try storage.check()
       guard !session.isExpired else { throw LiveError.authenticationRequired }
       await client.auth.startAutoRefresh()
-      return .init(accountID: session.user.id)
+      return Self.accountSession(session)
     } catch AuthError.sessionMissing {
       try storage.check(missingSession: true)
       return nil
@@ -160,11 +165,56 @@ final class SupabaseAccountGateway: AccountAuthGateway, LiveAPI {
       try storage.check()
       guard !session.isExpired else { throw LiveError.authenticationRequired }
       await client.auth.startAutoRefresh()
-      return .init(accountID: session.user.id)
+      return Self.accountSession(session)
     } catch {
       try storage.check()
       throw Self.map(error)
     }
+  }
+
+  private static func accountSession(_ session: Session) -> AccountAuthSession {
+    // Keep every linked identity so password login cannot skip Apple revocation.
+    .init(accountID: session.user.id,
+      providers: Set(session.user.identities?.map(\.provider) ?? []),
+      displayName: session.user.userMetadata["full_name"]?.stringValue,
+      email: session.user.email)
+  }
+
+  func signIn(username: String, password: String) async throws -> AccountAuthSession {
+    let email = try UsernameAccount.email(for: username)
+    storage.resetHealth()
+    do {
+      let session = try await client.auth.signIn(email: email, password: password)
+      try storage.check()
+      guard !session.isExpired else { throw LiveError.authenticationRequired }
+      await client.auth.startAutoRefresh()
+      return Self.accountSession(session)
+    } catch {
+      try storage.check()
+      if let error = error as? AuthError, case .api(_, let code, _, _) = error, code == .invalidCredentials {
+        throw LiveError.rejected("invalid_credentials")
+      }
+      throw Self.map(error)
+    }
+  }
+
+  func signUp(username: String, password: String) async throws -> AccountAuthSession {
+    let email = try UsernameAccount.email(for: username)
+    guard password.count >= 8, password.utf8.count <= 72 else { throw LiveError.rejected("invalid_password") }
+    // The server creates only a reserved, non-deliverable username identity.
+    // Existing Apple/email verification settings remain unchanged.
+    var request = URLRequest(url: configuration.url.appending(path: "functions/v1/username-signup"))
+    request.httpMethod = "POST"; request.timeoutInterval = 25
+    request.setValue(configuration.publishableKey, forHTTPHeaderField: "apikey")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONEncoder().encode(["username": String(email.split(separator: "@")[0]), "password": password])
+    let (data, response) = try await URLSession.shared.data(for: request)
+    guard let response = response as? HTTPURLResponse else { throw LiveError.connection }
+    guard (200..<300).contains(response.statusCode) else {
+      struct Failure: Decodable { let code: String }
+      throw LiveError.rejected((try? JSONDecoder().decode(Failure.self, from: data).code) ?? "signup_unavailable")
+    }
+    return try await signIn(username: username, password: password)
   }
 
   func signOut() async throws {
@@ -244,6 +294,7 @@ final class AccountSessionModel {
   private(set) var cleanupPending = false
   private(set) var cleanupError: String?
   private(set) var accountID: UUID?
+  private(set) var providers: Set<String> = []
   @ObservationIgnored private let gateway: any AccountAuthGateway
   @ObservationIgnored let api: any LiveAPI
   @ObservationIgnored private var eventTask: Task<Void, Never>?
@@ -258,6 +309,7 @@ final class AccountSessionModel {
   }
 
   var canSignIn: Bool { state == .signedOut && !cleanupPending }
+  var requiresAppleRevocation: Bool { providers.contains("apple") }
 
   func start() async {
     guard eventTask == nil else { return }
@@ -275,7 +327,7 @@ final class AccountSessionModel {
     guard !cleanupPending else { await settleLogout(); return }
     generation += 1
     let requestGeneration = generation
-    accountID = nil; state = .restoring
+    accountID = nil; providers = []; state = .restoring
     authOperations += 1
     do {
       let session = try await gateway.restore()
@@ -283,6 +335,7 @@ final class AccountSessionModel {
       guard generation == requestGeneration, !logoutRequested else { await settleLogout(); return }
       guard let session else { state = .signedOut; return }
       accountID = session.accountID
+      providers = session.providers
       await reconcile(generation: requestGeneration)
     } catch {
       authOperations -= 1
@@ -292,21 +345,37 @@ final class AccountSessionModel {
   }
 
   func signIn(idToken: String, nonce: String, displayName: String?, email: String?) async {
+    await signIn(displayName: displayName, email: email) {
+      try await gateway.signIn(idToken: idToken, nonce: nonce)
+    }
+  }
+
+  func signIn(username: String, password: String) async {
+    await signIn { try await gateway.signIn(username: username, password: password) }
+  }
+
+  func signUp(username: String, password: String) async {
+    await signIn { try await gateway.signUp(username: username, password: password) }
+  }
+
+  private func signIn(displayName: String? = nil, email: String? = nil,
+    operation: () async throws -> AccountAuthSession) async {
     guard canSignIn else { return }
     logoutRequested = false; generation += 1
     let requestGeneration = generation
     state = .authenticating; authOperations += 1
     do {
-      let session = try await gateway.signIn(idToken: idToken, nonce: nonce)
+      let session = try await operation()
       authOperations -= 1
       guard generation == requestGeneration, !logoutRequested else { await settleLogout(); return }
       accountID = session.accountID
-      pendingName = displayName; pendingEmail = email
+      providers = session.providers
+      pendingName = displayName ?? session.displayName; pendingEmail = email ?? session.email
       await reconcile(generation: requestGeneration)
     } catch {
       authOperations -= 1
       guard generation == requestGeneration, !logoutRequested else { await settleLogout(); return }
-      state = .failed(error as? LiveError ?? .connection)
+      state = error is CancellationError ? .signedOut : .failed(error as? LiveError ?? .connection)
     }
   }
 
@@ -337,7 +406,7 @@ final class AccountSessionModel {
 
   func logout() async {
     generation += 1; logoutRequested = true
-    accountID = nil; pendingName = nil; pendingEmail = nil
+    accountID = nil; providers = []; pendingName = nil; pendingEmail = nil
     state = .signedOut; cleanupPending = true; cleanupError = nil
     await settleLogout()
   }
@@ -382,6 +451,8 @@ final class AccountSessionModel {
         await settleLogout()
       } else if let accountID, accountID != session.accountID {
         await logout()
+      } else if accountID == session.accountID {
+        providers = session.providers
       }
     }
   }
@@ -396,6 +467,21 @@ final class AccountSessionModel {
       cleanupPending = authOperations > 0
     } catch { cleanupError = LiveError.message(for: error) }
     cleanupRunning = false
+  }
+}
+
+struct UsernameAccount {
+  static let domain = "accounts.moyeoba.invalid"
+  static func email(for input: String) throws -> String {
+    let username = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard username.range(of: "^[a-z0-9_]{4,24}$", options: .regularExpression) != nil else {
+      throw LiveError.rejected("invalid_username")
+    }
+    return "\(username)@\(domain)"
+  }
+  static func username(from email: String?) -> String? {
+    guard let email, email.hasSuffix("@\(domain)") else { return nil }
+    return String(email.dropLast(domain.count + 1))
   }
 }
 

@@ -69,6 +69,72 @@ final class LiveAccountTests: XCTestCase {
     XCTAssertTrue(model.canSignIn)
   }
 
+  func testUsernameIdentityCannotBeAnAppleEmailAddress() throws {
+    XCTAssertEqual(try UsernameAccount.email(for: " Test_User "), "test_user@accounts.moyeoba.invalid")
+    XCTAssertEqual(UsernameAccount.username(from: "test_user@accounts.moyeoba.invalid"), "test_user")
+    XCTAssertNil(UsernameAccount.username(from: "test_user@example.com"))
+    for invalid in ["abc", "name@example.com", "name+tag", "한글아이디", String(repeating: "a", count: 25)] {
+      XCTAssertThrowsError(try UsernameAccount.email(for: invalid))
+    }
+  }
+
+  func testUsernameLoginReconcilesTheAuthenticatedAccount() async {
+    let auth = TestAuthGateway()
+    auth.usernameSession = .init(accountID: a, providers: ["email"], displayName: "Beta member", email: "test_user@accounts.moyeoba.invalid")
+    let api = TestLiveAPI()
+    api.accountResponse = Data("{\"contract_version\":1,\"state\":\"requires_display_name\",\"account_id\":\"\(a)\"}".utf8)
+    let model = AccountSessionModel(gateway: auth, api: api)
+    await model.restore()
+    await model.signIn(username: "test_user", password: "test-password")
+    XCTAssertEqual(model.state, .needsName(a))
+    XCTAssertEqual(api.expectedID, a)
+    XCTAssertEqual(api.accountInput?["initial_display_name"], .string("Beta member"))
+    XCTAssertEqual(model.providers, ["email"])
+    XCTAssertFalse(model.requiresAppleRevocation)
+  }
+
+  func testWrongPasswordDoesNotReconcileAnAccount() async {
+    let auth = TestAuthGateway(); auth.rejectUsername = true
+    let api = TestLiveAPI()
+    let model = AccountSessionModel(gateway: auth, api: api)
+    await model.restore()
+    await model.signIn(username: "test_user", password: "test-password")
+    XCTAssertEqual(model.state, .failed(.rejected("invalid_credentials")))
+    XCTAssertNil(model.accountID)
+    XCTAssertEqual(api.calls, 0)
+  }
+
+  func testLogoutDiscardsLateUsernameLogin() async {
+    let auth = TestAuthGateway(); auth.waitForUsername = true
+    let api = TestLiveAPI()
+    let model = AccountSessionModel(gateway: auth, api: api)
+    await model.restore()
+    let task = Task { await model.signIn(username: "test_user", password: "test-password") }
+    await auth.enteredUsername()
+    await model.logout()
+    XCTAssertFalse(model.canSignIn)
+    auth.usernameContinuation?.resume(returning: .init(accountID: a, providers: ["email"]))
+    await task.value
+    XCTAssertTrue(model.canSignIn)
+    XCTAssertNil(model.accountID)
+    XCTAssertEqual(model.providers, [])
+    XCTAssertEqual(auth.signOutCount, 2)
+    XCTAssertEqual(api.calls, 0)
+  }
+
+  func testLinkedAppleIdentityStillRequiresRevocationAfterUsernameLogin() async {
+    let auth = TestAuthGateway()
+    auth.usernameSession = .init(accountID: a, providers: ["email", "apple"])
+    let api = TestLiveAPI()
+    api.accountResponse = Data("{\"contract_version\":1,\"state\":\"requires_display_name\",\"account_id\":\"\(a)\"}".utf8)
+    let model = AccountSessionModel(gateway: auth, api: api)
+    await model.restore()
+    await model.signIn(username: "test_user", password: "test-password")
+    XCTAssertTrue(model.requiresAppleRevocation)
+    await model.logout()
+    XCTAssertFalse(model.requiresAppleRevocation)
+  }
+
   func testScopedAPIDiscardsOldAccountCompletion() async {
     let api = TestLiveAPI(); api.suspend = true
     var current = true
@@ -201,6 +267,11 @@ final class LiveAccountTests: XCTestCase {
 
 @MainActor
 private final class TestAuthGateway: AccountAuthGateway {
+  var usernameSession: AccountAuthSession?
+  var rejectUsername = false
+  var waitForUsername = false
+  var usernameContinuation: CheckedContinuation<AccountAuthSession, Never>?
+  var usernameEntered: CheckedContinuation<Void, Never>?
   var waitForRestore = false
   var restoreContinuation: CheckedContinuation<AccountAuthSession?, Never>?
   var restoreEntered: CheckedContinuation<Void, Never>?
@@ -215,11 +286,21 @@ private final class TestAuthGateway: AccountAuthGateway {
     return nil
   }
   func signIn(idToken: String, nonce: String) async throws -> AccountAuthSession { throw LiveError.connection }
+  func enteredUsername() async { if usernameContinuation == nil { await withCheckedContinuation { usernameEntered = $0 } } }
+  func signUp(username: String, password: String) async throws -> AccountAuthSession { try await signIn(username: username, password: password) }
+  func signIn(username: String, password: String) async throws -> AccountAuthSession {
+    if rejectUsername { throw LiveError.rejected("invalid_credentials") }
+    if waitForUsername { return await withCheckedContinuation { usernameContinuation = $0; usernameEntered?.resume(); usernameEntered = nil } }
+    guard let usernameSession else { throw LiveError.connection }
+    return usernameSession
+  }
   func signOut() async throws { signOutCount += 1; if let signOutError { throw signOutError } }
 }
 
 @MainActor
 private final class TestLiveAPI: LiveAPI {
+  var accountResponse: Data?
+  var accountInput: [String: APIValue]?
   var calls = 0
   var expectedID: UUID?
   var suspend = false
@@ -233,6 +314,7 @@ private final class TestLiveAPI: LiveAPI {
   func call(_ name: String, input: [String: APIValue]?, expectedAccountID: UUID?) async throws -> Data {
     calls += 1; expectedID = expectedAccountID
     if let callError { throw callError }
+    if name == "reconcile_authenticated_account", let accountResponse { accountInput = input; return accountResponse }
     if suspend { return await withCheckedContinuation { continuation = $0; callEntered?.resume(); callEntered = nil } }
     if name == "read_my_availability" { return published }
     if name == "publish_availability" {

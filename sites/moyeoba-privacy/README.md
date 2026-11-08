@@ -5,3 +5,5 @@ TestFlight 베타의 개인정보 처리·계정 삭제·문의 안내를 제공
 공개 URL: https://moyeoba-beta-privacy.flourishingtulip.chatgpt.site
 
 모델 학습용 수집·A/B 테스트는 이번 베타에 없다. 공급자 안내는 페이지의 Apple·Supabase 공식 링크를 기준으로 작성했으며, 데이터 처리나 요금제가 바뀌면 함께 갱신한다.
+
+2026-11-09 자체 아이디·비밀번호 가입과 계정 삭제를 반영했다. Google 로그인과 이메일 인증·자동 비밀번호 복구는 이번 베타 범위에서 제외했다.

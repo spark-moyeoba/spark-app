@@ -9,6 +9,7 @@ struct LiveAccountRoot: View {
   @State private var name = ""
   @State private var loginError: String?
   @State private var showingPrivacy = false
+  @State private var showingUsernameLogin = false
 
   var body: some View {
     SwiftUI.Group {
@@ -36,6 +37,8 @@ struct LiveAccountRoot: View {
             nonce = nil
           }
           .frame(height: 48).disabled(!model.canSignIn).accessibilityIdentifier("account.apple-sign-in")
+          Button("아이디로 로그인 · 회원가입") { showingUsernameLogin = true }
+            .buttonStyle(.borderedProminent).accessibilityIdentifier("account.username-sign-in")
           Button("개인정보 처리 안내") { showingPrivacy = true }
           if let message = model.cleanupError ?? loginError { Text(message).foregroundStyle(.red) }
           if model.cleanupPending {
@@ -72,6 +75,7 @@ struct LiveAccountRoot: View {
     }
     .task { await model.start() }
     .sheet(isPresented: $showingPrivacy) { PrivacyNoticeView() }
+    .sheet(isPresented: $showingUsernameLogin) { UsernameAccountLoginView(model: model) }
     .onChange(of: model.state, initial: true) { _, _ in configureWorkspace() }
     .onChange(of: model.generation) { _, _ in workspace?.deactivate(); workspace = nil }
     .environment(\.calendar, MoyeobaTime.seoulCalendar())
@@ -102,6 +106,54 @@ struct LiveAccountRoot: View {
 }
 
 @MainActor
+private struct UsernameAccountLoginView: View {
+  let model: AccountSessionModel
+  @Environment(\.dismiss) private var dismiss
+  @State private var username = ""
+  @State private var password = ""
+  @State private var confirmation = ""
+  @State private var registering = false
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Picker("계정", selection: $registering) {
+          Text("로그인").tag(false)
+          Text("회원가입").tag(true)
+        }.pickerStyle(.segmented)
+        Section {
+          TextField("아이디", text: $username).textContentType(.username)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+          SecureField("비밀번호", text: $password).textContentType(registering ? .newPassword : .password)
+          if registering { SecureField("비밀번호 확인", text: $confirmation).textContentType(.newPassword) }
+        } footer: {
+          Text(registering ? "아이디는 영문 소문자·숫자·밑줄 4~24자, 비밀번호는 8자 이상으로 입력해 주세요. 기존 Apple 계정과는 별도 계정입니다." : "가입할 때 사용한 아이디와 비밀번호를 입력해 주세요.")
+        }
+        Button(registering ? "회원가입" : "로그인") {
+          let submittedUsername = username
+          let submittedPassword = password
+          let signup = registering
+          password = ""; confirmation = ""
+          dismiss()
+          Task {
+            if signup { await model.signUp(username: submittedUsername, password: submittedPassword) }
+            else { await model.signIn(username: submittedUsername, password: submittedPassword) }
+          }
+        }.disabled(!canSubmit)
+        Section { Text("이번 베타는 이메일을 받지 않으며 비밀번호 찾기를 지원하지 않습니다. 아이디와 비밀번호를 안전하게 보관해 주세요.").font(.footnote) }
+      }
+      .navigationTitle("모여바 계정").navigationBarTitleDisplayMode(.inline)
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
+    }
+  }
+
+  private var canSubmit: Bool {
+    model.canSignIn && (try? UsernameAccount.email(for: username)) != nil && !password.isEmpty &&
+      (!registering || (password.count >= 8 && password.utf8.count <= 72 && password == confirmation))
+  }
+}
+
+@MainActor
 struct LiveAppShell: View {
   @Bindable var workspace: LiveWorkspace
   let account: AccountSessionModel
@@ -122,7 +174,9 @@ struct LiveAppShell: View {
         Form {
           Section("내 계정") {
             LabeledContent("이름", value: workspace.profile.member.displayName)
-            if let email = workspace.profile.emailAddress { LabeledContent("이메일", value: email) }
+            if let username = UsernameAccount.username(from: workspace.profile.emailAddress) {
+              LabeledContent("아이디", value: username)
+            } else if let email = workspace.profile.emailAddress { LabeledContent("이메일", value: email) }
           }
           Section { Text("개인 시간표는 이 기기에만 저장됩니다. 다른 멤버에게는 바쁜 시간만 공유됩니다.") }
           Section("도움말") {
@@ -554,7 +608,7 @@ private struct AccountDeletionView: View {
           Text("다른 멤버가 있는 그룹은 남습니다. 내가 만든 그룹의 이름은 ‘모임’으로 바뀌고, 마지막 운영자라면 남은 멤버에게 운영권을 넘깁니다. 관련 초대 코드는 폐기됩니다.")
           Text("다른 기기에 저장한 시간표는 그 기기에서 앱을 삭제해 정리해 주세요. 모델 개선용으로 데이터를 보관하지 않습니다.")
         }
-        Section {
+        if account.requiresAppleRevocation { Section {
           Text("같은 Apple 계정으로 본인을 확인한 뒤 삭제를 확정합니다.")
           SignInWithAppleButton(.continue) { request in
             do {
@@ -573,6 +627,12 @@ private struct AccountDeletionView: View {
               if (error as? ASAuthorizationError)?.code != .canceled { message = "Apple 계정 확인을 완료하지 못했습니다." }
             }
           }.frame(height: 44).accessibilityIdentifier("account.delete-verify")
+        } } else {
+          Section {
+            Text("현재 로그인한 모여바 계정과 데이터를 삭제합니다.")
+            Button("계정 삭제", role: .destructive) { confirming = true }
+              .accessibilityIdentifier("account.delete-confirm")
+          }
         }
         if deleting { ProgressView("계정을 삭제하고 있습니다") }
         if let message {
@@ -597,15 +657,19 @@ private struct AccountDeletionView: View {
   }
 
   private func removeAccount() async {
-    guard !deleting, let authorizationCode, let nonce,
+    guard !deleting,
       account.accountID == workspace.profile.member.id else { return }
+    var input: [String: APIValue] = [:]
+    if account.requiresAppleRevocation {
+      guard let authorizationCode, let nonce else { return }
+      input = ["authorization_code": .string(authorizationCode), "nonce": .string(nonce.raw)]
+    }
     deleting = true; message = nil
     defer { deleting = false; self.authorizationCode = nil; self.nonce = nil }
     do {
       guard let schedules = workspace.schedules else { throw LiveError.storage }
       try schedules.clearForAccountDeletion(); localCleared = true
-      let _: EmptyResponseDTO = try await workspace.api.request("delete_account", [
-        "authorization_code": .string(authorizationCode), "nonce": .string(nonce.raw)])
+      let _: EmptyResponseDTO = try await workspace.api.request("delete_account", input)
       workspace.deactivate()
       await account.logout()
     } catch { message = LiveError.message(for: error) }
@@ -618,7 +682,7 @@ private struct PrivacyNoticeView: View {
     NavigationStack {
       List {
         Section("베타 데이터 처리 안내") {
-          Text("Apple 계정 식별자·모임에서 사용할 이름·선택 이메일과 그룹·활동·참여·조율 정보를 Supabase 서버에 저장합니다. 이메일은 다른 멤버에게 공개하지 않습니다.")
+          Text("모여바 아이디 또는 Apple 계정 식별자·모임에서 사용할 이름과 그룹·활동·참여·조율 정보를 서버에 저장합니다. 자체 계정의 비밀번호는 Supabase Auth가 해시로 보관합니다. Apple이 제공한 이메일은 다른 멤버에게 공개하지 않습니다.")
           Text("개인 시간표 원문은 기기에 저장하고, 조율을 위해 바쁜 시간과 작성 기기 식별자만 서버에 게시합니다. 허용한 Apple Calendar 정보는 기기에서만 계산합니다.")
         }
         Section("사용 목적") {
