@@ -6,15 +6,15 @@ enum DeviceStoreError: Error, Equatable {
   case unsupportedVersion(Int), corrupt, oversized, unavailable
 }
 
-// V3 is a device-only document. Shared identities, groups, Events, provider
+// V4 migrates V3 without changing existing account or schedule IDs. It is a device-only document. Shared identities, groups, Events, provider
 // credentials, recommendations and publication journals have no fields here.
 private struct DeviceAccountStoreDTO: Codable {
   struct Schedule: Codable {
-    let id: UUID; let title: String; let start: Double; let end: Double
+    let id: UUID; let title: String; let start: Double; let end: Double; var seriesID: UUID? = nil
   }
-  struct Account: Codable { let id: UUID; var schedules: [Schedule] }
+  struct Account: Codable { let id: UUID; var schedules: [Schedule]; var calendarSync: CalendarSyncDocument? = nil }
   struct Legacy: Codable { let state: String; let sourceV2Digest: String? }
-  let version: Int
+  var version: Int
   let installationID: UUID
   let legacy: Legacy
   var accounts: [Account]
@@ -45,7 +45,7 @@ final class DeviceAccountStore {
       guard data.count <= AtomicAppSnapshotPersistence.maximumSnapshotByteCount else { throw DeviceStoreError.oversized }
       struct Header: Decodable { let version: Int }
       let header = try JSONDecoder().decode(Header.self, from: data)
-      guard header.version == 3 else { throw DeviceStoreError.unsupportedVersion(header.version) }
+      guard [3, 4].contains(header.version) else { throw DeviceStoreError.unsupportedVersion(header.version) }
       document = try JSONDecoder().decode(DeviceAccountStoreDTO.self, from: data)
       guard ["discarded", "absent"].contains(document.legacy.state),
         Set(document.accounts.map(\.id)).count == document.accounts.count else { throw DeviceStoreError.corrupt }
@@ -56,10 +56,19 @@ final class DeviceAccountStore {
       for account in document.accounts {
         guard Set(account.schedules.map(\.id)).count == account.schedules.count else { throw DeviceStoreError.corrupt }
         _ = try account.schedules.map { try Self.domain($0, owner: account.id) }
+        if let sync = account.calendarSync {
+          guard Set(sync.links.map(\.scheduleID)).count == sync.links.count,
+            sync.links.allSatisfy({ $0.baseline.valid && !$0.eventKey.isEmpty }),
+            !sync.enabled || sync.calendarID?.isEmpty == false else { throw DeviceStoreError.corrupt }
+        }
+      }
+      if header.version == 3 {
+        var migrated = document; migrated.version = 4
+        try persist(migrated); document = migrated
       }
     } else {
       let digest = try legacyURL.flatMap { try Self.digestIfPresent($0) }
-      document = DeviceAccountStoreDTO(version: 3, installationID: installationID,
+      document = DeviceAccountStoreDTO(version: 4, installationID: installationID,
         legacy: .init(state: digest == nil ? "absent" : "discarded", sourceV2Digest: digest),
         accounts: [.init(id: accountID, schedules: [])])
       try persist(document)
@@ -88,10 +97,20 @@ final class DeviceAccountStore {
     else { throw DeviceStoreError.corrupt }
     var candidate = document
     candidate.accounts[index].schedules = schedules.sorted { $0.id.uuidString < $1.id.uuidString }.map {
-      .init(id: $0.id, title: $0.title, start: $0.start.timeIntervalSince1970, end: $0.end.timeIntervalSince1970)
+      .init(id: $0.id, title: $0.title, start: $0.start.timeIntervalSince1970, end: $0.end.timeIntervalSince1970, seriesID: $0.seriesID)
     }
     try persist(candidate)
     document = candidate; revision &+= 1
+  }
+
+  func calendarSync(for accountID: UUID) -> CalendarSyncDocument {
+    document.accounts.first { $0.id == accountID }?.calendarSync ?? CalendarSyncDocument()
+  }
+
+  func saveCalendarSync(_ sync: CalendarSyncDocument, for accountID: UUID) throws {
+    guard let index = document.accounts.firstIndex(where: { $0.id == accountID }) else { throw DeviceStoreError.corrupt }
+    var candidate = document; candidate.accounts[index].calendarSync = sync
+    try persist(candidate); document = candidate; revision &+= 1
   }
 
   private func persist(_ candidate: DeviceAccountStoreDTO) throws {
@@ -116,7 +135,7 @@ final class DeviceAccountStore {
 
   private static func domain(_ dto: DeviceAccountStoreDTO.Schedule, owner: UUID) throws -> ScheduleBlock {
     try ScheduleBlock(id: dto.id, ownerID: owner, title: dto.title,
-      start: Date(timeIntervalSince1970: dto.start), end: Date(timeIntervalSince1970: dto.end))
+      start: Date(timeIntervalSince1970: dto.start), end: Date(timeIntervalSince1970: dto.end), seriesID: dto.seriesID)
   }
 
   private static func digestIfPresent(_ url: URL) throws -> String? {
@@ -149,10 +168,12 @@ enum ScheduleSyncState: Equatable {
 
 @MainActor
 @Observable
-final class DeviceScheduleRepository: ScheduleRepository {
+final class DeviceScheduleRepository: ScheduleBatchDeleting {
   let accountID: UUID
   private(set) var syncState: ScheduleSyncState = .checking
   private(set) var failure: String?
+  private(set) var contentRevision: UInt64 = 0
+  var calendarSync: CalendarSyncDocument { store.calendarSync(for: accountID) }
   @ObservationIgnored private let store: DeviceAccountStore
   @ObservationIgnored private let api: any LiveAPI
   @ObservationIgnored private var active = true
@@ -219,6 +240,29 @@ final class DeviceScheduleRepository: ScheduleRepository {
     try await mutate(actingUserID: actingUserID) { try $0.deleteSynchronously(id: id, actingUserID: actingUserID) }
   }
 
+  func deleteBatch(ids: Set<UUID>, actingUserID: UUID) async throws {
+    try await mutate(actingUserID: actingUserID) { try $0.deleteBatchSynchronously(ids: ids, actingUserID: actingUserID) }
+  }
+
+  func saveCalendarSync(_ value: CalendarSyncDocument) throws {
+    guard active, !mutating else { throw LiveError.rejected("MV014") }
+    try store.saveCalendarSync(value, for: accountID)
+  }
+
+  func applyCalendarChanges(_ changes: [CalendarScheduleChange], expected: [ScheduleBlock]) async throws {
+    guard !changes.isEmpty else { return }
+    try await mutate(actingUserID: accountID) { repository in
+      guard try Set(repository.snapshotSynchronously().currentUserSchedules) == Set(expected) else { throw LiveError.rejected("MV014") }
+      for change in changes {
+        switch change {
+        case .create(let id, let input): try repository.insertSynchronously(id: id, input: input, actingUserID: self.accountID)
+        case .update(let id, let input): _ = try repository.updateSynchronously(id: id, input: input, actingUserID: self.accountID)
+        case .delete(let id): try repository.deleteSynchronously(id: id, actingUserID: self.accountID)
+        }
+      }
+    }
+  }
+
   private func mutate<T>(actingUserID: UUID, _ operation: (InMemoryScheduleRepository) throws -> T) async throws -> T {
     guard active, actingUserID == accountID else { throw LiveError.authenticationRequired }
     guard !mutating else { throw LiveError.rejected("MV014") }
@@ -233,6 +277,7 @@ final class DeviceScheduleRepository: ScheduleRepository {
     let state = candidate.persistentState()
     try store.replace(state.schedules, for: accountID)
     uuidGenerator = state.uuidGenerator
+    contentRevision &+= 1
     syncState = .pending
     do { try await publish(Self.busy(state.schedules), expected: remote.availability?.revision, takeover: false) }
     catch {

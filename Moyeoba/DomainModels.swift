@@ -129,13 +129,15 @@ struct ScheduleBlock: Identifiable, Hashable, Sendable {
   let title: String
   let start: Date
   let end: Date
+  let seriesID: UUID?
 
   init(
     id: UUID,
     ownerID: UUID,
     title: String,
     start: Date,
-    end: Date
+    end: Date,
+    seriesID: UUID? = nil
   ) throws {
     guard !title.isBlank else {
       throw DomainValidationError.emptyScheduleTitle
@@ -152,6 +154,7 @@ struct ScheduleBlock: Identifiable, Hashable, Sendable {
     self.title = title
     self.start = start
     self.end = end
+    self.seriesID = seriesID
   }
 
   var busyInterval: BusyInterval {

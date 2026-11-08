@@ -64,3 +64,6 @@ python3 supabase/tests/deletion_concurrency.py
 서버 전용 `api.claim_username_signup()`는 전체 소규모 베타의 시간당 생성 시도를 30건으로 제한한다. 원문 IP를 수집하지 않으며 한도 기록은 요청 시 1일 이전 자료를 정리한다. `service_role`만 함수를 호출할 수 있다. 계정 삭제 함수는 서버에서 확인한 Apple identity가 있으면 Apple 철회를 유지하고, 자체 계정은 일반 Auth 삭제와 기존 trigger로 정리한다.
 
 집중 검사: `deno test --allow-env --no-lock supabase/functions/username-signup/handler_test.ts supabase/functions/delete-account/handler_test.ts`. HTTP를 대체한 함수 경계 검사이며 실제 Auth·DB 검증은 배포 기록과 구분한다. 심사 계정 암호와 API 키는 source·로그·앱 bundle에 넣지 않는다.
+
+
+2026-11-09 사용성 추가: `20261109000200_beta_feedback.sql`은 운영자 가입 승인, 이름 변경, 정기 활동 묶음 생성·취소를 제공한다. 기존 그룹은 바로 가입을 유지하며 승인 옵션은 운영자만 바꾼다. `tests/beta_feedback.sql`은 해당 migration 뒤 `BEGIN ... ROLLBACK` 안에서 실행하는 검사이며 임시 Auth 계정도 transaction 안에서 제거된다. 새 API는 authenticated만 실행할 수 있고 실제 권한은 기존 actor·membership 검사로 제한한다.

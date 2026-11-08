@@ -92,7 +92,7 @@ struct ScheduleEditorView: View {
           } header: {
             Text("정기 시간표")
           } footer: {
-            Text("선택한 기간과 요일에 매주 등록해요. 각 날짜의 일정은 개별 수정·삭제할 수 있고, 다른 일정과 겹쳐도 괜찮아요.")
+            Text("선택한 기간과 요일에 매주 등록해요. 각 날짜를 수정하거나 이번 주·전체 묶음을 삭제할 수 있어요.")
           }
         }
 
@@ -163,13 +163,21 @@ struct ScheduleEditorView: View {
       isPresented: $isDeleteConfirmationPresented,
       titleVisibility: .visible
     ) {
-      Button("삭제", role: .destructive) {
+      Button("이번 일정만 삭제", role: .destructive) {
         Task { await model.deletePresentedSchedule() }
       }
       .accessibilityIdentifier("schedule.delete.confirm")
+      if model.relatedSchedules.count > 1 {
+        Button("이번 주만 삭제 (\(model.deletionCount(.week))개)", role: .destructive) {
+          Task { await model.deletePresentedSchedule(scope: .week) }
+        }
+        Button("전부 삭제 (\(model.deletionCount(.all))개)", role: .destructive) {
+          Task { await model.deletePresentedSchedule(scope: .all) }
+        }
+      }
       Button("취소", role: .cancel) {}
     } message: {
-      Text("삭제한 일정은 복구할 수 없어요.")
+      Text(model.inferredSeries && model.relatedSchedules.count > 1 ? "이전 버전에서 만든 일정입니다. 전체 삭제는 같은 이름·요일·시간의 일정들을 지웁니다. 삭제 개수를 확인해 주세요." : "삭제한 일정은 복구할 수 없어요. 이번 주는 선택한 일정이 속한 월요일~일요일입니다.")
     }
   }
 

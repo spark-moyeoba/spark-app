@@ -126,6 +126,7 @@ struct WeekScheduleView: View {
   let selectedDate: Date
   let schedules: [ScheduleBlock]
   let drawing: Bool
+  var today: Date = .distantPast
   let onEdit: (UUID) -> Void
   let onDraw: (Date, Date) -> Void
   @State private var drawnDay: Date?
@@ -143,9 +144,12 @@ struct WeekScheduleView: View {
             Text(CalendarPage.weekdays[index])
             Text("\(MoyeobaTime.seoulCalendar().component(.day, from: day))")
           }
-          .font(.caption)
+          .font(.caption.weight(MoyeobaTime.seoulCalendar().isDate(day, inSameDayAs: today) ? .bold : .regular))
+          .padding(.vertical, 5)
           .frame(maxWidth: .infinity)
-          .accessibilityLabel(MoyeobaDateText.dateIdentifier(day))
+          .foregroundStyle(MoyeobaTime.seoulCalendar().isDate(day, inSameDayAs: today) ? Color.white : Color.primary)
+          .background(MoyeobaTime.seoulCalendar().isDate(day, inSameDayAs: today) ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+          .accessibilityLabel(MoyeobaDateText.dateIdentifier(day) + (MoyeobaTime.seoulCalendar().isDate(day, inSameDayAs: today) ? " 오늘" : ""))
         }
       }
       .padding(.bottom, 8)

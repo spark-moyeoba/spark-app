@@ -4,6 +4,7 @@ struct ScheduleBlockInput: Hashable, Sendable {
   let title: String
   let start: Date
   let end: Date
+  var seriesID: UUID? = nil
 }
 
 struct ScheduleSnapshot: Hashable, Sendable {
@@ -79,7 +80,12 @@ protocol ScheduleRepository: AnyObject {
 }
 
 @MainActor
-final class InMemoryScheduleRepository: ScheduleRepository {
+protocol ScheduleBatchDeleting: ScheduleRepository {
+  func deleteBatch(ids: Set<UUID>, actingUserID: UUID) async throws
+}
+
+@MainActor
+final class InMemoryScheduleRepository: ScheduleBatchDeleting {
   private let currentUserID: UUID
   private var schedules: [ScheduleBlock]
   private let busyIntervalsByParticipantID: [UUID: [BusyInterval]]
@@ -195,7 +201,8 @@ final class InMemoryScheduleRepository: ScheduleRepository {
       ownerID: currentUserID,
       title: input.title,
       start: input.start,
-      end: input.end
+      end: input.end,
+      seriesID: input.seriesID
     )
     schedules.append(schedule)
     return schedule
@@ -254,7 +261,8 @@ final class InMemoryScheduleRepository: ScheduleRepository {
       ownerID: existingSchedule.ownerID,
       title: input.title,
       start: input.start,
-      end: input.end
+      end: input.end,
+      seriesID: existingSchedule.seriesID
     )
     schedules[index] = updatedSchedule
     return updatedSchedule
@@ -270,6 +278,24 @@ final class InMemoryScheduleRepository: ScheduleRepository {
       throw ScheduleRepositoryError.scheduleNotFound(id)
     }
     schedules.remove(at: index)
+  }
+
+  func deleteBatch(ids: Set<UUID>, actingUserID: UUID) async throws {
+    try deleteBatchSynchronously(ids: ids, actingUserID: actingUserID)
+  }
+
+  func insertSynchronously(id: UUID, input: ScheduleBlockInput, actingUserID: UUID) throws {
+    try authorize(actingUserID); try Self.validate(input)
+    guard !schedules.contains(where: { $0.id == id }) else { throw ScheduleRepositoryError.generatedScheduleIDCollision(id) }
+    schedules.append(try ScheduleBlock(id: id, ownerID: currentUserID, title: input.title, start: input.start, end: input.end, seriesID: input.seriesID))
+  }
+
+  func deleteBatchSynchronously(ids: Set<UUID>, actingUserID: UUID) throws {
+    try authorize(actingUserID)
+    if let missing = ids.subtracting(Set(schedules.map(\.id))).first {
+      throw ScheduleRepositoryError.scheduleNotFound(missing)
+    }
+    schedules.removeAll { ids.contains($0.id) }
   }
 
   func persistentState() -> InMemoryScheduleRepositoryState {
