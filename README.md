@@ -17,6 +17,8 @@
 
 [한눈에 보는 실행 계획](docs/P1_IMPLEMENTATION_PLAN.md) · [구현 결과·검증·남은 항목](docs/P1_IMPLEMENTATION_REPORT.md)
 
+[종합 결과보고서 — 2026-11-26: 개발 성과·한계·피드백 병목·후속 발전 방향](docs/PROJECT_RESULTS_REPORT_2026-11-26.md)
+
 [TestFlight 베타 상태](docs/TESTFLIGHT_BETA_PLAN.md) · [개인정보처리방침](https://moyeoba-beta-privacy.flourishingtulip.chatgpt.site)
 
 1.0(4)은 본인 내부 그룹에 배포했고 심사용 계정과 함께 외부 베타 심사에 제출했습니다. 현재 Apple 심사 대기 중이며 [외부 베타 초대 링크](https://testflight.apple.com/join/aw8EY7WW)는 승인 후 설치에 사용할 수 있습니다. 자체 아이디 가입은 이메일을 받지 않으며, 이번 베타에는 비밀번호 찾기가 없습니다. 기존 Apple 계정과 자체 계정은 별도입니다.
